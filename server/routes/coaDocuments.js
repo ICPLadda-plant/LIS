@@ -62,6 +62,7 @@ const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 // ponytail: ERP COA webhook has no label production date; remove this correction when ERP exposes that field.
 const EXTERNAL_LABEL_PRODUCTION_DATES = new Map([
+  ['SO26100219:10000', '2026-11-26'],
   ['SO26110076:10000', '2026-11-16'],
   ['SO26110144:10000', '2026-11-20'],
 ]);
@@ -596,6 +597,9 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
         const sourceData = sampleFromSources(sampleSource, stockRows, mfRows, requestMatch?.item);
         const resolved = sourceData.sample;
+        const confirmedLabelDate = EXTERNAL_LABEL_PRODUCTION_DATES.get(
+          `${source.externalCoaRequest?.saleOrderNo}:${sample.itemSeq}`,
+        );
         const sameProductionBatches = (sourceData.erpLotDescription ? sourceData.stockCandidates : [])
           .filter((candidate) => candidate.productionDate === resolved.productionDate && candidate.batchNo)
           .filter((candidate, index, rows) => rows.findIndex((row) => row.batchNo === candidate.batchNo) === index)
@@ -609,7 +613,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           ...sample,
           lotNo: batch.lotNo || sample.lotNo,
           batchNo: batch.batchNo || sample.batchNo,
-          productionDate: batch.productionDate || sample.productionDate,
+          productionDate: confirmedLabelDate || batch.productionDate || sample.productionDate,
         }));
       }),
     };

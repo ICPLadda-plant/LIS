@@ -560,6 +560,32 @@ test('externalCoaRowsToDocuments applies the confirmed label production date', (
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-16');
 });
 
+test('ERP enrichment applies one confirmed label date to every requested Batch', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
+    TradeName: 'ฟีโฟร์ 50', CommonName: 'PROFENOFOS 50% W/V EC', remark: 'COA',
+  }]);
+  const petition = {
+    _id: 'petition-ffo50', updatedAt: '2026-11-23',
+    items: ['017', '018'].map((batchNo, index) => ({
+      seq: index + 1, itemNo: 'FC-FFO50-200', sampleName: 'ฟีโฟร์ 50',
+      commonName: 'PROFENOFOS 50% W/V EC', batchNo, productionDate: '2026-11-23',
+    })),
+  };
+
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots(
+    [source], {
+      stockRows: [],
+      mfRows: [{ item_no: 'FC-FFO50-200', create_date: '2026-11-23' }],
+    }, [petition],
+  );
+
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), ['017', '018']);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
+    '2026-11-26', '2026-11-26',
+  ]);
+});
+
 test('externalCoaRowsToDocuments applies the confirmed Lot Description Batch and production date', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',
