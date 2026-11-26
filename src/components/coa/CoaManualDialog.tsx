@@ -116,7 +116,13 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     pending.forEach((data) => appliedAutofills.current.add(data));
     setSamples((current) => current.map((sample) => {
       const data = pending.find((entry) => entry.sample.itemSeq === sample.itemSeq);
-      return data ? { ...sample, ...data.sample, productionDate: productionDateForSample({ ...sample, ...data.sample }) } : sample;
+      if (!data) return sample;
+      const merged = {
+        ...sample,
+        ...data.sample,
+        productionDate: data.sample.productionDate || sample.productionDate,
+      };
+      return { ...merged, productionDate: productionDateForSample(merged) };
     }));
     setForms((current) => Object.fromEntries([
       ...Object.entries(current),

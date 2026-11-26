@@ -46,6 +46,34 @@ describe("CoaManualDialog", () => {
     await waitFor(() => expect(screen.getByLabelText("%AI content (W/V) *")).toHaveValue("10.20%"));
   });
 
+  it("keeps the request production date when ERP autofill has no date", async () => {
+    vi.mocked(api.getErpCoaAutofill).mockResolvedValue({
+      externalRequestId: "request-ffo50", source: {},
+      sample: {
+        itemSeq: 10000, sampleName: "ฟีโฟร์ 50", commonName: "PROFENOFOS 50% W/V EC",
+        batchNo: "26S-PFN50-017", lotNo: "26S-PFN50-017", productionDate: "",
+      },
+      results: [], match: null, candidates: [], stockCandidates: [], mfCandidates: [],
+      form: { template: "liquid", aiCriteria: "", needsDensity: true }, warnings: [],
+      dataSources: { erp: true, stock: false, mf: false, lab: false, density: false },
+    });
+    const request = {
+      _id: "request-ffo50", sourceType: "erp", externalRequestId: "request-ffo50",
+      revision: 0, status: "requested", petitionId: "", petitionNoSnapshot: "SO26100219",
+      selectedItemSeqs: [10000],
+      sampleSnapshots: [{
+        itemSeq: 10000, sampleName: "ฟีโฟร์ 50", commonName: "PROFENOFOS 50% W/V EC",
+        batchNo: "26S-PFN50-017", lotNo: "26S-PFN50-017", productionDate: "2026-11-26",
+      }],
+      resultSnapshots: [],
+    } as CoaDocument;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(<QueryClientProvider client={client}><CoaManualDialog open onOpenChange={vi.fn()} request={request} onSaved={vi.fn()} /></QueryClientProvider>);
+
+    await waitFor(() => expect(screen.getByLabelText("วันที่ผลิต *")).toHaveValue("2026-11-26"));
+  });
+
   it("uses the plus-minus criterion from the common name instead of a legacy range", async () => {
     const request = {
       _id: "manual-coa-criteria",
