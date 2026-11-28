@@ -5,7 +5,7 @@ import { A4_PRINT_FONT_FAMILY } from "@/lib/printConfig";
 
 export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-root, .ca-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: 14pt; line-height: 1.15; }
-.ca-page { width: 210mm; height: 297mm; padding: 8mm 16mm 7mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+.ca-page { width: 210mm; height: 297mm; padding: 6mm 16mm 5mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
 .ca-page + .ca-page { margin-top: 6mm; page-break-before: always; break-before: page; }
 .ca-head { display: grid; grid-template-columns: 35mm 1fr; align-items: center; min-height: 23mm; }
 .ca-brand { text-align: left; }
@@ -58,7 +58,12 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-final-body { padding-top: 5mm; }
 .ca-foot { margin-top: auto; padding-top: 1.5mm; text-align: left; font-size: 9pt !important; }
 @media screen { .ca-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
-@media print { .ca-box, .ca-lab, .ca-qc, .ca-tbl tr { break-inside: avoid; page-break-inside: avoid; } }
+@media print {
+  .ca-box, .ca-lab, .ca-qc, .ca-tbl tr { break-inside: avoid; page-break-inside: avoid; }
+  /* ขนาดคงที่ 297mm ใช้แค่โชว์หน้าจอ ตอนพิมพ์ต้องปล่อยสูงตามเนื้อหาจริง ไม่งั้น Chrome
+     ที่เปิด Headers and footers (กินพื้นที่หัว-ท้ายกระดาษ) จะดันกล่องที่ตรึง 297mm ล้นไปหน้า 2 */
+  .ca-page { height: auto; min-height: 0; overflow: visible; }
+}
 `;
 
 function Field({ label, value, grow = false }: { label: ReactNode; value?: string; grow?: boolean }) {
