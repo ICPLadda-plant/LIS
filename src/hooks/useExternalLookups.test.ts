@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { batchNumber, productionDateAfterBatch, productionDateForMfRow } from './useExternalLookups';
+import { batchNumber, productionDateAfterBatch } from './useExternalLookups';
 
 describe('batchNumber', () => {
   it('คงเลข MF เป็น Batch สำรองเมื่อ API ไม่มีคอลัมน์ Batch', () => {
@@ -8,10 +8,6 @@ describe('batchNumber', () => {
 
   it('เลือก Batch จริงก่อนเลข MF', () => {
     expect(batchNumber({ Batch: 'B26112701', prod_order_no: 'MF26120003' })).toBe('B26112701');
-  });
-
-  it('เลือกเลข FG จากข้อมูลตำแหน่งเมื่อไม่มีชื่อคอลัมน์ Batch', () => {
-    expect(batchNumber({ values: ['MF26120003', '2026-11-28', 'สินค้า', 'FG260404-002'] })).toBe('FG260404-002');
   });
 });
 
@@ -26,14 +22,5 @@ describe('productionDateAfterBatch', () => {
     expect(productionDateAfterBatch({
       values: ['MF26110061', '2026-11-27', 'สินค้า', 'B26112701'],
     }, 'B26112701')).toBeNull();
-  });
-});
-
-describe('productionDateForMfRow', () => {
-  it('ยึดวันที่ในเลข FG ก่อนวันที่จากคอลัมน์อื่น', () => {
-    expect(productionDateForMfRow({
-      production_date: '2026-11-28',
-      values: ['สินค้า', 'FG260404-002', '2026-11-27'],
-    }, 'FG260404-002')).toBe('2026-04-04');
   });
 });

@@ -253,6 +253,7 @@ function normalizeIsoDate(value) {
 
 function lotDate(lotNo) {
   const value = text(lotNo);
+  if (/^FG\d{6}(?:-|$)/i.test(value)) return '';
   const fgDate = value.match(/^(?:[A-Z]{2})?(\d{2})(\d{2})(\d{2})(?:-|$)/i);
   if (fgDate) {
     const year = 2000 + Number(fgDate[1]);
@@ -613,8 +614,7 @@ function findBestRequestItem(petitions, source, labRequests = []) {
       if (!itemNoMatch && !commonNameMatch) continue;
       const batchNo = text(item.batchNo || item.lotNo || labRequestBatch(labRequests, petition, item));
       if (!batchNo) continue;
-      const productionDate = lotSnapshot(item.batchNo).productionDate
-        || normalizeIsoDate(item.productionDate)
+      const productionDate = normalizeIsoDate(item.productionDate)
         || lotSnapshot(item.lotNo).productionDate;
       const productionTime = productionDate ? Date.parse(`${productionDate}T00:00:00.000Z`) : Number.NaN;
       const hasTargetAndProduction = Number.isFinite(targetTime) && Number.isFinite(productionTime);
@@ -637,15 +637,13 @@ function findBestRequestItem(petitions, source, labRequests = []) {
     || String(right.petition.updatedAt || '').localeCompare(String(left.petition.updatedAt || '')));
   const best = candidates[0];
   if (!best) return null;
-  const bestProductionDate = lotSnapshot(best.item.batchNo).productionDate
-    || normalizeIsoDate(best.item.productionDate)
+  const bestProductionDate = normalizeIsoDate(best.item.productionDate)
     || lotSnapshot(best.item.lotNo).productionDate;
   const items = candidates
     .filter((candidate) => candidate.petition === best.petition
       && candidate.identityTier === best.identityTier
       && candidate.identityScore === best.identityScore
-      && (lotSnapshot(candidate.item.batchNo).productionDate
-        || normalizeIsoDate(candidate.item.productionDate)
+      && (normalizeIsoDate(candidate.item.productionDate)
         || lotSnapshot(candidate.item.lotNo).productionDate) === bestProductionDate)
     .map((candidate) => candidate.item)
     .filter((item, index, rows) => rows.findIndex((row) => text(row.batchNo || row.lotNo) === text(item.batchNo || item.lotNo)) === index);
@@ -1052,7 +1050,6 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     requestedBatch && normalizeBatch(batchFromRow(row)) === normalizeBatch(requestedBatch)
   )) || mfBatchRows[0];
   const erpRequestProductionDate = normalizeIsoDate(sourceSample.productionDate)
-    || lotSnapshot(requestedBatch).productionDate
     || normalizeIsoDate(petitionItem?.productionDate)
     || lotSnapshot(requestedLot || requestedBatch).productionDate;
   const mfBatch = batchFromRow(mf);
@@ -1071,6 +1068,9 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const matchingStockLot = matchingStock
     ? lotSnapshot(lotFromRow(matchingStock), productionDateFromRow(matchingStock))
     : null;
+  const requestedFgInventoryDate = /^FG/i.test(requestedBatch)
+    ? matchingStockLot?.productionDate || ''
+    : '';
   const lotDescriptionCandidates = stockCandidates.map((row) => {
     const description = lotDescriptionFromRow(row);
     return description ? lotSnapshot(description) : null;
@@ -1096,6 +1096,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     : erpRequestLot
       ? erpRequestProductionDate || erpStockProductionDate || normalizeIsoDate(mfDate)
       : authoritativeErpLot?.productionDate
+        || requestedFgInventoryDate
         || erpRequestProductionDate
         || petitionStockProductionDate
         || normalizeIsoDate(mfDate)
