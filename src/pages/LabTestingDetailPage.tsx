@@ -128,13 +128,74 @@ const AI_FIELD_ORDER = [
 ] as const;
 
 const AI_FIELD_SECTIONS = [
-  { title: 'ข้อมูล Standard', labels: [STANDARD_NO_LABEL, CORRELATION_LABEL], className: 'border-sky-200 border-l-4 border-l-sky-400 bg-sky-50 shadow-sm dark:bg-sky-950/60' },
-  { title: 'Area Injection', labels: ['Area Inj.1', 'Area Inj.2', 'Area Inj.3', 'Area Average', 'Area %RSD'], className: 'border-amber-200 border-l-4 border-l-amber-400 bg-amber-50 shadow-sm dark:bg-amber-950/60' },
-  { title: 'การตรวจสอบ CCS', labels: [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL], className: 'border-violet-200 border-l-4 border-l-violet-400 bg-violet-50 shadow-sm dark:bg-violet-950/60' },
-  { title: 'Control Sample', labels: [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL], className: 'border-rose-200 border-l-4 border-l-rose-400 bg-rose-50 shadow-sm dark:bg-rose-950/60' },
-  { title: 'ผลตัวอย่าง', labels: ['% Sample 1', '% Sample 2', '% Sample 3', '% Sample Average', '% Sample %RSD'], className: 'border-emerald-200 border-l-4 border-l-emerald-400 bg-emerald-50 shadow-sm dark:bg-emerald-950/60' },
-  { title: 'ผลวิเคราะห์', labels: ['%AI'], className: 'border-teal-200 border-l-4 border-l-teal-400 bg-teal-50 shadow-sm dark:bg-teal-950/60' },
+  { step: 1, title: 'ข้อมูล Standard', hint: 'เลือก Standard และตรวจค่า r', labels: [STANDARD_NO_LABEL, CORRELATION_LABEL], className: 'border-border border-t-4 border-t-sky-400 bg-card shadow-sm' },
+  { step: 2, title: 'Area Injection', hint: 'กรอกค่าจากการฉีด 3 ครั้ง', labels: ['Area Inj.1', 'Area Inj.2', 'Area Inj.3', 'Area Average', 'Area %RSD'], className: 'border-border border-t-4 border-t-amber-400 bg-card shadow-sm' },
+  { step: 3, title: 'การตรวจสอบ CCS', hint: 'ระบบคำนวณ % Difference อัตโนมัติ', labels: [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL], className: 'border-border border-t-4 border-t-violet-400 bg-card shadow-sm' },
+  { step: 4, title: 'Control Sample', hint: 'ระบุค่าที่วัดได้และช่วงยอมรับ', labels: [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL], className: 'border-border border-t-4 border-t-rose-400 bg-card shadow-sm' },
+  { step: 5, title: 'ผลตัวอย่าง', hint: 'กรอกผลซ้ำ 3 ครั้ง', labels: ['% Sample 1', '% Sample 2', '% Sample 3', '% Sample Average', '% Sample %RSD'], className: 'border-border border-t-4 border-t-emerald-400 bg-card shadow-sm' },
+  { step: 6, title: 'ผลวิเคราะห์', hint: 'ผลลัพธ์ที่ระบบคำนวณ', labels: ['%AI'], className: 'border-border border-t-4 border-t-teal-400 bg-card shadow-sm' },
 ] as const;
+
+type AiSectionMeta = { title: string; step?: number; hint?: string };
+
+function AiSectionHeading({ section, compact = false }: { section: AiSectionMeta; compact?: boolean }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-3">
+      <div className="flex items-center gap-2">
+        {section.step != null && (
+          <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">
+            {section.step}
+          </span>
+        )}
+        <h4 className={cn(compact ? 'text-sm' : 'text-base', 'font-semibold text-foreground')}>{section.title}</h4>
+      </div>
+      {section.hint && <p className="text-xs text-muted-foreground">{section.hint}</p>}
+    </div>
+  );
+}
+
+const hasValue = (value: unknown) => value != null && String(value).trim() !== '';
+
+function AiCalculationSummary({ values }: { values: Record<string, unknown> }) {
+  const ccs = calculateCcsFromValues(values);
+  const steps = [
+    { step: 1, label: 'Standard', done: [STANDARD_NO_LABEL, CORRELATION_LABEL].every((key) => hasValue(values[key])) },
+    { step: 2, label: 'Area Injection', done: ['Area Inj.1', 'Area Inj.2', 'Area Inj.3'].every((key) => hasValue(values[key])) },
+    { step: 3, label: 'CCS', done: ccs.result !== '', status: ccs.result === 'Pass' ? 'ผ่าน' : ccs.result === 'No pass' ? 'ไม่ผ่าน' : undefined },
+    { step: 4, label: 'Control', done: [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].every((key) => hasValue(values[key])) },
+    { step: 5, label: 'ตัวอย่าง', done: ['% Sample 1', '% Sample 2', '% Sample 3'].every((key) => hasValue(values[key])) },
+  ];
+  const completed = steps.filter((step) => step.done).length;
+
+  return (
+    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm xl:sticky xl:top-4" aria-label="สรุปผลการคำนวณ">
+      <div className="flex items-center justify-between border-b p-4">
+        <h4 className="text-base font-semibold text-foreground">สรุปผลการคำนวณ</h4>
+        <Badge variant={completed === steps.length ? 'green-soft' : 'gray-soft'}>{completed}/{steps.length}</Badge>
+      </div>
+      <div className="space-y-3 p-4">
+        <div className={cn('rounded-lg border p-3', ccs.result === 'Pass' ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30' : ccs.result === 'No pass' ? 'border-destructive/30 bg-destructive/5' : 'border-border bg-muted/40')}>
+          <p className="text-xs text-muted-foreground">ผลตรวจสอบ CCS</p>
+          <p className={cn('text-xl font-bold', ccs.result === 'Pass' ? 'text-emerald-700 dark:text-emerald-300' : ccs.result === 'No pass' ? 'text-destructive' : 'text-muted-foreground')}>
+            {ccs.result || 'รอข้อมูล'}
+          </p>
+          {ccs.difference != null && <p className="text-xs text-muted-foreground">% Difference = {ccs.difference.toFixed(2)}%</p>}
+        </div>
+        <ol className="divide-y">
+          {steps.map((item) => (
+            <li key={item.step} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
+              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{item.step}</span>
+              <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{item.label}</span>
+              <span className={cn('text-xs font-medium', item.status === 'ไม่ผ่าน' ? 'text-destructive' : item.done ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground')}>
+                {item.status ?? (item.done ? 'ครบแล้ว' : 'รอกรอก')}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </div>
+    </aside>
+  );
+}
 
 // PACLOBUTRAZOL ยังต้องกรอก Area Inj. 1-3 แม้ผลตัวอย่างจะมาจากตาราง Internal standard
 function isPbzAreaFieldLabel(label: string) {
@@ -1931,8 +1992,8 @@ export default function LabTestingDetailPage() {
                                       mobileInlineNav={!hasActionBar}
                                     />
                                     {mczAiFields.length > 0 && (
-                                      <section className="space-y-3 rounded-lg border border-teal-200 border-l-4 border-l-teal-400 bg-teal-50 p-3 shadow-sm dark:bg-teal-950/60">
-                                        <h4 className="text-base font-semibold text-foreground">ผลวิเคราะห์</h4>
+                                      <section className="space-y-3 rounded-lg border border-border border-t-4 border-t-teal-400 bg-card p-3 shadow-sm">
+                                        <AiSectionHeading section={AI_FIELD_SECTIONS[5]} />
                                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{mczAiFields.map(renderField)}</div>
                                       </section>
                                     )}
@@ -1967,7 +2028,7 @@ export default function LabTestingDetailPage() {
                                         { title: 'ข้อมูลเพิ่มเติม', labels: [], className: 'border-border bg-card', fields: shown.filter((field) => !knownLabels.has(field.label)) },
                                       ].filter((section) => section.fields.length > 0).map((section) => (
                                         <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
-                                          <h4 className="text-base font-semibold text-foreground">{section.title}</h4>
+                                          <AiSectionHeading section={section} />
                                           <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{section.fields.map(renderField)}</div>
                                         </section>
                                       ));
@@ -1990,8 +2051,8 @@ export default function LabTestingDetailPage() {
                                       }}
                                     />
                                     {pbzAiFields.length > 0 && (
-                                      <section className="space-y-3 rounded-lg border border-teal-200 border-l-4 border-l-teal-400 bg-teal-50 p-3 shadow-sm dark:bg-teal-950/60">
-                                        <h4 className="text-base font-semibold text-foreground">ผลวิเคราะห์</h4>
+                                      <section className="space-y-3 rounded-lg border border-border border-t-4 border-t-teal-400 bg-card p-3 shadow-sm">
+                                        <AiSectionHeading section={AI_FIELD_SECTIONS[5]} />
                                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{pbzAiFields.map(renderField)}</div>
                                       </section>
                                     )}
@@ -2006,16 +2067,22 @@ export default function LabTestingDetailPage() {
                                     { title: 'ข้อมูลเพิ่มเติม', labels: [], className: 'border-border bg-card', fields: fields.filter((field) => !knownLabels.has(field.label)) },
                                   ].filter((section) => section.fields.length > 0);
                                   return (
-                                    <div className="space-y-4 pl-2">
-                                      <p className="text-xs text-muted-foreground">ข้อมูล Standard, Area Injection, CCS และ Control Sample จะเติมให้อัตโนมัติในตัวอย่างชื่อยาเดียวกัน โดยยังแก้ไขแต่ละตัวอย่างได้</p>
-                                      {sections.map((section) => (
-                                        <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
-                                          <h4 className="text-base font-semibold text-foreground">{section.title}</h4>
-                                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
-                                            {section.fields.map(renderField)}
-                                          </div>
-                                        </section>
-                                      ))}
+                                    <div className="grid gap-4 pl-2 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
+                                      <div className="space-y-4">
+                                        <Alert>
+                                          <AlertCircle className="h-4 w-4" />
+                                          <AlertDescription>ข้อมูล Standard, Area Injection, CCS และ Control Sample จะเติมให้อัตโนมัติในตัวอย่างชื่อยาเดียวกัน โดยยังแก้ไขแต่ละตัวอย่างได้</AlertDescription>
+                                        </Alert>
+                                        {sections.map((section) => (
+                                          <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
+                                            <AiSectionHeading section={section} />
+                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                                              {section.fields.map(renderField)}
+                                            </div>
+                                          </section>
+                                        ))}
+                                      </div>
+                                      <AiCalculationSummary values={srcValues} />
                                     </div>
                                   );
                                 }
@@ -2053,7 +2120,7 @@ export default function LabTestingDetailPage() {
                                           if (inSection.length === 0) return null;
                                           return (
                                             <div key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
-                                              <h5 className="text-sm font-semibold text-foreground">{section.title}</h5>
+                                              <AiSectionHeading section={section} compact />
                                               <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
                                                 {inSection.map((unit) => renderEditUnit(unit, srcValues, onUnitChange, saveInfoSrc, scalarExtras))}
                                               </div>
@@ -2072,7 +2139,7 @@ export default function LabTestingDetailPage() {
                                       ].filter((section) => section.fields.length > 0);
                                       return sharedSections.map((section) => (
                                         <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
-                                          <h4 className="text-base font-semibold text-foreground">{section.title}</h4>
+                                          <AiSectionHeading section={section} />
                                           <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
                                             {section.fields.map(renderField)}
                                           </div>
