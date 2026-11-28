@@ -136,6 +136,8 @@ const AI_FIELD_SECTIONS = [
   { step: 6, title: 'ผลวิเคราะห์', hint: 'ผลลัพธ์ที่ระบบคำนวณ', labels: ['%AI'], className: 'border-border border-t-4 border-t-teal-400 bg-card shadow-sm' },
 ] as const;
 
+const AI_FIELD_GRID_CLASS = 'grid grid-cols-1 gap-4 sm:grid-cols-6 xl:max-w-4xl [&_label]:text-base [&_input]:text-base [&_[role=combobox]]:text-base';
+
 type AiSectionMeta = { title: string; step?: number; hint?: string };
 
 function AiSectionHeading({ section, compact = false }: { section: AiSectionMeta; compact?: boolean }) {
@@ -149,7 +151,7 @@ function AiSectionHeading({ section, compact = false }: { section: AiSectionMeta
         )}
         <h4 className={cn(compact ? 'text-sm' : 'text-base', 'font-semibold text-foreground')}>{section.title}</h4>
       </div>
-      {section.hint && <p className="text-xs text-muted-foreground">{section.hint}</p>}
+      {section.hint && <p className="text-sm text-muted-foreground">{section.hint}</p>}
     </div>
   );
 }
@@ -1979,7 +1981,7 @@ export default function LabTestingDetailPage() {
                                     {mczOther.length > 0 && (
                                       <section className="space-y-3 rounded-lg border border-border bg-card p-3">
                                         <h4 className="text-base font-semibold text-foreground">ข้อมูลเพิ่มเติม</h4>
-                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{mczOther.map(renderField)}</div>
+                                        <div className={AI_FIELD_GRID_CLASS}>{mczOther.map(renderField)}</div>
                                       </section>
                                     )}
                                     <MancozebGrid
@@ -1994,7 +1996,7 @@ export default function LabTestingDetailPage() {
                                     {mczAiFields.length > 0 && (
                                       <section className="space-y-3 rounded-lg border border-border border-t-4 border-t-teal-400 bg-card p-3 shadow-sm">
                                         <AiSectionHeading section={AI_FIELD_SECTIONS[5]} />
-                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{mczAiFields.map(renderField)}</div>
+                                        <div className={AI_FIELD_GRID_CLASS}>{mczAiFields.map(renderField)}</div>
                                       </section>
                                     )}
                                   </div>
@@ -2029,7 +2031,7 @@ export default function LabTestingDetailPage() {
                                       ].filter((section) => section.fields.length > 0).map((section) => (
                                         <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
                                           <AiSectionHeading section={section} />
-                                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{section.fields.map(renderField)}</div>
+                                          <div className={AI_FIELD_GRID_CLASS}>{section.fields.map(renderField)}</div>
                                         </section>
                                       ));
                                     })()}
@@ -2053,7 +2055,7 @@ export default function LabTestingDetailPage() {
                                     {pbzAiFields.length > 0 && (
                                       <section className="space-y-3 rounded-lg border border-border border-t-4 border-t-teal-400 bg-card p-3 shadow-sm">
                                         <AiSectionHeading section={AI_FIELD_SECTIONS[5]} />
-                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{pbzAiFields.map(renderField)}</div>
+                                        <div className={AI_FIELD_GRID_CLASS}>{pbzAiFields.map(renderField)}</div>
                                       </section>
                                     )}
                                   </div>
@@ -2076,7 +2078,7 @@ export default function LabTestingDetailPage() {
                                         {sections.map((section) => (
                                           <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
                                             <AiSectionHeading section={section} />
-                                            <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                                            <div className={AI_FIELD_GRID_CLASS}>
                                               {section.fields.map(renderField)}
                                             </div>
                                           </section>
@@ -2121,7 +2123,7 @@ export default function LabTestingDetailPage() {
                                           return (
                                             <div key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
                                               <AiSectionHeading section={section} compact />
-                                              <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                                              <div className={AI_FIELD_GRID_CLASS}>
                                                 {inSection.map((unit) => renderEditUnit(unit, srcValues, onUnitChange, saveInfoSrc, scalarExtras))}
                                               </div>
                                             </div>
@@ -2140,7 +2142,7 @@ export default function LabTestingDetailPage() {
                                       return sharedSections.map((section) => (
                                         <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
                                           <AiSectionHeading section={section} />
-                                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                                          <div className={AI_FIELD_GRID_CLASS}>
                                             {section.fields.map(renderField)}
                                           </div>
                                         </section>
