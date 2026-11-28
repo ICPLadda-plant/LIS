@@ -706,7 +706,11 @@ export default function CoaCenterPage() {
   const [demoCoa, setDemoCoa] = useState<CoaDocument | null>(() => (demoCoaEnabled ? makeBromadioloneDemoCoa() : null));
   const [demoEditDoc, setDemoEditDoc] = useState<CoaDocument | null>(null);
   const [demoEditForm, setDemoEditForm] = useState<DemoCoaEditForm>(() => makeDemoCoaEditForm(makeBromadioloneDemoCoa("draft")));
-  const { data, isLoading } = useQuery({ queryKey: ["coa", "documents"], queryFn: () => api.getCoaDocuments() });
+  const { data, isLoading } = useQuery({
+    queryKey: ["coa", "documents"],
+    queryFn: () => api.getCoaDocuments(),
+    refetchInterval: 30_000,
+  });
 
   const roles = normalizeRoles(user);
   const activeRole = user?.role || primaryRole(roles);
