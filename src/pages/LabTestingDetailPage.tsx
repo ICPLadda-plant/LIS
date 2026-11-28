@@ -158,37 +158,39 @@ function AiSectionHeading({ section, compact = false }: { section: AiSectionMeta
 
 const hasValue = (value: unknown) => value != null && String(value).trim() !== '';
 
-function AiCalculationSummary({ values }: { values: Record<string, unknown> }) {
-  const ccs = calculateCcsFromValues(values);
+function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ' }: { values: Record<string, unknown>; substance?: string; title?: string }) {
+  const value = (label: string) => values[substance ? `${label}::${substance}` : label];
+  const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
+  const ccs = calculateCcsFromValues(values, substance);
   const steps = [
-    { step: 1, label: 'Standard', done: [STANDARD_NO_LABEL, CORRELATION_LABEL].every((key) => hasValue(values[key])) },
-    { step: 2, label: 'Area Injection', done: ['Area Inj.1', 'Area Inj.2', 'Area Inj.3'].every((key) => hasValue(values[key])) },
+    { step: 1, label: 'Standard', done: complete([STANDARD_NO_LABEL, CORRELATION_LABEL]) },
+    { step: 2, label: 'Area Injection', done: complete(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']) },
     { step: 3, label: 'CCS', done: ccs.result !== '', status: ccs.result === 'Pass' ? 'ผ่าน' : ccs.result === 'No pass' ? 'ไม่ผ่าน' : undefined },
-    { step: 4, label: 'Control', done: [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].every((key) => hasValue(values[key])) },
-    { step: 5, label: 'ตัวอย่าง', done: ['% Sample 1', '% Sample 2', '% Sample 3'].every((key) => hasValue(values[key])) },
+    { step: 4, label: 'Control', done: complete([CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL]) },
+    { step: 5, label: 'ตัวอย่าง', done: complete(['% Sample 1', '% Sample 2', '% Sample 3']) },
   ];
   const completed = steps.filter((step) => step.done).length;
 
   return (
-    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm min-[1200px]:sticky min-[1200px]:top-4" aria-label="สรุปผลการคำนวณ">
-      <div className="flex items-center justify-between border-b p-4">
-        <h4 className="text-base font-semibold text-foreground">สรุปผลการคำนวณ</h4>
-        <Badge variant={completed === steps.length ? 'green-soft' : 'gray-soft'}>{completed}/{steps.length}</Badge>
+    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm min-[1200px]:sticky min-[1200px]:top-4" aria-label={title}>
+      <div className="flex items-center justify-between border-b p-5">
+        <h4 className="text-xl font-bold text-foreground">{title}</h4>
+        <Badge className="text-sm" variant={completed === steps.length ? 'green-soft' : 'gray-soft'}>{completed}/{steps.length}</Badge>
       </div>
-      <div className="space-y-3 p-4">
-        <div className={cn('rounded-lg border p-3', ccs.result === 'Pass' ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30' : ccs.result === 'No pass' ? 'border-destructive/30 bg-destructive/5' : 'border-border bg-muted/40')}>
-          <p className="text-xs text-muted-foreground">ผลตรวจสอบ CCS</p>
-          <p className={cn('text-xl font-bold', ccs.result === 'Pass' ? 'text-emerald-700 dark:text-emerald-300' : ccs.result === 'No pass' ? 'text-destructive' : 'text-muted-foreground')}>
+      <div className="space-y-4 p-5">
+        <div className={cn('rounded-lg border p-4', ccs.result === 'Pass' ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30' : ccs.result === 'No pass' ? 'border-destructive/30 bg-destructive/5' : 'border-border bg-muted/40')}>
+          <p className="text-sm text-muted-foreground">ผลตรวจสอบ CCS</p>
+          <p className={cn('text-3xl font-bold', ccs.result === 'Pass' ? 'text-emerald-700 dark:text-emerald-300' : ccs.result === 'No pass' ? 'text-destructive' : 'text-muted-foreground')}>
             {ccs.result || 'รอข้อมูล'}
           </p>
-          {ccs.difference != null && <p className="text-xs text-muted-foreground">% Difference = {ccs.difference.toFixed(2)}%</p>}
+          {ccs.difference != null && <p className="text-sm text-muted-foreground">% Difference = {ccs.difference.toFixed(2)}%</p>}
         </div>
         <ol className="divide-y">
           {steps.map((item) => (
             <li key={item.step} className="flex items-center gap-3 py-3 first:pt-0 last:pb-0">
-              <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{item.step}</span>
-              <span className="min-w-0 flex-1 text-sm font-medium text-foreground">{item.label}</span>
-              <span className={cn('text-xs font-medium', item.status === 'ไม่ผ่าน' ? 'text-destructive' : item.done ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground')}>
+              <span className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">{item.step}</span>
+              <span className="min-w-0 flex-1 text-base font-medium text-foreground">{item.label}</span>
+              <span className={cn('text-sm font-medium', item.status === 'ไม่ผ่าน' ? 'text-destructive' : item.done ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground')}>
                 {item.status ?? (item.done ? 'ครบแล้ว' : 'รอกรอก')}
               </span>
             </li>
@@ -2069,7 +2071,7 @@ export default function LabTestingDetailPage() {
                                     { title: 'ข้อมูลเพิ่มเติม', labels: [], className: 'border-border bg-card', fields: fields.filter((field) => !knownLabels.has(field.label)) },
                                   ].filter((section) => section.fields.length > 0);
                                   return (
-                                    <div className="grid gap-4 pl-2 min-[1200px]:grid-cols-[minmax(0,1fr)_15rem] min-[1200px]:items-start">
+                                    <div className="grid gap-4 pl-2 min-[1200px]:grid-cols-[minmax(0,1fr)_22rem] min-[1200px]:items-start">
                                       <div className="space-y-4">
                                         <Alert>
                                           <AlertCircle className="h-4 w-4" />
@@ -2084,7 +2086,7 @@ export default function LabTestingDetailPage() {
                                           </section>
                                         ))}
                                       </div>
-                                      <AiCalculationSummary values={srcValues} />
+                                    <AiCalculationSummary values={srcValues} />
                                     </div>
                                   );
                                 }
@@ -2105,7 +2107,8 @@ export default function LabTestingDetailPage() {
                                 field.type !== 'reference' && units.length > 0 && units.every((unit) => unit.substanceName !== undefined);
                               const sharedFields = unitsByField.filter((entry) => !isSubstanceSetField(entry)).map((entry) => entry.field);
                               return (
-                                <div className="space-y-4 pl-2">
+                                <div className="grid gap-4 pl-2 min-[1200px]:grid-cols-[minmax(0,1fr)_22rem] min-[1200px]:items-start">
+                                  <div className="space-y-4">
                                   {aiSubstances.map((substance, si) => (
                                     <section key={substance.key} className="space-y-3 rounded-lg border border-border p-3" aria-label={`ชุด %AI สารที่ ${si + 1}: ${substance.name}`}>
                                       <h4 className="text-sm font-semibold text-foreground">
@@ -2149,6 +2152,12 @@ export default function LabTestingDetailPage() {
                                       ));
                                     })()
                                   )}
+                                  </div>
+                                  <div className="space-y-4">
+                                    {aiSubstances.map((substance) => (
+                                      <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} />
+                                    ))}
+                                  </div>
                                 </div>
                               );
                             };
