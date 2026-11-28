@@ -170,7 +170,7 @@ function AiCalculationSummary({ values }: { values: Record<string, unknown> }) {
   const completed = steps.filter((step) => step.done).length;
 
   return (
-    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm xl:sticky xl:top-4" aria-label="สรุปผลการคำนวณ">
+    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm min-[1200px]:sticky min-[1200px]:top-4" aria-label="สรุปผลการคำนวณ">
       <div className="flex items-center justify-between border-b p-4">
         <h4 className="text-base font-semibold text-foreground">สรุปผลการคำนวณ</h4>
         <Badge variant={completed === steps.length ? 'green-soft' : 'gray-soft'}>{completed}/{steps.length}</Badge>
@@ -2069,7 +2069,7 @@ export default function LabTestingDetailPage() {
                                     { title: 'ข้อมูลเพิ่มเติม', labels: [], className: 'border-border bg-card', fields: fields.filter((field) => !knownLabels.has(field.label)) },
                                   ].filter((section) => section.fields.length > 0);
                                   return (
-                                    <div className="grid gap-4 pl-2 xl:grid-cols-[minmax(0,1fr)_17rem] xl:items-start">
+                                    <div className="grid gap-4 pl-2 min-[1200px]:grid-cols-[minmax(0,1fr)_15rem] min-[1200px]:items-start">
                                       <div className="space-y-4">
                                         <Alert>
                                           <AlertCircle className="h-4 w-4" />
