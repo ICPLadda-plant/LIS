@@ -30,7 +30,7 @@ const petitionOf = (items: unknown[]) =>
   ({ _id: "sample", petitionNo: "", dept: "production", status: "draft", items, submittedBy: { name: "" }, createdAt: NOW, additionalSampleRequests: [] }) as unknown as Petition;
 const labPage: LabReportPage = {
   reportNo: "", reportDate: "", customer: { name: "", company: "", department: "", email: "", phone: "" },
-  sample: { name: "", batchNo: "", productionDate: "", submissionNo: "", manufacturer: "", sampleNo: "", receivedDate: "", testedDate: "", reportedDate: "", condition: "" },
+    sample: { name: "", batchNo: "", productionDate: "", submissionNo: "", manufacturer: "", sampleNo: "", sampleId: "", receivedDate: "", testedDate: "", reportedDate: "", condition: "" },
   rows: [{ testItem: "", result: "", criteria: "", method: "" }], analystName: "", labHeadName: "", remark: "",
 };
 const chemSheet: ChemReportSheet = {
@@ -58,7 +58,7 @@ const CAPTURES: Record<string, Capture> = {
   "FM-WI-06-04-001": {
     render: () => {
       const scale = BALANCE_SCALES[0];
-      return <BalanceControlReport scale={scale} config={{ scaleId: scale.id, brand: "", model: scale.model, weightCode: "", nominal: 100, mean: null, sd: null, mpe: null, updatedDate: "" }}
+      return <BalanceControlReport scale={scale} config={{ scaleId: scale.id, brand: "", model: scale.model, weightCode: "", nominal: 100, mean: null, sd: null, updatedDate: "" }}
         limits={null} series={[]} domain={null} digits={scale.decimals} month={NOW.slice(0, 7)} printedBy="" printedAt={NOW} />;
     },
     css: BALANCE_CONTROL_REPORT_CSS,

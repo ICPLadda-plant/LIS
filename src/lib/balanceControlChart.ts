@@ -12,6 +12,8 @@ export interface BalanceScale {
   model: string;
   /** ความละเอียดของเครื่อง (จำนวนตำแหน่งทศนิยม) */
   decimals: number;
+  /** จำนวนทศนิยมของน้ำหนักมาตรฐาน (weights100) ถ้าต่างจาก decimals */
+  weights100Decimals?: number;
   /** ตุ้มน้ำหนักที่นำมาสร้าง Control Chart */
   controlWeight: 10 | 100;
   /** ตุ้มน้ำหนักหลักที่บันทึกในช่องเดิมของระบบ (weights100) */
@@ -21,8 +23,8 @@ export interface BalanceScale {
 export const BALANCE_SCALES: BalanceScale[] = [
   { id: "scale-1", code: "LD-005", name: "LD-005 - เครื่องชั่งดิจิตอล 2 ตำแหน่ง", model: "Balance A", decimals: 2, controlWeight: 10, primaryCalibrationWeight: 500 },
   { id: "scale-2", code: "LD-006", name: "LD-006 - เครื่องชั่งดิจิตอล 4 ตำแหน่ง", model: "Balance B", decimals: 4, controlWeight: 100, primaryCalibrationWeight: 100 },
-  { id: "scale-3", code: "LD-021", name: "LD-021 - เครื่องชั่งดิจิตอล 5 ตำแหน่ง", model: "Balance C", decimals: 5, controlWeight: 100, primaryCalibrationWeight: 100 },
-  { id: "scale-4", code: "LD-047", name: "LD-047 - เครื่องชั่งดิจิตอล 5 ตำแหน่ง", model: "Balance D", decimals: 5, controlWeight: 100, primaryCalibrationWeight: 100 },
+  { id: "scale-3", code: "LD-021", name: "LD-021 - เครื่องชั่งดิจิตอล 5 ตำแหน่ง", model: "Balance C", decimals: 5, weights100Decimals: 4, controlWeight: 100, primaryCalibrationWeight: 100 },
+  { id: "scale-4", code: "LD-047", name: "LD-047 - เครื่องชั่งดิจิตอล 5 ตำแหน่ง", model: "Balance D", decimals: 5, weights100Decimals: 4, controlWeight: 100, primaryCalibrationWeight: 100 },
   { id: "scale-5", code: "LD-048", name: "LD-048 - เครื่องชั่งดิจิตอล 5 ตำแหน่ง", model: "Balance E", decimals: 5, controlWeight: 100, primaryCalibrationWeight: 100 },
 ];
 
@@ -38,7 +40,6 @@ export interface BalanceControlConfig {
   mean: number | null;
   sd: number | null;
   baselineValues?: number[];
-  mpe: number | null;
   /** วันที่ปรับปรุงค่า Control (YYYY-MM-DD) หรือ "" */
   updatedDate: string;
 }
@@ -46,12 +47,10 @@ export interface BalanceControlConfig {
 export interface BalanceControlConfigInput {
   brand?: string;
   model?: string;
-  weightCode?: string;
   nominal?: number | null;
   mean: number;
   sd: number;
   baselineValues?: number[];
-  mpe?: number | null;
   updatedDate?: string;
 }
 
@@ -72,7 +71,6 @@ export const BALANCE_CONTROL_DEFAULTS: BalanceControlConfig[] = DEFAULT_SCALE_ME
     mean: null,
     sd: null,
     baselineValues: [],
-    mpe: 0.5,
     updatedDate: "",
   }));
 });
@@ -98,7 +96,6 @@ export function getBalanceControlConfig(
       mean: null,
       sd: null,
       baselineValues: [],
-      mpe: null,
       updatedDate: "",
     }
   );
@@ -271,13 +268,22 @@ export function chartDomain(
   return [min - pad, max + pad];
 }
 
-/** ค่า Control แสดงอย่างน้อย 4 ตำแหน่งเพื่อให้เห็นความต่างของ ±2SD/±3SD */
+/** แสดงตามความละเอียดของเครื่อง (LD-005 = 2 ตำแหน่ง) */
 export function controlDigits(scaleDecimals: number): number {
-  return Math.max(scaleDecimals, 4);
+  return scaleDecimals;
 }
 
 export function displayDigits(scaleDecimals: number, _sd: number | null | undefined): number {
   return controlDigits(scaleDecimals);
+}
+
+/** ทศนิยมน้อยที่สุด (ไม่ต่ำกว่า minDigits, ไม่เกิน 8) ที่ทำให้ค่าทุกตัวอ่านไม่ซ้ำกัน */
+export function axisTickDigits(values: number[], minDigits: number): number {
+  const nums = values.filter(isFiniteNumber);
+  for (let digits = minDigits; digits < 8; digits += 1) {
+    if (new Set(nums.map((value) => value.toFixed(digits))).size === nums.length) return digits;
+  }
+  return 8;
 }
 
 export function limitDecimalPlaces(value: string, digits: number): string {
@@ -301,12 +307,13 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** ข้อความเดียวกับ validate() ฝั่ง server */
 export function validateBalanceControlInput(input: BalanceControlConfigInput): string | null {
-  const { mean, sd, baselineValues, nominal, mpe, updatedDate } = input;
+  const { mean, sd, baselineValues, nominal, updatedDate } = input;
   if (!isFiniteNumber(mean)) return "ค่า Mean ต้องเป็นตัวเลข";
   if (!isFiniteNumber(sd)) return "ค่า STD ต้องเป็นตัวเลข";
   if (sd < 0) return "ค่า STD ต้องไม่ติดลบ";
-  if (nominal != null && (!isFiniteNumber(nominal) || nominal <= 0)) return "น้ำหนักตุ้มต้องมากกว่า 0";
-  if (mpe != null && (!isFiniteNumber(mpe) || mpe < 0)) return "ค่า MPE ต้องไม่ติดลบ";
+  if (nominal != null && (!isFiniteNumber(nominal) || nominal <= 0 || !Number.isInteger(nominal))) {
+    return "น้ำหนักตุ้มต้องเป็นจำนวนเต็มมากกว่า 0";
+  }
   if (updatedDate && !DATE_RE.test(updatedDate)) return "วันที่ปรับปรุงต้องอยู่ในรูปแบบ YYYY-MM-DD";
   if (!Array.isArray(baselineValues) || baselineValues.length !== 20 || !baselineValues.every(isFiniteNumber)) {
     return "กรอกค่าบันทึกให้ครบ 20 ค่า";

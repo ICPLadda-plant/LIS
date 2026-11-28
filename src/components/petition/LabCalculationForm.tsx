@@ -1,20 +1,27 @@
 import type { ReactNode } from "react";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import type { LabReportPage } from "@/lib/labReport";
-import { CONTROL_HIGH_LABEL, CONTROL_LOW_LABEL, CONTROL_SAMPLE_LABEL } from "@/lib/aiCalculation";
+import { calculateAi, calculateCcs, ccsDifference, formatCalculatedAi, CONTROL_HIGH_LABEL, CONTROL_LOW_LABEL, CONTROL_SAMPLE_LABEL } from "@/lib/aiCalculation";
+import { isGrWpSpCommonName } from "@/lib/coaFormulation";
+import { PBZ_PRINT_CSS, PaclobutrazolPrintSheet, paclobutrazolValues } from "./PaclobutrazolPrintSheet";
+import { MCZ_PRINT_CSS, MancozebPrintSheet, mancozebValues } from "./MancozebPrintSheet";
+import { calculatePaclobutrazol, pbzFixed } from "@/lib/paclobutrazolFields";
+export { ccsDifference } from "@/lib/aiCalculation";
 
 export const LAB_CALCULATION_FORM_CODE = "FM-QP-07-08-002-R02 (02/11/69) P1/1";
 
 export const LAB_CALCULATION_CSS = `
+@page { size: A4 landscape; margin: 0; }
 .brom-form-root, .brom-form-root * { box-sizing: border-box; color: #000; font-family: Tahoma, sans-serif; font-size: 8.5pt; line-height: 1.25; }
 .brom-form-page { width: 297mm; min-height: 210mm; padding: 8mm 9mm 7mm; background: #fff; display: flex; flex-direction: column; }
 .brom-form-top { display: grid; grid-template-columns: 30mm 1fr 30mm; align-items: center; }
 .brom-form-logo { width: 26mm; height: auto; object-fit: contain; }
 .brom-form-title { text-align: center; font-size: 13pt; font-weight: 700; }
-.brom-form-bar { display: flex; align-items: center; gap: 6mm; margin-top: 2.5mm; padding: 1mm 1mm; background: #f2f2f2; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.brom-form-bar { display: flex; align-items: center; gap: 6mm; margin-top: 2.5mm; padding: 1mm 2mm; font-weight: 700; background: #e0e0e0; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .brom-form-row { display: flex; align-items: flex-end; gap: 3mm; margin-top: 2mm; padding: 0 1mm; }
 .brom-form-label { white-space: nowrap; }
 .brom-form-line { display: block; min-height: 5.5mm; padding: 0 1mm 0.6mm; border-bottom: .6pt solid #000; text-align: center; overflow-wrap: anywhere; }
+.brom-form-line--highlight { background: #f3f4f6; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .brom-form-row .brom-form-line { flex: 0 0 38mm; }
 .brom-form-row .brom-form-grow { flex: 1 1 auto; }
 .brom-form-grid { display: grid; column-gap: 12mm; margin-top: 2mm; }
@@ -31,9 +38,20 @@ export const LAB_CALCULATION_CSS = `
 .brom-form-sign-name { grid-column: 2; grid-row: 2; text-align: center; margin-top: 1.5mm; }
 .brom-form-footer { margin-top: auto; padding-top: 6mm; font-size: 8pt; }
 @media screen { .brom-form-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
-`;
+${PBZ_PRINT_CSS}
+${MCZ_PRINT_CSS}`;
 
 const BLANK = /^[-–—]?$/;
+const fmtDensity = (v?: string) => (v && Number.isFinite(Number(v)) ? Number(v).toFixed(3) : v || "");
+const fmtPrintDecimal = (value: string, digits = 3) => {
+  const number = Number(value.replace(/,/g, ""));
+  return value && Number.isFinite(number) ? number.toFixed(digits) : value;
+};
+// ส่วน Control sample / Analytical Results / Report ใช้ทศนิยม 2 ตำแหน่ง ยกเว้น BROMADIOLONE คงรูปแบบเดิม
+const fmtResultDecimal = (value: string) => {
+  const number = Number(value.replace(/,/g, ""));
+  return value && Number.isFinite(number) ? number.toFixed(2) : value;
+};
 
 function values(page: LabReportPage, pattern: RegExp): string[] {
   return (page.rows ?? [])
@@ -59,7 +77,11 @@ const SAMPLE_N = /^%\s*Sample\s*\d/i;
 
 /** หน้าไหนมีข้อมูลพอสำหรับใบคำนวณ (มีค่า Area Inj หรือ % Sample) */
 export function hasCalculationData(page: LabReportPage): boolean {
-  return values(page, AREA_INJ).length > 0 || values(page, SAMPLE_N).length > 0;
+  return values(page, AREA_INJ).length > 0 || values(page, SAMPLE_N).length > 0 || values(page, /^(PBZ|MCZ) /).length > 0;
+}
+
+export function hasCalculationFields(page: LabReportPage): boolean {
+  return (page.rows ?? []).some((row) => AREA_INJ.test(row.testItem) || SAMPLE_N.test(row.testItem) || /^%\s*AI/i.test(row.testItem) || /^(PBZ|MCZ) /.test(row.testItem));
 }
 
 function triple(list: string[]): string[] {
@@ -76,21 +98,13 @@ const toNumber = (value: string) => {
   return value && Number.isFinite(n) ? n : null;
 };
 
-// % Difference ของ CCS เทียบกับ Mid-level Standard = |CCS − Mid| / Mid × 100
-export function ccsDifference(mid: string, ccs: string): string {
-  const m = toNumber(mid);
-  const c = toNumber(ccs);
-  if (m == null || c == null || m === 0) return "";
-  return ((Math.abs(c - m) / m) * 100).toFixed(2);
-}
-
-// ผล Control sample: อยู่ในช่วงเกณฑ์ยอมรับ = ผ่าน
+// ผล Control sample: อยู่ในช่วงเกณฑ์ยอมรับ = Pass
 export function controlResult(value: string, low: string, high: string): string {
   const v = toNumber(value);
   const lo = toNumber(low);
   const hi = toNumber(high);
   if (v == null || lo == null || hi == null) return "";
-  return v >= Math.min(lo, hi) && v <= Math.max(lo, hi) ? "ผ่าน" : "ไม่ผ่าน";
+  return v >= Math.min(lo, hi) && v <= Math.max(lo, hi) ? "Pass" : "No pass";
 }
 
 // "ไม่พบ" ต้องเช็กก่อน "พบ" เพราะมีคำว่าพบอยู่ข้างใน
@@ -103,7 +117,7 @@ function solventBlankFinding(value: string): "found" | "not-found" | "" {
 const name = (value?: string) => (value && !BLANK.test(value.trim()) ? value.trim() : "");
 
 function Field({ label, value, grow = false, field }: { label: ReactNode; value?: string; grow?: boolean; field?: string }) {
-  return <><span className="brom-form-label">{label}</span><span className={grow ? "brom-form-line brom-form-grow" : "brom-form-line"} data-field={field}>{value}</span></>;
+  return <><span className="brom-form-label">{label}</span><span className={`brom-form-line${grow ? " brom-form-grow" : ""}`} data-field={field}>{value}</span></>;
 }
 
 function Columns({ labels, items, field }: { labels: string[]; items: string[]; field: string }) {
@@ -118,22 +132,55 @@ function Check({ checked, label, field }: { checked: boolean; label: string; fie
   return <span className="brom-form-check"><span className="brom-form-box" data-field={field}>{checked ? "✓" : ""}</span>{label}</span>;
 }
 
+/** PACLOBUTRAZOL มีใบคำนวณให้เลือก 2 แบบ: แบบเดิม (Internal standard) และแบบมาตรฐานเหมือนสารอื่น */
+export function isPaclobutrazolPage(page: LabReportPage): boolean {
+  return paclobutrazolValues(page) != null;
+}
+
+export type LabCalculationVariant = "default" | "standard";
+
 /** ใบคำนวณผลวิเคราะห์ FM-QP-07-08-002-R02 (A4 แนวนอน) */
-export default function LabCalculationForm({ page }: { page: LabReportPage }) {
+export default function LabCalculationForm({ page, variant = "default", standardOptions = [] }: { page: LabReportPage; variant?: LabCalculationVariant; /** เลขที่ Standard ของขวดที่กำลังใช้งานของสารนี้ ใช้เมื่อยังไม่ได้บันทึกค่า */ standardOptions?: string[] }) {
+  // MANCOZEB ใช้ใบคำนวณไทเทรต 0.1 N I2 แทนใบคำนวณมาตรฐาน
+  const mczValues = mancozebValues(page);
+  if (mczValues) {
+    return (
+      <div className="brom-form-root">
+        <style>{LAB_CALCULATION_CSS}</style>
+        <MancozebPrintSheet page={page} values={mczValues} />
+      </div>
+    );
+  }
+  // PACLOBUTRAZOL: "default" = ใบ Internal standard แบบเดิม (FM-QP-07-08-002-R01), "standard" = ใบคำนวณแบบสารอื่น
+  const pbzValues = paclobutrazolValues(page);
+  if (pbzValues && variant === "default") {
+    return (
+      <div className="brom-form-root">
+        <style>{LAB_CALCULATION_CSS}</style>
+        <PaclobutrazolPrintSheet page={page} values={pbzValues} />
+      </div>
+    );
+  }
   const aiResult = firstValue(page, /^%\s*AI/i);
   const area = [
-    ...triple(values(page, AREA_INJ)),
+    ...[1, 2, 3].map((n) => firstValue(page, new RegExp("^Area\\s*Inj\\.?\\s*" + n, "i"))),
     firstValue(page, /^Area\s*Av/i),
     firstValue(page, /^Area\s*%?\s*RSD/i),
   ];
-  const sampleAverage = firstValue(page, /^%\s*Sample\s*Av/i, aiResult);
+  // PACLOBUTRAZOL: %Sample 1/2 = Mean Content ของ Sample 1/2 จากตาราง Internal standard
+  const pbzCalc = pbzValues ? calculatePaclobutrazol(pbzValues, null) : null;
+  const sampleAverage = firstValue(page, /^%\s*Sample\s*Av/i) || (pbzCalc ? pbzFixed(pbzCalc.average, 4) : aiResult);
+  // PACLOBUTRAZOL ใช้แค่ Sample 1/2 — ไม่มีช่อง %Sample 3
+  const isPbz = /paclobutrazol/i.test(page.sample.name ?? "") && !String(page.sample.name ?? "").includes("+");
+  const sampleNos = isPbz ? [1, 2] : [1, 2, 3];
   const sample = [
-    ...triple(values(page, SAMPLE_N)),
+    ...sampleNos.map((n) => firstValue(page, new RegExp("^%\\s*Sample\\s*" + n, "i")) || pbzFixed(pbzCalc?.sample[n - 1]?.meanContent, 4)),
     sampleAverage,
-    firstValue(page, /^%\s*Sample\s*%?\s*RSD/i),
+    // %RSD ใช้สูตรเดียวกับสารปกติ (SD แบบ n−1 × 100 ÷ Mean) จาก Mean Content ของ Sample 1/2
+    firstValue(page, /^%\s*Sample\s*%?\s*RSD/i) || (pbzCalc ? formatCalculatedAi(calculateAi(Object.fromEntries(pbzCalc.sample.map((s, i) => [`% Sample ${i + 1}`, s.meanContent]).filter(([, v]) => v != null))).sampleRsd) : ""),
   ];
   const standardNo = (page.rows ?? []).filter((row) => /standard/i.test(row.testItem) && !/conc|mid/i.test(row.testItem))
-    .map((row) => row.result?.trim() ?? "").find((v) => !BLANK.test(v)) ?? "";
+    .map((row) => row.result?.trim() ?? "").find((v) => !BLANK.test(v) && !/^u_/i.test(v)) ?? (standardOptions.length === 1 ? standardOptions[0] : "");
   const correlation = firstValue(page, /correlation|^r(\s*·|\s*\(|$)/i);
   const midConc = firstValue(page, /mid[-\s]*level/i);
   const ccsConc = firstValue(page, /^ccs\s*conc/i);
@@ -141,7 +188,7 @@ export default function LabCalculationForm({ page }: { page: LabReportPage }) {
     mid: midConc,
     conc: ccsConc,
     diff: firstValue(page, /difference|%\s*diff/i) || ccsDifference(midConc, ccsConc),
-    result: firstValue(page, /^ccs\s*result/i),
+    result: firstValue(page, /^ccs\s*result/i) || calculateCcs(midConc, ccsConc).result,
   };
   const blank = solventBlankFinding(firstValue(page, /solvent\s*blank/i));
   // Control Sample + ช่วงยอมรับ มาจากผลที่บันทึกในหน้าการทดสอบ Lab
@@ -152,6 +199,11 @@ export default function LabCalculationForm({ page }: { page: LabReportPage }) {
   };
   const controlRange = control.low && control.high ? `${control.low} - ${control.high}` : control.low || control.high;
   const testedDate = name(page.sample.testedDate);
+  const isWW = isGrWpSpCommonName(page.sample.name);
+  const isBroma = /BROMADIOLONE/i.test(page.sample.name ?? "");
+  const fmtResult = isBroma ? (value: string) => value : fmtResultDecimal;
+  const controlRangeText = isBroma ? controlRange : [control.low, control.high].filter(Boolean).map(fmtResultDecimal).join(" - ");
+  const densityValue = fmtDensity(firstValue(page, /density|ถ\.?\s*พ\.?/i) || (page.rows ?? []).map((row) => /Density\s*:\s*([\d.]+)/i.exec(row.result ?? "")?.[1]).find(Boolean)) || (isWW ? "-" : "");
 
   return (
     <div className="brom-form-root">
@@ -161,7 +213,7 @@ export default function LabCalculationForm({ page }: { page: LabReportPage }) {
 
         <div className="brom-form-bar">Sample</div>
         <div className="brom-form-row">
-          <Field label="ตัวอย่างเลขที่ :" value={name(page.sample.submissionNo)} field="sampleNo" />
+          <Field label="ตัวอย่างเลขที่ :" value={name(page.sample.sampleNo) || name(page.sample.submissionNo)} field="sampleNo" />
           <Field grow label="ชื่อสามัญ (sample name)" value={name(page.sample.name)} field="sampleName" />
           <Field label="วันที่วิเคราะห์" value={testedDate} field="testedDate" />
         </div>
@@ -174,31 +226,31 @@ export default function LabCalculationForm({ page }: { page: LabReportPage }) {
         </div>
 
         <div className="brom-form-bar">System Suitability Test</div>
-        <Columns labels={["Area Inj. 1", "Area Inj. 2", "Area Inj. 3", "Average", "%RSD (ไม่เกิน 2%)"]} items={area} field="area" />
+        <Columns labels={["Area Inj. 1", "Area Inj. 2", "Area Inj. 3", "Average", "%RSD (ไม่เกิน 2%)"]} items={area.map((value) => fmtPrintDecimal(value))} field="area" />
 
         <div className="brom-form-bar">Continuing Calibration Standard Test ; CCS</div>
-        <Columns labels={["Mid-level Standard Conc. (mg/mL)", "CCS Conc. (mg/mL)", "% Difference", "Result"]} items={[ccs.mid, ccs.conc, ccs.diff, ccs.result]} field="ccs" />
+        <Columns labels={["Mid-level Standard Conc. (mg/mL)", "CCS Conc. (mg/mL)", "% Difference", "Result"]} items={[ccs.mid, ccs.conc, ccs.diff].map((value) => fmtPrintDecimal(value)).concat(ccs.result)} field="ccs" />
 
         <div className="brom-form-bar" style={{ marginTop: "4mm" }}>
           <span style={{ width: "30mm" }}>Solvent Blank</span>
           <Check checked={blank === "found"} label="พบ Peak สารที่วิเคราะห์" field="blankFound" />
-          <span style={{ marginLeft: "40mm" }}><Check checked={blank === "not-found"} label="ไม่พบ Peak สารที่วิเคราะห์" field="blankNotFound" /></span>
+          <span style={{ marginLeft: "40mm" }}><Check checked={blank !== "found"} label="ไม่พบ Peak สารที่วิเคราะห์" field="blankNotFound" /></span>
         </div>
 
         <div className="brom-form-bar">Control sample Test</div>
         <div className="brom-form-row">
-          <Field grow label="%Ai (W/W)" value={control.value} field="controlValue" />
-          <Field grow label="ช่วงเกณฑ์การยอมรับ" value={controlRange} field="controlRange" />
+          <Field grow label="%Ai (W/W)" value={fmtResult(control.value)} field="controlValue" />
+          <Field grow label="ช่วงเกณฑ์การยอมรับ" value={controlRangeText} field="controlRange" />
           <Field label="Result" value={firstValue(page, /^control\s*result/i) || controlResult(control.value, control.low, control.high)} field="controlResult" />
         </div>
 
         <div className="brom-form-bar">Analytical Results</div>
-        <Columns labels={["%Sample 1", "%Sample 2", "%Sample 3", "Average", "%RSD (ไม่เกิน 5)"]} items={sample} field="sample" />
+        <Columns labels={[...sampleNos.map((n) => `%Sample ${n}`), "Average", "%RSD (ไม่เกิน 5)"]} items={sample.map(isBroma ? fmtPrintDecimal : fmtResultDecimal)} field="sample" />
 
         <div className="brom-form-summary">
-          <span>Average</span><span className="brom-form-line" data-field="average">{sampleAverage}</span><span>%W/W</span>
-          <span>Density (T<sub style={{ fontSize: "6pt" }}>30°C</sub>)</span><span className="brom-form-line" data-field="density">{firstValue(page, /density|ถ\.?\s*พ\.?/i, "1.000")}</span><span>g/cm3</span>
-          <span>Report</span><span className="brom-form-line" data-field="report">{aiResult}</span><span>%W/V</span>
+          <span>Average</span><span className="brom-form-line" data-field="average">{fmtResult(sampleAverage)}</span><span>%W/W</span>
+          <span>Density (T<sub style={{ fontSize: "6pt" }}>30°C</sub>)</span><span className="brom-form-line" data-field="density">{densityValue}</span><span>g/cm<sup style={{ fontSize: "6pt" }}>3</sup></span>
+          <span>Report</span><span className={`brom-form-line${isWW ? " brom-form-line--highlight" : ""}`} data-field="report">{aiResult}</span><span>{isWW ? "%W/W" : "%W/V"}</span>
         </div>
 
         <div className="brom-form-signatures">

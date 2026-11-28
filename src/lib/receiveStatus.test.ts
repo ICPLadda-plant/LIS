@@ -14,6 +14,7 @@ import {
 } from './receiveStatus';
 import type { Petition } from '@/types/petition.types';
 import { statusBadge } from './statusBadge';
+import { hasPartialLabelReceipt, isItemLabelPending } from './labelReceipt';
 
 const T1 = '2026-06-08T01:00:00.000Z';
 const T2 = '2026-06-10T02:00:00.000Z';
@@ -54,6 +55,27 @@ describe('receiveStatus', () => {
     expect(labReceivedBy(p)).toBe('Lab Tech');
     expect(qcReceivedBy(p)).toBe('QC Tech');
     expect(qcReceivedAt(p)).toBe(T2);
+  });
+});
+
+describe('partial label receipt', () => {
+  const petition = {
+    status: 'sampleSent',
+    items: [
+      { seq: 1, sampleName: 'A', batchNo: 'B1', sendToLab: true, labelQuantitySides: ['lab'] },
+      { seq: 2, sampleName: 'B', batchNo: 'B2', sendToLab: true, labelQuantitySides: ['lab'] },
+    ],
+    sampleLabelNumbers: { year: 2026, groups: [
+      { key: 'B1|', lab: '001' },
+      { key: 'B2|', lab: '002' },
+    ] },
+    labelReceipts: [{ key: 'B1|', side: 'lab', receivedAt: T1, receivedBy: 'Lab Tech' }],
+  } as Petition;
+
+  it('allows work on the received item while the other label is pending', () => {
+    expect(hasPartialLabelReceipt(petition, 'lab')).toBe(true);
+    expect(isItemLabelPending(petition, petition.items[0], 'lab')).toBe(false);
+    expect(isItemLabelPending(petition, petition.items[1], 'lab')).toBe(true);
   });
 });
 
@@ -113,7 +135,7 @@ describe('labAssignBoardStatusBadge', () => {
 
   it('Lab received card still shows received wording', () => {
     const p = { status: 'inProgress' as const, labReceivedAt: T1 };
-    expect(labAssignBoardStatusBadge(p).label).toBe('รับตัวอย่างแล้ว');
+    expect(labAssignBoardStatusBadge(p)).toEqual({ label: 'รับตัวอย่างแล้ว', variant: 'green-soft' });
   });
 
   it('re-check card shows Re-check even when already assigned', () => {
@@ -172,14 +194,23 @@ describe('qcTrackStatusBadge', () => {
 });
 
 describe('labTrackStatusSteps', () => {
-  it('4 steps in Lab-only order: รับตัวอย่าง → Assign → Lab → ออกผล Lab', () => {
+  it('4 steps in Lab-only order: Assign → รับตัวอย่าง → Lab → ออกผล Lab', () => {
     const steps = labTrackStatusSteps({ status: 'sampleSent' } as Petition);
-    expect(steps.map((s) => s.label)).toEqual(['รับตัวอย่าง', 'Assign', 'Lab', 'ออกผล Lab']);
+    expect(steps.map((s) => s.label)).toEqual(['Assign', 'รับตัวอย่าง', 'Lab', 'ออกผล Lab']);
   });
 
-  it('nothing done → receive is the current step', () => {
+  it('nothing done → assign is the current step', () => {
     const steps = labTrackStatusSteps({ status: 'sampleSent' } as Petition);
     expect(steps.every((s) => !s.done)).toBe(true);
+    expect(steps.find((s) => s.current)?.key).toBe('assigned');
+  });
+
+  it('assigned before receive → receive is the current step', () => {
+    const steps = labTrackStatusSteps({
+      status: 'sampleSent',
+      assignedTo: { employeeId: 'u1', name: 'Analyst' },
+    } as unknown as Petition);
+    expect(steps.filter((s) => s.done).map((s) => s.key)).toEqual(['assigned']);
     expect(steps.find((s) => s.current)?.key).toBe('received');
   });
 
@@ -200,7 +231,7 @@ describe('labTrackStatusSteps', () => {
       labCompletedAt: T2,
     } as unknown as Petition;
     const steps = labTrackStatusSteps(p);
-    expect(steps.filter((s) => s.done).map((s) => s.key)).toEqual(['received', 'assigned', 'lab']);
+    expect(steps.filter((s) => s.done).map((s) => s.key)).toEqual(['assigned', 'received', 'lab']);
     expect(steps.find((s) => s.current)?.key).toBe('lab-approval');
   });
 

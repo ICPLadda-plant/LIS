@@ -4,6 +4,7 @@ import { useParams, useNavigate, Navigate, useLocation, useSearchParams } from '
 import { FlaskConical, CheckCircle2, Loader2, AlertCircle, AlertTriangle, RotateCcw, Save, Send, Sparkles } from 'lucide-react';
 import { toast } from 'sonner';
 import AppLayout from '@/components/lis/AppLayout';
+import SplitPetitionList from '@/components/lis/SplitPetitionList';
 import { mergeQcLabDuplicateItems, qcSideItems } from '@/lib/petitionRouting';
 import PageHeader from '@/components/lis/PageHeader';
 import { usePetition, usePetitionList } from '@/hooks/usePetition';
@@ -384,6 +385,10 @@ export default function QCTestingDetailPage() {
     status: 'pendingReview,inProgress',
     limit: 20,
   });
+  // แถบ "สลับไป" แสดงเฉพาะคำร้องที่ยังรอทำ (เหมือนแท็บ "รอทำ" ใน /qc-testing)
+  const qcSwitchPetitions = (worklistData?.items ?? []).filter(
+    (p) => isVisibleInQcTestingQueue(p) && (!p.qcCompletedAt || p._id === id),
+  );
   const [allParameters, setAllParameters] = useState<ParameterItem[]>([]);
   const parameters = useMemo(() => allParameters.filter((parameter) => (parameter.scope ?? 'qc') === 'qc'), [allParameters]);
   const groupMembership = useItemGroupMembership();
@@ -1145,7 +1150,7 @@ export default function QCTestingDetailPage() {
   const hasSubmittedQc = !!petition.qcCompletedAt;
 
   return (
-    <AppLayout title={petition.petitionNo}>
+    <AppLayout title={petition.petitionNo} splitList={<SplitPetitionList title="การทดสอบ QC" basePath="/qc-testing" status="sampleSent,pendingReview,inProgress,success" />}>
     <div className={`space-y-6 pb-20 ${flashClass}`}>
       {/* Header */}
       <PageHeader
@@ -1204,10 +1209,10 @@ export default function QCTestingDetailPage() {
       )}
 
       {/* Active worklist tab strip — switch between petitions currently in QC */}
-      {worklistData && worklistData.items.filter(isVisibleInQcTestingQueue).length > 1 && (
+      {qcSwitchPetitions.length > 1 && (
         <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
           <span className="text-xs text-grey-500 shrink-0 mr-1">สลับไป:</span>
-          {worklistData.items.filter(isVisibleInQcTestingQueue).map((p) => {
+          {qcSwitchPetitions.map((p) => {
             const isActive = p._id === petition._id;
             return (
               <button
@@ -1863,7 +1868,7 @@ export default function QCTestingDetailPage() {
 
       {/* Action buttons stay available until final approval. */}
       {items.length > 0 && !isLocked && (
-        <div className="fixed bottom-0 left-0 right-0 z-50 md:left-72 px-4 sm:px-6 py-3 bg-white border-t shadow-[0_-4px_20px_rgba(0,0,0,0.08)] flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+        <div className="fixed bottom-[var(--mobile-bottom-nav-h,0px)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 py-3 bg-background border-t border-border shadow-[0_-4px_20px_rgba(0,0,0,0.08)] flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           {qcReceivedAt(petition) && (
             <Button variant="outline" onClick={() => setAdditionalSampleOpen(true)} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}>ขอตัวอย่างเพิ่ม</Button>
           )}

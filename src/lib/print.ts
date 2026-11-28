@@ -34,6 +34,10 @@ export function collectDocumentCss(): string {
   return css;
 }
 
+// index.css ซ่อนทุกอย่างยกเว้น .doc-page ตอน @media print (ใช้ตอนสั่งพิมพ์ทั้งหน้าเว็บ)
+// iframe พิมพ์มีแค่เอกสารที่ serialize มาแล้ว จึงต้องปลดการซ่อน ไม่งั้นได้กระดาษเปล่า
+export const PRINT_UNHIDE_CSS = "@media print { body *, .doc-page, .doc-page * { visibility: visible; } }";
+
 function printBaseCss(docType: PrintDocType): string {
   const fontFamily = getPrintFontFamilyForDocType(docType);
   const fontSize = getPrintFontSizeForDocType(docType);
@@ -45,8 +49,20 @@ function printBaseCss(docType: PrintDocType): string {
   ].join("\n");
 }
 
+/** สไตล์ฟอนต์เดียวกับตอนพิมพ์ แต่จำกัดให้มีผลเฉพาะในกล่องตัวอย่างก่อนพิมพ์ */
+export function printPreviewBaseCss(docType: PrintDocType, scope: string): string {
+  const fontFamily = getPrintFontFamilyForDocType(docType);
+  const fontSize = getPrintFontSizeForDocType(docType);
+  const headingWeight = getPrintHeadingFontWeightForDocType(docType);
+  if (!fontFamily) return "";
+  return [
+    `${scope} { font-family: ${fontFamily}; font-size: ${fontSize}; }`,
+    `${scope} :is(h1, h2, h3, h4, h5, h6, th, .print-heading) { font-weight: ${headingWeight}; }`,
+  ].join("\n");
+}
+
 function documentHtml(docType: PrintDocType, el: HTMLElement | null, css?: string): string {
-  const combinedCss = [collectDocumentCss(), printBaseCss(docType), css].filter(Boolean).join("\n");
+  const combinedCss = [collectDocumentCss(), PRINT_UNHIDE_CSS, printBaseCss(docType), css].filter(Boolean).join("\n");
   return serializeForPrint(el, combinedCss || undefined);
 }
 
@@ -104,7 +120,11 @@ function openLocalPrintWindow(title: string, html: string, docType: PrintDocType
     window.setTimeout(() => iframe.remove(), 500);
   };
 
+  // Chrome ยิง load สองครั้ง (ตอนแปะ iframe เปล่า และหลัง doc.close) — กันไม่ให้ print dialog เปิดซ้ำ
+  let printStarted = false;
   iframe.onload = () => {
+    if (printStarted) return;
+    printStarted = true;
     const printWindow = iframe.contentWindow;
     if (!printWindow) {
       cleanup();

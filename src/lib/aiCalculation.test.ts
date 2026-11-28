@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateAi, calculatedAiFieldKind, findAiDensity, formatCalculatedAi } from './aiCalculation';
+import { calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
 
 describe('calculateAi', () => {
   it('calculates separate averages, sample RSD and AI using density', () => {
@@ -8,6 +8,11 @@ describe('calculateAi', () => {
     expect(result.sampleAverage).toBeCloseTo(0.0015);
     expect(result.sampleRsd).toBeCloseTo(3.333333);
     expect(result.ai).toBeCloseTo(0.0018);
+  });
+
+  it('divides the sample average by the number of filled samples', () => {
+    const result = calculateAi({ '% Sample 1': '45.998766', '% Sample 2': '46.659601', '% Sample 3': '' });
+    expect(result.sampleAverage).toBeCloseTo((45.998766 + 46.659601) / 2);
   });
 
   it('leaves %AI empty until a specific gravity is available', () => {
@@ -55,4 +60,32 @@ describe('calculateAi', () => {
     expect(calculatedAiFieldKind('% RSD Sample')).toBe('sampleRsd');
     expect(calculatedAiFieldKind('%AI — IMIDACLOPRID')).toBe('ai');
   });
+});
+
+describe('calculateCcs', () => {
+  it('calculates % Difference and evaluates the 10% acceptance limit', () => {
+    expect(calculateCcs('0.500', '0.525').difference).toBeCloseTo(5);
+    expect(calculateCcs('0.500', '0.525').result).toBe('Pass');
+    expect(ccsDifference('0.500', '0.525')).toBe('5.00');
+    expect(calculateCcs('0.500', '0.560').result).toBe('No pass');
+    expect(ccsDifference('100.637543', '99.946168')).toBe('-0.69');
+    expect(calculateCcs('0.500', '0.400').result).toBe('No pass');
+  });
+
+  it('waits for complete non-zero numbers', () => {
+    expect(calculateCcs('', '0.500')).toEqual({ difference: null, result: '' });
+    expect(calculateCcs('0', '0.500')).toEqual({ difference: null, result: '' });
+  });
+});
+
+describe('isSharedDailyAiField', () => {
+  it('shares Standard, Area, CCS and Control inputs but keeps sample results separate', () => {
+    expect(isSharedDailyAiField('เลขที่ Standard')).toBe(true);
+    expect(isSharedDailyAiField('Area Inj.2::BROMADIOLONE')).toBe(true);
+    expect(isSharedDailyAiField('Control ช่วงสูงสุด')).toBe(true);
+    expect(isSharedDailyAiField('CCS Result')).toBe(false);
+    expect(isSharedDailyAiField('% Sample 1')).toBe(false);
+    expect(isSharedDailyAiField('%AI')).toBe(false);
+  });
+
 });

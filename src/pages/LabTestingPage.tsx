@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen } from 'lucide-react';
-import { isVisibleInAssignQueue } from '@/lib/petitionQueueVisibility';
+import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
+import { deletePetition } from '@/hooks/usePetition';
+import { formatSendDayKey, isVisibleInAssignQueue, petitionSendDayKey, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import LabScanAcceptModal from '@/components/petition/LabScanAcceptModal';
 import LabStartWorkDialog from '@/components/petition/LabStartWorkDialog';
 import { isFreeAssignActive, type LabFreeAssignState } from '@/lib/labFreeAssign';
@@ -29,7 +30,8 @@ import {
 } from '@/components/ui/select';
 import PageHeader from '@/components/lis/PageHeader';
 import PageToolbar from '@/components/lis/PageToolbar';
-import { DataTable, type DataTableColumn } from '@/components/lis/DataTable';
+import { ResponsiveDataTable, type ResponsiveDataTableColumn } from '@/components/lis/ResponsiveDataTable';
+import StatusStepBadge from '@/components/lis/StatusStepBadge';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { isLabWorkAccepted, labReceivedAt, labReceivedBy, labTrackStatusBadge, labWorkReceived } from '@/lib/receiveStatus';
 import { normalizeRoles } from '@/lib/roles';
@@ -40,11 +42,15 @@ import { isLabAwaitingSgConfirmation } from '@/lib/sgConfirmation';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
+import { formatLabSampleNo, itemSubmissionNoText } from '@/lib/petitionSampler';
+import { isItemLabelPending } from '@/lib/labelReceipt';
 
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
+const LAB_PAGE_SIZE = 50;
 
 const labItemsFor = (petition: Petition) => (petition.items ?? []).filter(
-  (item) => isResearchAndDevelopmentPetition(petition) || shouldSendItemToLab(item),
+  (item) => (isResearchAndDevelopmentPetition(petition) || shouldSendItemToLab(item))
+    && !isItemLabelPending(petition, item, 'lab'),
 );
 
 export default function LabTestingPage() {
@@ -56,6 +62,9 @@ export default function LabTestingPage() {
   const assignedToNames = !isFullAccess ? assigneeNamesForUser(user) : undefined;
   const [search, setSearch] = useState('');
   const [dept, setDept] = useState<PetitionDept | ''>('');
+  const [sendDate, setSendDate] = useState('');
+  const [page, setPage] = useState(1);
+  useEffect(() => { setPage(1); }, [search, dept]);
   const [labParameters, setLabParameters] = useState<Awaited<ReturnType<typeof api.getParameters>>>([]);
   const [parametersLoaded, setParametersLoaded] = useState(false);
   const [parametersError, setParametersError] = useState(false);
@@ -63,6 +72,8 @@ export default function LabTestingPage() {
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   // คำร้องที่กด "เริ่มงาน" แล้ว รอเลือกเครื่องใน dialog
   const [startTarget, setStartTarget] = useState<Petition | null>(null);
+  // คำร้องที่เริ่มงานแล้ว แต่ต้องการเปลี่ยนเครื่อง (เช่น เลือกผิด)
+  const [changeTarget, setChangeTarget] = useState<Petition | null>(null);
   const [scanOpen, setScanOpen] = useState(false);
   const canClaimRole = normalizeRoles(user).some((r) => ['admin', 'lab-head', 'lab-analyze'].includes(r));
   const [freeAssign, setFreeAssign] = useState<LabFreeAssignState | null>(null);
@@ -107,8 +118,51 @@ export default function LabTestingPage() {
     assignedToEmployeeId,
     assignedToNames,
     labPending: true,
-    limit: 50,
+    page,
+    limit: LAB_PAGE_SIZE,
   });
+  const totalPages = Math.max(1, Math.ceil((data?.total ?? 0) / LAB_PAGE_SIZE));
+  const labPager = totalPages > 1 ? (
+    <div className="flex items-center justify-between gap-3 text-sm">
+      <span className="text-muted-foreground">
+        หน้า {page}/{totalPages} · {data?.total ?? 0} รายการ
+      </span>
+      <div className="flex items-center gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-8 w-8"
+          disabled={page <= 1}
+          onClick={() => setPage((n) => Math.max(1, n - 1))}
+          aria-label="หน้าก่อนหน้า"
+        >
+          <ChevronLeft className="h-4 w-4" />
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          className="h-8 w-8"
+          disabled={page >= totalPages}
+          onClick={() => setPage((n) => Math.min(totalPages, n + 1))}
+          aria-label="หน้าถัดไป"
+        >
+          <ChevronRight className="h-4 w-4" />
+        </Button>
+      </div>
+    </div>
+  ) : null;
+  // คำร้องเฉพาะ Admin ถูกซ่อนจากรายการปกติ จึงดึงแยกมารวมให้ Admin กรอกผลได้
+  const isAdmin = normalizeRoles(user).includes('admin');
+  const { data: adminOnlyData, refresh: refreshAdminOnly } = usePetitionList({
+    status: 'sampleSent,pendingReview,inProgress,success',
+    search,
+    dept: dept || undefined,
+    labPending: true,
+    limit: 100,
+    adminOnly: true,
+  }, { enabled: isAdmin });
 
   // หัวหน้า assign แล้ว เจ้าหน้าที่ต้องกดรับงานก่อน จึงเริ่มนับเวลาวิเคราะห์
   const needsAccept = (p: Petition) =>
@@ -116,6 +170,22 @@ export default function LabTestingPage() {
     && (isFullAccess || isAssignedTo(p.assignedTo, user));
 
   // ผู้กดเริ่มงานเป็นคนเลือกเครื่องที่ใช้ (หัวหน้า assign แค่ผู้รับงาน)
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  async function deleteAdminPetition(p: Petition) {
+    if (deletingId || !window.confirm('ลบคำร้องนี้ใช่หรือไม่? การลบไม่สามารถย้อนกลับได้')) return;
+    setDeletingId(p._id);
+    try {
+      await deletePetition(p._id, user?.name || user?.email);
+      toast.success('ลบคำร้องแล้ว');
+      refresh();
+      refreshAdminOnly();
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || 'ลบคำร้องไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   async function acceptPetition(p: Petition, machines: PetitionAssignedMachine[]) {
     if (acceptingId) return;
     setAcceptingId(p._id);
@@ -124,6 +194,7 @@ export default function LabTestingPage() {
       toast.success(`เริ่มงาน ${p.petitionNo} แล้ว`);
       setStartTarget(null);
       refresh();
+      if (isAdmin) refreshAdminOnly();
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
       toast.error(msg || 'เริ่มงานไม่สำเร็จ กรุณาลองใหม่');
@@ -132,16 +203,47 @@ export default function LabTestingPage() {
     }
   }
 
-  const petitions: Petition[] = prioritizeUrgentPetitions((data?.items ?? [])
+  // คำร้องเดียวกันที่ส่งตัวอย่างคนละวันแยกเป็นคนละ card; ส่งวันเดียวกันรวม card เดียว
+  // เรียงจากวันที่ส่งล่าสุดไปไกลสุด (วันเดียวกันดูเวลาสร้างคำร้องล่าสุดก่อน) แล้วดันงานด่วนขึ้นบน
+  const newestFirst = (a: SendDayPetition, b: SendDayPetition) =>
+    (b.sendDayKey ?? petitionSendDayKey(b) ?? '').localeCompare(a.sendDayKey ?? petitionSendDayKey(a) ?? '')
+    || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
+  const petitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
+    .flatMap(splitPetitionBySendDay)
     .filter((p) => !p.labApprovedAt)
     // ตัวอย่างกลุ่มน้ำที่ QC ยังไม่ยืนยันค่า ถพ. ยังไม่ปล่อยมาให้ Lab
     .filter((p) => !isLabAwaitingSgConfirmation(p))
     .filter((p) => hasAssignableLabParameter(p, labParameters, groupMembership))
+    .filter((p) => labItemsFor(p).length > 0)
+    .filter((p) => !sendDate || (p.sendDayKey ?? petitionSendDayKey(p)) === sendDate)
     .filter((p) => isFullAccess || isAssignedTo(p.assignedTo, user))
     // ช่วงมอบหมายอิสระ งานที่ยังไม่รับตัวอย่างไปอยู่ในกล่อง "รอรับตัวอย่าง" แล้ว
-    .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p)));
+    .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
+    .sort(newestFirst));
 
   const [abnormalMap, setAbnormalMap] = useState<Record<string, boolean>>({});
+  // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
+  const canChangeMachines = (p: Petition) =>
+    isLabWorkAccepted(p) && !p.labCompletedAt && labWorkReceived(p)
+    && (isFullAccess || isAssignedTo(p.assignedTo, user));
+
+  async function changeMachines(p: Petition, machines: PetitionAssignedMachine[]) {
+    if (acceptingId) return;
+    setAcceptingId(p._id);
+    try {
+      await api.put<Petition>(`/petitions/${p._id}/machines`, { employeeId: user?.employeeId, machines });
+      toast.success(`เปลี่ยนเครื่องของ ${p.petitionNo} แล้ว`);
+      setChangeTarget(null);
+      refresh();
+      if (isAdmin) refreshAdminOnly();
+    } catch (err: unknown) {
+      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
+      toast.error(msg || 'เปลี่ยนเครื่องไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setAcceptingId(null);
+    }
+  }
+
   const [returnedMap, setReturnedMap] = useState<Record<string, boolean>>({});
   const flaggablePetitionIds = petitions
     .filter((p) => !!labReceivedAt(p))
@@ -163,17 +265,52 @@ export default function LabTestingPage() {
     return () => { alive = false; };
   }, [flaggableKey]);
 
-  const columns: DataTableColumn<Petition>[] = [
+  const sampleNosFor = (p: SendDayPetition) =>
+    [...new Set(labItemsFor(p).map((item) => (item as { sampleId?: string }).sampleId?.trim()).filter(Boolean).map((id) => formatLabSampleNo(p, id)))];
+
+  const petitionHeading = (p: SendDayPetition) => {
+    const sampleNos = sampleNosFor(p);
+    return (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {sampleNos.length ? (
+          sampleNos.map((no, i) => (
+            <span key={no} className="whitespace-nowrap font-semibold text-primary">
+              {no}{i < sampleNos.length - 1 ? ',' : ''}
+            </span>
+          ))
+        ) : (
+          <span className="whitespace-nowrap font-semibold text-primary">{p.petitionNo}</span>
+        )}
+        <UrgentBadge petition={p} />
+        {returnedMap[p._id] && (
+          <RotateCcw className="h-4 w-4 text-orange-500 shrink-0" aria-label="ส่งกลับมาบันทึกผลใหม่" />
+        )}
+        {abnormalMap[p._id] && (
+          <AlertTriangle className="h-4 w-4 text-destructive shrink-0" aria-label="พบค่าผิดปกติในผลทดสอบ" />
+        )}
+      </div>
+    );
+  };
+
+  const columns: ResponsiveDataTableColumn<SendDayPetition>[] = [
     {
       key: 'petition',
-      header: 'คำร้อง',
+      header: 'เลขที่ตัวอย่าง',
       className: 'align-top',
+      card: 'title',
+      cardCell: petitionHeading,
       cell: (p) => {
         const labItems = labItemsFor(p);
         return (
           <>
-            <div className="flex items-center gap-1.5">
-              <span className="font-semibold text-sky-600">{p.petitionNo}</span>
+            <div className="flex items-start gap-1.5">
+              <div className="space-y-0.5 font-semibold text-primary">
+                {labItems.some((item) => item.sampleId?.trim())
+                  ? labItems.filter((item) => item.sampleId?.trim()).map((item) => (
+                    <div key={item.seq}>{formatLabSampleNo(p, item.sampleId)}</div>
+                  ))
+                  : '-'}
+              </div>
               <UrgentBadge petition={p} />
               {returnedMap[p._id] && (
                 <RotateCcw className="h-4 w-4 text-orange-500 shrink-0" aria-label="ส่งกลับมาบันทึกผลใหม่" />
@@ -185,9 +322,16 @@ export default function LabTestingPage() {
             <div className="text-xs text-grey-500 mt-0.5">
               โดย {p.submittedBy?.name ?? '-'} จาก {petitionDepartmentLabel(p)}
             </div>
-            <div className="text-xs text-grey-500 mt-0.5">{labItems.length} รายการ Lab</div>
+            {p.sendDayKey && (
+              <div className="text-xs text-muted-foreground mt-0.5">วันที่ส่ง {formatSendDayKey(p.sendDayKey)}</div>
+            )}
+            {(() => {
+              const nos = [...new Set(labItems.map((item) => itemSubmissionNoText(p, item, 'lab')).filter(Boolean))];
+              return nos.length ? <div className="text-xs text-muted-foreground mt-0.5">ใบนำส่ง {nos.join(', ')}</div> : null;
+            })()}
+            <div className="text-xs text-muted-foreground mt-0.5">{labItems.length} รายการ Lab</div>
             {labReceivedBy(p) && (
-              <div className="text-xs text-grey-400 mt-0.5">รับโดย {labReceivedBy(p)}</div>
+              <div className="text-xs text-muted-foreground mt-0.5">รับโดย {labReceivedBy(p)}</div>
             )}
           </>
         );
@@ -196,7 +340,25 @@ export default function LabTestingPage() {
     {
       key: 'items',
       header: 'รายการตัวอย่าง (Lab)',
-      className: 'max-w-[280px] text-sm text-grey-600 align-top',
+      className: 'max-w-[280px] text-sm text-muted-foreground align-top',
+      card: 'meta',
+      hideOnTablet: true,
+      // มือถือ: ข้อมูลรองบรรทัดเดียว (ผู้ส่ง · แผนก · จำนวนรายการ · ชื่อตัวอย่าง)
+      cardCell: (p) => {
+        const names = labItemsFor(p).map((it) => it.commonName || '-');
+        return (
+          <span className="block truncate">
+            {[p.submittedBy?.name ?? '-', petitionDepartmentLabel(p), `${names.length} รายการ`, names.join(', ')]
+              .filter(Boolean)
+              .join(' · ')}
+          </span>
+        );
+      },
+      // iPad แนวตั้ง: รวมใต้คอลัมน์คำร้อง
+      metaText: (p) => {
+        const names = labItemsFor(p).map((it) => (it.batchNo ? `${it.commonName || '-'} (${it.batchNo})` : it.commonName || '-'));
+        return names.length ? names.join(', ') : null;
+      },
       cell: (p) => {
         const labItems = labItemsFor(p);
         return labItems.length > 0 ? (
@@ -221,11 +383,16 @@ export default function LabTestingPage() {
       key: 'status',
       header: 'สถานะ',
       className: 'align-top',
+      card: 'status',
+      cardCell: (p) => {
+        const b = labTrackStatusBadge(p);
+        return <StatusStepBadge label={b.label} variant={b.variant} status={p.status} />;
+      },
       cell: (p) => {
         const b = labTrackStatusBadge(p);
         return (
           <div className="space-y-1">
-            <Badge variant={b.variant}>{b.label}</Badge>
+            <StatusStepBadge label={b.label} variant={b.variant} status={p.status} />
             <PetitionStatusTimeline petition={p} compact track="lab" />
           </div>
         );
@@ -235,10 +402,35 @@ export default function LabTestingPage() {
       key: 'action',
       header: 'การดำเนินการ',
       className: 'text-right align-top',
-      cell: (p) =>
+      card: 'actions',
+      cell: (p) => (
+        <div className="flex flex-col items-end gap-2">
+        {actionCell(p)}
+        {isAdmin && p.adminOnly && (
+          <Button
+            size="sm"
+            variant="destructive"
+            disabled={deletingId === p._id}
+            onClick={(e) => {
+              e.stopPropagation();
+              void deleteAdminPetition(p);
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+            {deletingId === p._id ? 'กำลังลบ...' : 'ลบคำร้อง'}
+          </Button>
+        )}
+        </div>
+      ),
+    },
+  ];
+
+  function actionCell(p: SendDayPetition) {
+    return (
         needsAccept(p) ? (
           <Button
             size="sm"
+            variant="success"
             disabled={acceptingId === p._id}
             onClick={(e) => {
               e.stopPropagation();
@@ -248,20 +440,36 @@ export default function LabTestingPage() {
             {acceptingId === p._id ? 'กำลังเริ่มงาน...' : 'เริ่มงาน'}
           </Button>
         ) : labWorkReceived(p) ? (
+          <div className="flex justify-end gap-2">
+            {canChangeMachines(p) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={acceptingId === p._id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setChangeTarget(p);
+                }}
+              >
+                เปลี่ยนเครื่อง
+              </Button>
+            )}
           <Button
             size="sm"
+            variant={p.labCompletedAt ? 'secondary' : 'primary'}
             onClick={(e) => {
               e.stopPropagation();
               navigate(`/lab-testing/${p._id}`);
             }}
           >
-            {p.labCompletedAt ? 'ดูรายละเอียด' : 'เข้าตรวจ'}
+            {p.labCompletedAt ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
           </Button>
+          </div>
         ) : (
-          <span className="text-xs text-grey-400">รอสแกนรับ</span>
-        ),
-    },
-  ];
+          <span className="text-xs text-muted-foreground">รอสแกนรับ</span>
+        )
+    );
+  }
 
   return (
     <AppLayout title="การทดสอบ Lab">
@@ -269,7 +477,7 @@ export default function LabTestingPage() {
         <PageHeader
           title={
             <span className="inline-flex items-center gap-2">
-              <FlaskConical className="h-6 w-6 text-sky-500" />
+              <FlaskConical className="h-6 w-6 text-primary" />
               การทดสอบ Lab
             </span>
           }
@@ -300,6 +508,16 @@ export default function LabTestingPage() {
           />
         )}
 
+        {changeTarget && (
+          <LabStartWorkDialog
+            petition={changeTarget}
+            mode="change"
+            saving={acceptingId === changeTarget._id}
+            onConfirm={(machines) => { void changeMachines(changeTarget, machines); }}
+            onClose={() => setChangeTarget(null)}
+          />
+        )}
+
         <PageToolbar
           search={{
             value: search,
@@ -307,6 +525,14 @@ export default function LabTestingPage() {
             placeholder: 'ค้นหาเลขที่คำร้อง / ชื่อตัวอย่าง...',
           }}
           filters={
+            <>
+            <input
+              type="date"
+              value={sendDate}
+              onChange={(e) => setSendDate(e.target.value)}
+              aria-label="กรองตามวันที่ส่งตัวอย่าง"
+              className="h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+            />
             <Select value={dept || 'all'} onValueChange={(v) => setDept(v === 'all' ? '' : (v as PetitionDept))}>
               <SelectTrigger className="w-44">
                 <SelectValue placeholder="ทุกแผนก" />
@@ -318,6 +544,7 @@ export default function LabTestingPage() {
                 <SelectItem value="fg">{PETITION_DEPT_LABELS.fg}</SelectItem>
               </SelectContent>
             </Select>
+            </>
           }
         />
 
@@ -338,9 +565,13 @@ export default function LabTestingPage() {
                   className="rounded-lg border border-border bg-card p-3 text-left transition-colors hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate font-semibold text-primary">{p.petitionNo}</span>
+                    <span className="whitespace-nowrap font-semibold text-primary">{p.petitionNo}</span>
                     <UrgentBadge petition={p} />
-                    <Badge variant={labTrackStatusBadge(p).variant} className="ml-auto shrink-0">{labTrackStatusBadge(p).label}</Badge>
+                    <StatusStepBadge
+                      label={labTrackStatusBadge(p).label}
+                      variant={labTrackStatusBadge(p).variant}
+                      className="ml-auto shrink-0"
+                    />
                   </div>
                   <div className="mt-0.5 truncate text-xs text-muted-foreground">
                     {p.submittedBy?.name ?? '-'} · {petitionDepartmentLabel(p)}
@@ -360,10 +591,12 @@ export default function LabTestingPage() {
 
         {parametersError && <p role="alert" className="text-sm text-destructive">โหลดพารามิเตอร์ Lab ไม่สำเร็จ กรุณารีเฟรชหน้า</p>}
 
-        <DataTable
+        {labPager}
+
+        <ResponsiveDataTable
           columns={columns}
           data={petitions}
-          rowKey={(p) => p._id}
+          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}`}
           isLoading={loading || !parametersLoaded}
           rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
           onRowClick={(p) => {
@@ -371,6 +604,7 @@ export default function LabTestingPage() {
           }}
           emptyTitle="ไม่มีคำร้อง Lab ที่รอตรวจ"
         />
+        {labPager}
       </div>
     </AppLayout>
   );

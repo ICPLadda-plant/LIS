@@ -21,7 +21,8 @@ import { useConfirm, releaseBodyPointerLock } from "@/context/ConfirmDialog";
 import { useCanAccessPath } from "@/hooks/useCanAccessPath";
 import LabAgreementReviewDialog from "@/components/review/LabAgreementReviewDialog";
 import LabAgreementReviewView from "@/components/review/LabAgreementReviewView";
-import { isReviewFilled } from "@/lib/labAgreementReview";
+import { currentAgreementReview, isReviewFilled } from "@/lib/labAgreementReview";
+import type { LabAgreementReview } from "@/types/labRequest.types";
 
 export default function LabApprovalReviewPage() {
   const { id } = useParams<{ id: string }>();
@@ -45,7 +46,9 @@ export default function LabApprovalReviewPage() {
   const { data: labRequests, refresh: refreshLabRequests } = useLabRequestsByPetition(id);
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [recheckOpen, setRecheckOpen] = useState(false);
-  const currentReview = labRequests?.[0]?.labAgreementReview ?? null;
+  // ผลที่เพิ่งบันทึกในหน้านี้ (คำร้องที่ไม่มีใบ L จะเก็บผลไว้ที่คำร้อง)
+  const [savedReview, setSavedReview] = useState<LabAgreementReview | null>(null);
+  const currentReview = savedReview ?? currentAgreementReview(labRequests, petition?.labAgreementReview);
 
   useEffect(() => {
     api.getParameters()
@@ -106,7 +109,8 @@ export default function LabApprovalReviewPage() {
   const handleSaveReview = useCallback(async (draft) => {
     if (!petition) return;
     try {
-      await saveLabAgreementReview(petition._id, draft, user?.name ?? "system");
+      const { review } = await saveLabAgreementReview(petition._id, draft, user?.name ?? "system");
+      setSavedReview(review);
       toast.success("บันทึกการทบทวนข้อตกลงเรียบร้อย");
       refreshLabRequests();
       // if this dialog was opened by the Approve button, remember to approve after it closes
@@ -199,8 +203,7 @@ export default function LabApprovalReviewPage() {
           </div>
         )}
 
-        {(labRequests?.length ?? 0) > 0 && (
-          <Card className="overflow-hidden">
+        <Card className="overflow-hidden">
             <CardHeader className="pb-3 bg-muted">
               <CardTitle className="text-base flex items-center justify-between gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-2">
@@ -225,14 +228,13 @@ export default function LabApprovalReviewPage() {
                 <p className="text-sm text-muted-foreground italic">ยังไม่กรอกการทบทวน</p>
               )}
             </CardContent>
-          </Card>
-        )}
+        </Card>
 
         <LabResultGroups groups={groups} />
 
         {/* แผงตัดสิน — fixed bottom (เฉพาะผู้มีสิทธิ์ออกผล Lab) */}
         {canApproveLab && abnormalLoaded && (
-          <div className="fixed bottom-3 left-0 right-0 z-50 md:left-72 px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur">
+          <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur">
             <div className="flex flex-wrap items-center justify-end gap-3">
               {isOwnAnalysis && (
                 <span className="mr-auto text-sm text-muted-foreground">

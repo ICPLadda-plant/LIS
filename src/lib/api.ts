@@ -131,7 +131,7 @@ function devDepartmentHeader() {
   return window.localStorage.getItem("dev_department")?.trim() || "";
 }
 
-function identityHeaders(): Record<string, string> {
+export function identityHeaders(): Record<string, string> {
   const headers: Record<string, string> = currentUserEmail ? { "X-LIS-User": currentUserEmail } : {};
   const devDepartment = devDepartmentHeader();
   if (devDepartment) headers["X-LIS-Department"] = encodeURIComponent(devDepartment);
@@ -517,6 +517,13 @@ export const api = {
   },
   getStockUnit: (qrId: string) =>
     request<StockUnitItem>(`/stock/units/${encodeURIComponent(qrId)}`),
+  getStockUnitPetitions: (qrId: string) =>
+    request<{
+      withdrawnDate: string | null;
+      start: string | null;
+      end: string | null;
+      petitions: { petitionNo: string; petitionId?: string; source: "withdraw" | "inferred"; date: string | null }[];
+    }>(`/stock/units/${encodeURIComponent(qrId)}/petitions`),
   getPublicStockItem: (qrId: string) =>
     request<StockPublicScanItem>(`/stock/public/${encodeURIComponent(qrId)}`),
   deductStockUnitMg: (
@@ -631,6 +638,17 @@ export const api = {
   getDailyCheckTodaySummary: () =>
     request<{ data: DailyCheckTodaySummary }>("/daily-checks/summary/today").then(r => r.data),
 
+  // วันหยุดอื่นนอกจากวันอาทิตย์ (ใช้ระบายสีแถวในรายงาน Daily check)
+  getDailyCheckHolidays: (params: { from: string; to: string }) =>
+    request<{ data: Array<{ date: string; note?: string }> }>(
+      `/daily-check-holidays?${new URLSearchParams(params).toString()}`,
+    ).then(r => r.data),
+  setDailyCheckHoliday: (date: string, holiday: boolean, note = "") =>
+    request<{ data: { date: string; holiday: boolean } }>(`/daily-check-holidays/${date}`, {
+      method: "PUT",
+      body: JSON.stringify({ holiday, note }),
+    }).then(r => r.data),
+
   // ฟีดกระดิ่งรวม (คำขอ + สต็อก + ระบบ) — server เลือกผู้รับจาก role และงานของตัวเอง (server/routes/notifications.js)
   // roles/employeeId/email/name ใช้เฉพาะตอน server หาผู้ใช้จาก session ไม่เจอ (dev mode)
   getPetitionNotifications: (params: {
@@ -719,6 +737,12 @@ export const api = {
     request<{ data: BalanceControlConfig }>(`/balance-control-config/${encodeURIComponent(scaleId)}`, {
       method: "PUT",
       body: JSON.stringify(input),
+    }).then((r) => r.data),
+  // รหัสตุ้มผูกกับขนาดตุ้ม ใช้ร่วมกันทุกเครื่องชั่ง
+  updateBalanceWeightCode: (nominal: number, weightCode: string) =>
+    request<{ data: { nominal: number; weightCode: string } }>(`/balance-control-config/weight-code/${nominal}`, {
+      method: "PUT",
+      body: JSON.stringify({ weightCode }),
     }).then((r) => r.data),
 
   // ── Document number config (petition / sampleReceipt / labRequest formats) ──
@@ -927,6 +951,12 @@ export const api = {
     const qs = new URLSearchParams({ commonName, parameterId, excludePetitionId }).toString();
     return request<{ petitionNo?: string; enteredAt?: string; values?: Record<string, unknown> }>(`/qc-results/last-values?${qs}`);
   },
+  getPaclobutrazolStdWeights: (excludePetitionId: string, commonName: string) => {
+    const qs = new URLSearchParams({ excludePetitionId, commonName }).toString();
+    return request<{ std1?: string; std2?: string; stdPct?: string; petitionNo?: string; enteredAt?: string; internalStd?: Record<string, string> }>(`/qc-results/paclobutrazol-std-weights?${qs}`);
+  },
+  getDailyCalibration: () =>
+    request<Record<string, { any?: string; bySubstance?: Record<string, string> }>>("/qc-results/daily-calibration"),
   getReturnedFlags: (petitionIds: string[]) => {
     if (petitionIds.length === 0) return Promise.resolve({} as Record<string, boolean>);
     const qs = new URLSearchParams({ petitionIds: petitionIds.join(",") }).toString();
@@ -949,6 +979,11 @@ export const api = {
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/complete`, {
       method: "POST",
       body: JSON.stringify({ side, actor, redoExplanation }),
+    }),
+  completeLabSlip: (petitionId: string, slip: string, itemSeqs: number[], actor: string) =>
+    request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-slip-complete`, {
+      method: "POST",
+      body: JSON.stringify({ slip, itemSeqs, actor }),
     }),
   labApprovePetition: (petitionId: string, actor: string) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-approve`, {
@@ -1036,14 +1071,24 @@ export const api = {
     const qs = new URLSearchParams({ batchNo, employeeId }).toString();
     return request<import("@/types/petition.types").Petition[]>(`/petitions/rejected-by-batch?${qs}`);
   },
-  batchExists: async (batchNo: string) => {
+  batchExists: async (batchNo: string, sampleName?: string) => {
     try {
-      return await request<{ exists: boolean }>(`/petitions/batch-exists?${new URLSearchParams({ batchNo }).toString()}`);
+      const qs = new URLSearchParams({ batchNo, ...(sampleName ? { sampleName } : {}) }).toString();
+      return await request<{ exists: boolean }>(`/petitions/batch-exists?${qs}`);
     } catch (error) {
       // Older deployments do not have the advisory duplicate-check route yet.
       // Keep request creation available; the server still validates the submitted payload.
       if ((error as ApiError).status === 404) return { exists: false };
       throw error;
+    }
+  },
+  // คำร้องอื่นที่มี batch เดียวกัน (หา ค่า ถพ. จากรายการส่ง QC ที่อยู่คนละคำร้อง)
+  getPetitionsByBatch: async (batchNo: string, excludeId?: string) => {
+    const qs = new URLSearchParams({ batchNo, ...(excludeId ? { exclude: excludeId } : {}) }).toString();
+    try {
+      return await request<import("@/types/petition.types").Petition[]>(`/petitions/by-batch?${qs}`);
+    } catch {
+      return [] as import("@/types/petition.types").Petition[];
     }
   },
 

@@ -67,10 +67,11 @@ export function sampleLabelSideNumber(
  * รูปแบบอื่นคืน null ให้ป้ายคงช่องว่างแบบเดิม
  */
 export function sampleLabelDocumentNumber(petitionNo: string | null | undefined): { seq: string; year: string } | null {
-  const match = String(petitionNo ?? "").trim().match(/^P-(\d{2})(\d{2})-(\d+)$/i);
+  // PA- = คำร้องเฉพาะ Admin (ลำดับแยก) → แสดงเลขนำหน้าด้วย A เช่น PA-2611-0002 → A2/69
+  const match = String(petitionNo ?? "").trim().match(/^P(A?)-(\d{2})(\d{2})-(\d+)$/i);
   if (!match) return null;
-  const seq = String(Number(match[3]));
-  const year = String((Number(match[1]) + 43) % 100).padStart(2, "0");
+  const seq = `${match[1] ? "A" : ""}${Number(match[4])}`;
+  const year = String((Number(match[2]) + 43) % 100).padStart(2, "0");
   return { seq, year };
 }
 
@@ -111,7 +112,39 @@ export function itemSampleLabelNumbers(
   const year = String(numbers.year % 100).padStart(2, "0");
   const group = numbers.groups?.find((entry) => entry.key === sampleLabelGroupKey(item));
   const source = group ?? numbers;
-  return sides.map((side) => source[side]).filter(Boolean).map((seq) => `${seq}/${year}`);
+  // คำขอเก่าที่ไม่มีกลุ่ม: ใช้เลขระดับคำขอเฉพาะฝั่งที่ป้ายของรายการนี้ส่งจริง (ไม่ออกเลขใหม่)
+  const usedSides = group ? null : legacyItemLabelSides(petition, item);
+  return sides
+    .filter((side) => !usedSides || usedSides.has(side))
+    .map((side) => source[side]).filter(Boolean).map((seq) => `${seq}/${year}`);
+}
+
+export function labLabelNumbersForItems(
+  petition: Pick<Petition, "sampleLabelNumbers">,
+  items: SampleLabelGroupItem[],
+): string[] {
+  return [...new Set(items.flatMap((item) => itemSampleLabelNumbers(petition, item, ["lab"])))];
+}
+
+export function formatLabSampleNo(
+  petition: Pick<Petition, "sampleLabelNumbers">,
+  sampleId?: string,
+): string {
+  const value = sampleId?.trim() || "";
+  if (!/^\d+$/.test(value)) return value || "-";
+  const year = petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543;
+  return `${value}/${String(year % 100).padStart(2, "0")}`;
+}
+
+function legacyItemLabelSides(petition: Pick<Petition, "sampleLabelNumbers">, item: SampleLabelGroupItem): Set<SampleLabelSide> | null {
+  const full = petition as Petition;
+  const raw = item as Petition["items"][number];
+  if (!Array.isArray(full.items) || !full.items.length) return null;
+  const quantity = Math.floor(Number(raw.sampleQuantity));
+  const copies = Number.isFinite(quantity) && quantity > 0 ? quantity : 1;
+  const used = new Set<SampleLabelSide>();
+  for (let copyIndex = 0; copyIndex < copies; copyIndex += 1) used.add(sampleLabelCopySide(full, raw, copyIndex));
+  return used;
 }
 
 /**

@@ -24,7 +24,8 @@ app.use((_req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  // camera=(self): หน้าสแกน QR/บาร์โค้ดต้องเปิดกล้องได้ (camera=() จะบล็อกกล้องทั้งเว็บ)
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
   next();
 });
 
@@ -98,6 +99,7 @@ mountApi('/qc-results', require('./routes/qcResults'));
 mountApi('/coa-documents', require('./routes/coaDocuments'));
 mountApi('/uploads', require('./routes/uploads'));
 mountApi('/daily-checks', require('./routes/dailyChecks'));
+mountApi('/daily-check-holidays', require('./routes/dailyCheckHolidays')); // วันหยุดอื่นนอกจากวันอาทิตย์
 mountApi('/equipment-checks', require('./routes/equipment-checks'));
 mountApi('/chemical-requisitions', require('./routes/chemical-requisitions')); // เบิกสารเคมี (solvent) → เครื่อง
 mountApi('/temphum', require('./routes/temphum'));

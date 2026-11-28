@@ -268,6 +268,87 @@ router.get("/last-values", async (req, res) => {
   }
 });
 
+// น้ำหนัก Std PACLOBUTRAZOL ล่าสุด — ใช้ต่อจนกว่าจะเบิก Std PACLOBUTRAZOL ขวดใหม่
+router.get("/paclobutrazol-std-weights", async (req, res) => {
+  try {
+    const STD1 = "PBZ Std 1 wt/mg";
+    const STD2 = "PBZ Std 2 wt/mg";
+    const commonName = String(req.query.commonName || "").trim();
+    const excludePetitionId = String(req.query.excludePetitionId || "").trim();
+    const filter = { $or: [{ [`values.${STD1}`]: { $nin: [null, ""] } }, { [`values.${STD2}`]: { $nin: [null, ""] } }] };
+    if (mongoose.isValidObjectId(excludePetitionId)) filter.petitionId = { $ne: excludePetitionId };
+    const StockUnit = require("../models/StockUnit");
+    const lastWithdraw = await StockUnit.findOne({ itemName: /paclobutrazol/i, withdrawnDate: { $ne: null } })
+      .sort({ withdrawnDate: -1 }).select("withdrawnDate purity").lean();
+    // % Std = purity ของขวด Std PACLOBUTRAZOL ที่เบิกใช้อยู่
+    const purity = String(lastWithdraw?.purity ?? "").replace(/%/g, "").trim();
+    const doc = await QCTestResult.findOne(filter).sort({ updatedAt: -1, enteredAt: -1 }).lean();
+    // Peak area / Internal std ของ Std 1/2: ใช้ค่าที่กรอกไว้แล้วในวันเดียวกัน (เวลาไทย) — ครั้งแรกของวันต้องกรอกเอง
+    const IS_KEYS = ["Std 1", "Std 2"].flatMap((row) => ["Peak area 1", "Internal std 1", "Peak area 2", "Internal std 2"].map((col) => `PBZ ${row} ${col}`));
+    const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
+    const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
+    const isFilter = { updatedAt: { $gte: dayStart }, $or: IS_KEYS.map((k) => ({ [`values.${k}`]: { $nin: [null, ""] } })) };
+    if (commonName) isFilter.commonName = commonName;
+    if (filter.petitionId) isFilter.petitionId = filter.petitionId;
+    const isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values").limit(50).lean();
+    // เลือกค่าล่าสุดของวันนี้แยกทีละช่อง
+    const internalStd = {};
+    for (const k of IS_KEYS) {
+      const hit = isDocs.find((d) => String(d.values?.[k] ?? ""));
+      if (hit) internalStd[k] = String(hit.values[k]);
+    }
+    const extra = internalStd && Object.keys(internalStd).length ? { internalStd } : {};
+    if (!doc) return res.json({ ...(purity ? { stdPct: purity } : {}), ...extra });
+    const enteredAt = doc.updatedAt || doc.enteredAt;
+    if (lastWithdraw?.withdrawnDate && enteredAt && new Date(lastWithdraw.withdrawnDate) > new Date(enteredAt)) return res.json({ ...(purity ? { stdPct: purity } : {}), ...extra });
+    res.json({ std1: String(doc.values?.[STD1] ?? ""), std2: String(doc.values?.[STD2] ?? ""), stdPct: purity || String(doc.values?.["PBZ %Std"] ?? ""), petitionNo: doc.petitionNo, enteredAt, ...extra });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// GET /api/qc-results/daily-calibration
+// ค่า r / Mid-level Standard / CCS Conc. ที่กรอกไว้แล้วในวันนี้ (เวลาไทย) — ครั้งแรกของวันต้องกรอกเอง
+// คืน { [label]: { any, bySubstance: { [สาร]: ค่า } } } โดยเลือกค่าแรกของวัน (ผลที่เริ่มกรอกวันนี้ เรียงเก่าสุดก่อน)
+router.get("/daily-calibration", async (req, res) => {
+  try {
+    const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
+    const CONTROL_LABELS = ["Control Sample", "Control ช่วงต่ำสุด", "Control ช่วงสูงสุด"];
+    const LABELS = ["ค่า Correlation coefficient ( r ) ที่ได้", "Mid-level Standard Conc. (mg/mL)", "CCS Conc. (mg/mL)", ...AREA_LABELS, ...CONTROL_LABELS];
+    const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
+    const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
+    // ใช้ enteredAt: ผลเก่าที่แค่ถูกแก้วันนี้ (updatedAt) ต้องไม่ถูกนับเป็นค่าของวันนี้
+    const docs = await QCTestResult.find({ enteredAt: { $gte: dayStart } }).sort({ enteredAt: 1 }).select("values commonName petitionId itemSeq").limit(300).lean();
+    // ผลฝั่ง Lab มักไม่ได้บันทึก commonName → ดึงจากรายการในคำร้องแทน
+    const missingIds = [...new Set(docs.filter((d) => !d.commonName && d.petitionId).map((d) => String(d.petitionId)))]
+      .filter((id) => mongoose.Types.ObjectId.isValid(id));
+    if (missingIds.length) {
+      const petitions = await Petition.find({ _id: { $in: missingIds } }).select("items.seq items.commonName").lean();
+      const names = new Map(petitions.flatMap((p) => (p.items || []).map((i) => [`${p._id}:${i.seq}`, i.commonName])));
+      for (const d of docs) if (!d.commonName) d.commonName = names.get(`${d.petitionId}:${d.itemSeq}`) || "";
+    }
+    const out = {};
+    for (const doc of docs) {
+      for (const [key, raw] of Object.entries(flattenLegacyDottedValues(doc.values) || {})) {
+        const value = String(raw ?? "").trim();
+        if (!value) continue;
+        const [base, substance = ""] = key.split("::");
+        const label = LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
+        if (!label) continue;
+        const slot = (out[label] ??= { bySubstance: {} });
+        const isArea = AREA_LABELS.includes(label) || CONTROL_LABELS.includes(label);
+        // Area Inj ต่างกันตามสาร → ไม่มีค่า any ใช้ได้เฉพาะสาร/ชื่อสามัญเดียวกัน
+        if (!isArea) slot.any ??= value;
+        const sub = (substance.trim() || (isArea ? String(doc.commonName ?? "").trim() : "")).toLowerCase();
+        if (sub) slot.bySubstance[sub] ??= value;
+      }
+    }
+    res.json(out);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // GET /api/qc-results/by-petitions?petitionIds=a,b&parameterIds=x,y
 // ผลแบบย่อของหลายคำร้อง (เฉพาะ parameter ที่ขอ) — หน้า /petition ใช้อ่านค่า ถพ. ต่อ batch
 router.get("/by-petitions", async (req, res) => {
@@ -311,6 +392,7 @@ router.put("/", serializePetitionWrite(async (req, res) => {
       enteredBy,
       overrideReason,
       phase, // 1 = Phase 1 (default), 2 = Phase 2 (after)
+      autoFilled, // true = หน้าเว็บเติมค่าประจำวัน/เลขที่ Standard ให้เอง ไม่ใช่คนกรอก
     } = req.body;
 
     if (!petitionId || itemSeq == null || !parameterId || !fieldLabel) {
@@ -356,15 +438,17 @@ router.put("/", serializePetitionWrite(async (req, res) => {
     const newRound = String(existing?.sampleRoundId || '') !== roundContext.sampleRoundId;
     if (existing) filter.sampleRoundId = existing.sampleRoundId || { $in: ['', null] };
     const isNew = !existing;
+    // ค่าที่ระบบเติมให้เองไม่นับเป็นผู้บันทึกผล — คนที่กรอกค่าจริงคนแรกจะได้ชื่อแทน
+    const isAutoFill = autoFilled === true;
 
     const baseSet = {
       petitionNo, sampleId, sampleName, commonName, parameterName,
-      updatedBy: enteredBy,
       updatedAt: now,
       sampleRoundId: roundContext.sampleRoundId,
     };
+    if (!isAutoFill) baseSet.updatedBy = enteredBy;
     if (newRound) Object.assign(baseSet, { values: {}, valuesPhase2: {}, entries: [], remark: '' });
-    if (isNew || newRound || !existing?.enteredBy) {
+    if (!isAutoFill && (isNew || newRound || !existing?.enteredBy)) {
       baseSet.enteredBy = enteredBy;
       baseSet.enteredAt = now;
     }
@@ -405,7 +489,7 @@ router.put("/", serializePetitionWrite(async (req, res) => {
         petitionId: petitionObjId,
         petitionNo,
         event: isClosed ? 'updated' : auditEvent,
-        actor: enteredBy?.name || enteredBy?.email || 'system',
+        actor: isAutoFill ? 'ระบบ (เติมค่าประจำวัน)' : (enteredBy?.name || enteredBy?.email || 'system'),
         note: isClosed ? `แก้ไขผลหลังปิดงาน: ${String(overrideReason).trim()} · ${qcResultNote(auditEvent, { parameterName, parameterId, fieldLabel, sampleName })}` : qcResultNote(auditEvent, { parameterName, parameterId, fieldLabel, sampleName }),
         metadata: { side: paramForCheck?.scope === 'lab' ? 'lab' : 'qc', itemSeq, sampleName, commonName, parameterId, parameterName, fieldLabel, phase: phaseNum, entryIndex, overrideReason: isClosed ? String(overrideReason).trim() : undefined, audience: isClosed ? 'qc' : undefined, recipientRoles: isClosed ? ['qc-head'] : undefined },
       }).catch((err) => {

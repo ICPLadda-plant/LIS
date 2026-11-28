@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import PageHeader from '@/components/lis/PageHeader';
 import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
-import ItemsStep, { qcLabSampleTargets, type ItemRowValues } from '@/components/petition/wizard/ItemsStep';
+import ItemsStep, { minSampleQuantityForTargets, qcLabSampleTargets, type ItemRowValues } from '@/components/petition/wizard/ItemsStep';
 import { productionDateFromLotNo } from '@/lib/coaLot';
 import type { SubmitterValues } from '@/components/petition/wizard/SubmitterPicker';
 import LabRequestStep, { type LabRequestRowValues } from '@/components/petition/wizard/LabRequestStep';
@@ -37,6 +37,8 @@ import {
   MF_HISTORICAL_API_URL,
 } from '@/lib/mfItemDates';
 import { type Petition, type PetitionRouteTarget } from '@/types/petition.types';
+import { Checkbox } from '@/components/ui/checkbox';
+import { normalizeRoles } from '@/lib/roles';
 
 const ICP_LADDA_ADDRESS = '151 ม.8 ต.สามควายเผือก อ.เมืองนครปฐม จ.นครปฐม 73000';
 const ICP_LADDA_COMPANY = 'ICP Ladda Co., LTD.';
@@ -514,6 +516,9 @@ export function makeInitialItemsFromQuery(searchParams: URLSearchParams): ItemRo
   const requestSendDate = getQueryValue(searchParams, ['requestDate', 'sendDate', 'sentDate']);
   const labelSendDate = (index: number, productionDate: string) =>
     valueAt(sendDates, index, false) || requestSendDate || productionDate;
+  const collectDates = getNestedSampleValues(searchParams, ['collectDate', 'sampledDate']);
+  const requestCollectDate = getQueryValue(searchParams, ['collectDate', 'sampledDate']);
+  const collectDateAt = (index: number) => valueAt(collectDates, index, false) || requestCollectDate || undefined;
   const packageUnits = getSampleOrQueryValues(searchParams, ['quantity', 'packageUnit', 'packSize', 'packsize']);
   const quantities = getSampleOrQueryValues(searchParams, ['qty', 'quantityValue', 'amount'], { splitComma: true });
   const quantityUnits = getSampleOrQueryValues(searchParams, ['unit', 'qtyUnit', 'quantityUnit'], { splitComma: true });
@@ -571,6 +576,7 @@ export function makeInitialItemsFromQuery(searchParams: URLSearchParams): ItemRo
       labelQuantity,
       labelQuantities: labelQuantity ? [labelQuantity] : [],
       labelSampledDate: labelSendDate(0, productionDate),
+      collectDate: collectDateAt(0),
       submittedQuantity,
       submittedUnit,
     }, searchParams, 0, labQtys[0] ?? '', submittedUnit)];
@@ -611,6 +617,7 @@ export function makeInitialItemsFromQuery(searchParams: URLSearchParams): ItemRo
       labelQuantity,
       labelQuantities: labelQuantity ? [labelQuantity] : [],
       labelSampledDate: labelSendDate(i, productionDate),
+      collectDate: collectDateAt(i),
       submittedQuantity: valueAt(quantities, i, false),
       submittedUnit: valueAt(quantityUnits, i),
       ...productionLineFields(i),
@@ -814,6 +821,9 @@ export default function ProductionPetitionNewPage({
   const [items, setItems] = useState<ItemRowValues[]>(() =>
     initialQueryItems.length ? initialQueryItems : [makeBlankItem(1)],
   );
+  // Admin สร้างคำร้องแบบเห็นเฉพาะ Admin ได้ทุกสาร (แยกจากคำร้องปกติ)
+  const canCreateAdminOnly = normalizeRoles(user).includes('admin');
+  const [adminOnlyPetition, setAdminOnlyPetition] = useState(false);
 
   useEffect(() => {
     if (initialQueryItems.length) setItems(initialQueryItems);
@@ -969,6 +979,11 @@ export default function ProductionPetitionNewPage({
           setStepError(`ตัวอย่างลำดับ ${it.seq}: กรุณากรอกจำนวนตัวอย่างเป็นเลขจำนวนเต็มตั้งแต่ 1 ขึ้นไป`);
           return false;
         }
+        const minSamples = deliveryAndBatchRequired && !splitQcLab ? minSampleQuantityForTargets(it) : 1;
+        if ((it.sampleQuantity ?? 1) < minSamples) {
+          setStepError(`ตัวอย่างลำดับ ${it.seq}: เลือกส่งวิเคราะห์ ${minSamples} ปลายทาง จำนวนตัวอย่างต้องไม่น้อยกว่า ${minSamples}`);
+          return false;
+        }
       }
       // ฝ่ายผลิตติ๊ก QC / Lab (AI) ได้อิสระ ไม่ต้องใส่เหตุผล แต่ต้องเลือกอย่างน้อย 1 ช่องต่อ batch
       const sendTargetsError = deliveryAndBatchRequired && !splitQcLab ? sendTargetsRequiredError(items) : null;
@@ -1015,11 +1030,16 @@ export default function ProductionPetitionNewPage({
     // Production integration requests are already validated by the source system.
     // They do not have a LIS session, so avoid the session-protected duplicate check.
     if (!publicMode) {
-      const repeatedBatches = [...new Set(items.map((item) => String(item.batchNo ?? '').trim()).filter(Boolean))];
-      for (const batchNo of repeatedBatches) {
+      const batchKeys = new Map(
+        items
+          .map((item) => ({ batchNo: String(item.batchNo ?? '').trim(), sampleName: String(item.sampleName ?? '').trim() }))
+          .filter((key) => key.batchNo)
+          .map((key) => [`${key.sampleName}|${key.batchNo}`, key] as const),
+      );
+      for (const { batchNo, sampleName } of batchKeys.values()) {
         try {
-          const { exists } = await api.batchExists(batchNo);
-          if (exists && !window.confirm(`Batch ${batchNo} เคยส่งไปแล้ว ต้องการส่งอีกใช่ไหม?`)) return;
+          const { exists } = await api.batchExists(batchNo, sampleName);
+          if (exists && !window.confirm(`${sampleName ? `${sampleName} ` : ''}Batch ${batchNo} เคยส่งไปแล้ว ต้องการส่งอีกใช่ไหม?`)) return;
         } catch {
           setError('ตรวจสอบประวัติ batch ไม่สำเร็จ กรุณาลองใหม่');
           return;
@@ -1058,6 +1078,7 @@ export default function ProductionPetitionNewPage({
         cause: '',
         revisionOf: revisionOfId || undefined,
         replacePetitionNo: editPetitionNo || undefined,
+        adminOnly: canCreateAdminOnly && adminOnlyPetition && !editPetitionNo ? true : undefined,
       };
       const created = await createPetition(payload as Parameters<typeof createPetition>[0]) as Petition & { existingLabRequestId?: string | null };
 
@@ -1249,6 +1270,22 @@ export default function ProductionPetitionNewPage({
             )}
           </CardContent>
         </Card>
+
+        {canCreateAdminOnly && !editPetitionNo && (
+          <label className="flex items-start gap-3 rounded-xl bg-muted px-4 py-3 text-sm">
+            <Checkbox
+              checked={adminOnlyPetition}
+              onCheckedChange={(checked) => setAdminOnlyPetition(checked === true)}
+              className="mt-0.5"
+            />
+            <span>
+              <span className="font-medium text-foreground">คำร้องเฉพาะ Admin</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">
+                เห็นได้และมอบหมายได้เฉพาะผู้ใช้ที่เป็น Admin ไม่แสดงรวมกับคำร้องปกติ
+              </span>
+            </span>
+          </label>
+        )}
 
         <div className="flex flex-col-reverse sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3">
           <Button variant="ghost" onClick={goBack} disabled={stepIdx === 0 || submitting} className="w-full sm:w-auto">

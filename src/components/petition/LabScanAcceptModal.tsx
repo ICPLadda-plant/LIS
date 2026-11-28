@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode';
-import { AlertCircle, CheckCircle2, Keyboard, QrCode, X } from 'lucide-react';
+import { startFirstWorkingCamera, describeCameraError, resetScanner } from '@/lib/qrCameraFallback';
+import { AlertCircle, Camera, CheckCircle2, Keyboard, QrCode, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Petition } from '@/types/petition.types';
 import { PETITION_STATUS_CONFIG } from '@/types/petition.types';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/hooks/useAuth';
 import { normalizeRoles } from '@/lib/roles';
@@ -13,17 +15,23 @@ import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/pet
 import { isLabAwaitingSgConfirmation, SG_PENDING_LABEL } from '@/lib/sgConfirmation';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { additionalSamplePayload, extractScannedCode, extractScannedItemSeq, fetchPetitionByScannedCode, getScannedAdditionalSample, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
-import { labelReceiptStatus, pickScannedLabels, type SideLabel } from '@/lib/labelReceipt';
+import { labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
 import PendingPetitionSelect from '@/components/petition/PendingPetitionSelect';
 import LabelReceiptPicker from '@/components/petition/LabelReceiptPicker';
 import LabAgreementReviewDialog from '@/components/review/LabAgreementReviewDialog';
 import { fetchLabRequestsByPetition, saveLabAgreementReview } from '@/hooks/usePetition';
-import { isReadyToReceive } from '@/lib/labAgreementReview';
+import { currentAgreementReview, isReadyToReceive } from '@/lib/labAgreementReview';
 import type { LabAgreementReview, LabRequest } from '@/types/labRequest.types';
 import { toast } from 'sonner';
+import { readPetitionLabelCodeFromImage } from '@/lib/aiApi';
 
 const READER_ID = 'lab-accept-qr-reader';
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
+
+function apiErrorMessage(err: unknown, fallback: string) {
+  const data = (err as { response?: { data?: { message?: string; error?: { message?: string } } } })?.response?.data;
+  return data?.error?.message ?? data?.message ?? (err instanceof Error && err.message ? err.message : fallback);
+}
 
 const labReceivableItems = (petition: Petition) =>
   isResearchAndDevelopmentPetition(petition)
@@ -36,7 +44,9 @@ type Phase = 'scanning' | 'confirming' | 'loading' | 'success' | 'error' | 'no-c
 interface Props {
   open: boolean;
   onClose: () => void;
-  onAccepted: () => void;
+  onAccepted: (petition?: Petition) => void;
+  /** เปิดเพื่อใส่/แก้เลขตัวอย่าง แม้ Lab รับตัวอย่างแล้ว */
+  editSampleNumbers?: boolean;
   /** โหมดกรอกเลขคำร้องอย่างเดียว (ไม่เปิดกล้อง) — ใช้กับปุ่ม "กรอกเลขรับงาน" */
   manualOnly?: boolean;
   /** ช่วงมอบหมายอิสระ: รับตัวอย่างแล้ว assign งานให้คนที่กดรับทันที */
@@ -47,7 +57,7 @@ interface Props {
   pendingPetitions?: Petition[];
 }
 
-export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOnly = false, claimOnReceive = false, initialCode, pendingPetitions }: Props) {
+export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOnly = false, claimOnReceive = false, initialCode, pendingPetitions, editSampleNumbers = false }: Props) {
   const { user } = useAuth();
   const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
 
@@ -66,6 +76,10 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
   const receiveBusy = useRef(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [manualCode, setManualCode] = useState('');
+  const [sampleNumberOptions, setSampleNumberOptions] = useState<string[]>([]);
+  const [sampleNumbers, setSampleNumbers] = useState<Record<number, string>>({});
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrMsg, setOcrMsg] = useState('');
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
   useEffect(() => {
@@ -83,6 +97,10 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       setPendingId('');
       setErrorMsg('');
       setManualCode('');
+      setSampleNumberOptions([]);
+      setSampleNumbers({});
+      setOcrBusy(false);
+      setOcrMsg('');
     }
   }, [open]);
 
@@ -101,6 +119,12 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       setAdditionalRequest(request ?? null);
       setLabelChoices(null);
       setLabelKeys([]);
+      const sampleItems = (found.items ?? []).filter(shouldSendItemToLab);
+      if (!request && isFullAccess && sampleItems.length) {
+        setSampleNumbers(Object.fromEntries(sampleItems.map((item) => [item.seq, item.sampleId ?? ''])));
+        const options = await api.get<string[]>(`/petitions/lab-sample-number-options${found.adminOnly ? '?adminOnly=1' : ''}`).catch(() => null);
+        setSampleNumberOptions(options?.data.data ?? []);
+      }
 
       // Must have at least one lab item
       if (labReceivableItems(found).length === 0) {
@@ -131,12 +155,12 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       }
 
       // Already received by Lab
-      if (!request && found.labReceivedAt && !(claimOnReceive && !found.assignedTo)) {
+      if (!request && found.labReceivedAt && !editSampleNumbers && !(claimOnReceive && !found.assignedTo)) {
         onAccepted();
         return;
       }
 
-      const labelPick = request ? null : pickScannedLabels(found, 'lab', extractScannedItemSeq(rawCode));
+      const labelPick = request ? null : pickScannedLabels(found, 'lab', extractScannedItemSeq(rawCode), code);
       if (labelPick && 'error' in labelPick) {
         setErrorMsg(`${found.petitionNo}: ${labelPick.error}`);
         setPhase('error');
@@ -144,7 +168,10 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       }
       if (labelPick && 'labels' in labelPick) {
         setLabelChoices(labelPick.labels);
-        setLabelKeys(labelPick.keys);
+        // หัวหน้ากรอกเลขตัวอย่างครบทุกรายการในรอบเดียว → เลือกทุกป้ายที่ค้างไว้ก่อน (เอาออกได้)
+        setLabelKeys(!request && isFullAccess
+          ? labelPick.labels.filter((label) => !label.received).map((label) => label.key)
+          : labelPick.keys);
       }
 
       setLabRequests(request || found.labReceivedAt ? [] : await fetchLabRequestsByPetition(found._id).catch(() => []));
@@ -152,11 +179,10 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       setPendingId(found._id);
       setPhase('confirming');
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message ?? (err instanceof Error ? err.message : 'ไม่พบข้อมูลคำร้อง');
-      setErrorMsg(msg);
+      setErrorMsg(apiErrorMessage(err, 'ไม่พบข้อมูลคำร้อง'));
       setPhase('error');
     }
-  }, [claimOnReceive, isFullAccess, onAccepted, user]);
+  }, [claimOnReceive, editSampleNumbers, isFullAccess, onAccepted, user]);
 
   useEffect(() => {
     if (open && initialCode) void fetchAndCheck(initialCode);
@@ -168,36 +194,43 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
     let active = true;
 
     (async () => {
-      const scanner = new Html5Qrcode(READER_ID);
-      const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+      let scanner = new Html5Qrcode(READER_ID);
+      const config = { fps: 15 };
       const onScan = (text: string) => {
         if (!active) return;
         fetchAndCheck(text);
       };
 
-      const startWith = (source: MediaTrackConstraints | string) =>
-        scanner.start(source, config, onScan, () => {});
+      const startWith = async (source: MediaTrackConstraints | string) => {
+        try {
+          await scanner.start(source, config, onScan, () => {});
+        } catch (startErr) {
+          // ครั้งที่ล้มอาจจับกล้องค้าง + ทำ instance พัง → ปล่อยกล้องแล้วสร้างใหม่ก่อนลองตัวถัดไป
+          scanner = await resetScanner(scanner);
+          throw startErr;
+        }
+        };
 
       try {
         try {
-          await startWith({ facingMode: { exact: 'environment' } });
+          // html5-qrcode รับ cameraIdOrConfig ได้แค่ 1 key — ใส่ width/height ด้วยจะ error ทันที
+          await startWith({ facingMode: 'environment' });
         } catch {
           const cameras = await Html5Qrcode.getCameras();
           if (cameras.length === 0) {
             if (active) setPhase('no-camera');
             return;
           }
-          const back = cameras.find((c) => /back|environment|rear|หลัง|后|背面/i.test(c.label));
-          const cam = back ?? (cameras.length > 1 ? cameras[cameras.length - 1] : cameras[0]);
-          await startWith(cam.id);
+          await startFirstWorkingCamera(cameras, (id) => startWith(id));
         }
         if (!active) { scanner.stop().catch(() => {}); return; }
         scannerRef.current = scanner;
-      } catch {
+      } catch (camErr) {
         // เปิดกล้องไม่ได้ (PC ไม่มีกล้อง / permission โดน block / enumerate ล้ม)
         // → fallback ไปกรอกเลขเอง แทนที่จะค้างหน้า error ทางตัน
         if (active) {
-          setErrorMsg('เปิดกล้องไม่ได้ — กรอกเลขคำร้องเองได้เลย');
+          console.warn('[QR camera]', camErr);
+          setErrorMsg(describeCameraError(camErr));
           setPhase('no-camera');
         }
       }
@@ -218,13 +251,46 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
     };
   }, [open, phase, manualOnly, fetchAndCheck, initialCode]);
 
+  async function readPrintedCode() {
+    const video = document.getElementById(READER_ID)?.querySelector('video');
+    if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) {
+      setOcrMsg('กล้องยังไม่พร้อม กรุณาลองอีกครั้ง');
+      return;
+    }
+    const scale = Math.min(1, 1280 / video.videoWidth, 1280 / video.videoHeight);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    setOcrBusy(true);
+    setOcrMsg('กำลังอ่านเลขใต้ QR...');
+    const result = await readPetitionLabelCodeFromImage(canvas.toDataURL('image/jpeg', 0.85));
+    setOcrBusy(false);
+    if (!result.labelCode) {
+      setOcrMsg(result.error || 'อ่านเลขไม่สำเร็จ กรุณาจัดภาพให้ชัดแล้วลองใหม่');
+      return;
+    }
+    setOcrMsg(`พบเลข ${result.labelCode}`);
+    void fetchAndCheck(result.labelCode);
+  }
+
   async function confirmAccept() {
     const id = petition?._id || pendingId;
-    if (!id || receiveBusy.current || phase !== 'confirming' || (labelChoices && !labelKeys.length)) return;
+    const sampleItems = petition ? (petition.items ?? []).filter(shouldSendItemToLab) : [];
+    const needsSampleNumbers = isFullAccess && !additionalRequest && sampleItems.length > 0;
+    if (!id || receiveBusy.current || phase !== 'confirming' || (labelChoices && !labelKeys.length) || (needsSampleNumbers && sampleItems.some((item) => !sampleNumbers[item.seq]?.trim()))) return;
     receiveBusy.current = true;
     setPhase('loading');
     try {
       let updated = petition as Petition;
+      if (needsSampleNumbers) {
+        const saved = await api.patch<Petition>(`/petitions/${id}/lab-sample-numbers`, {
+          sampleNumbers: sampleItems.map((item) => ({ itemSeq: item.seq, sampleId: sampleNumbers[item.seq].trim() })),
+        });
+        updated = saved.data.data;
+      }
       if (additionalRequest || !petition?.labReceivedAt) {
         const received = await api.patch<Petition>(`/petitions/${id}/receive`, {
           actor: user?.name || user?.email,
@@ -246,16 +312,16 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       }
       setPetition(updated);
       setPhase('success');
-      onAccepted();
+      onAccepted(updated);
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message
-        ?? (err instanceof Error && err.message ? err.message : 'เกิดข้อผิดพลาด กรุณาลองใหม่');
-      setErrorMsg(msg);
+      setErrorMsg(apiErrorMessage(err, 'เกิดข้อผิดพลาด กรุณาลองใหม่'));
       setPhase('error');
     }
   }
 
-  const reviewRequired = !additionalRequest && !petition?.labReceivedAt && labRequests.length > 0 && !isReadyToReceive(labRequests);
+  // ทุกตัวอย่างต้องทบทวนคำขอก่อนรับงาน แม้คำร้องไม่มีใบ L (ใช้ผลที่เก็บที่คำร้องแทน)
+  const reviewRequired = !!petition && !additionalRequest && !petition.labReceivedAt
+    && !isReadyToReceive(labRequests, petition.labAgreementReview);
 
   function handleAcceptClick() {
     if (!reviewRequired) { void confirmAccept(); return; }
@@ -268,6 +334,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
     try {
       const { review } = await saveLabAgreementReview(petition._id, draft, user?.name || user?.email || 'system');
       setLabRequests((prev) => prev.map((request) => ({ ...request, labAgreementReview: review })));
+      setPetition((prev) => (prev ? { ...prev, labAgreementReview: review } : prev));
       reviewOutcomeRef.current = { accept: review.acceptable !== false, reason: review.notAcceptableReason };
     } catch {
       toast.error('บันทึกการทบทวนไม่สำเร็จ');
@@ -298,13 +365,22 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
     setPetition(null);
     setPendingId('');
     setErrorMsg('');
+    setSampleNumberOptions([]);
+    setSampleNumbers({});
+    setOcrBusy(false);
+    setOcrMsg('');
     setPhase('scanning');
   }
 
   if (!open) return null;
 
   const labItemCount = petition ? labReceivableItems(petition).length : 0;
+  const sampleItems = petition ? (petition.items ?? []).filter(shouldSendItemToLab) : [];
+  const needsSampleNumbers = isFullAccess && !additionalRequest && sampleItems.length > 0;
   const labelStatus = labelChoices ? labelReceiptStatus(labelChoices, labelKeys) : null;
+  const labHeadline = petition
+    ? (labelChoices ? labelChoices.filter((label) => labelKeys.includes(label.key)).map((label) => label.label).join(', ') : sideLabelText(petition, 'lab'))
+    : '';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
@@ -330,8 +406,13 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
           <div className={phase === 'scanning' && !manualOnly ? 'block' : 'hidden'}>
             <div id={READER_ID} className="w-full rounded-lg overflow-hidden border" />
             <p className="mt-2 text-center text-sm text-muted-foreground">
-              เล็งกล้องไปที่ QR Code บนใบคำร้องเพื่อรับงาน
+              เล็งกล้องไปที่ QR หรือกดอ่านเลขที่พิมพ์ใต้ QR
             </p>
+            <Button type="button" variant="outline" className="mt-2 w-full gap-2" disabled={ocrBusy} onClick={() => void readPrintedCode()}>
+              <Camera className="h-4 w-4" />
+              {ocrBusy ? 'กำลังอ่านเลข...' : 'อ่านเลขใต้ QR'}
+            </Button>
+            {ocrMsg && <p className="mt-2 text-center text-xs text-muted-foreground">{ocrMsg}</p>}
           </div>
           {phase !== 'scanning' && <div id={READER_ID} className="hidden" />}
 
@@ -357,7 +438,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
               className="space-y-2"
             >
               {pendingPetitions && (
-                <PendingPetitionSelect petitions={pendingPetitions} onPick={(code) => { void fetchAndCheck(code); }} />
+                <PendingPetitionSelect side="lab" petitions={pendingPetitions} onPick={(code) => { void fetchAndCheck(code); }} />
               )}
               {!manualOnly && (
                 <div className="flex items-center gap-2 text-xs text-muted-foreground">
@@ -371,7 +452,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                   type="text"
                   value={manualCode}
                   onChange={(e) => setManualCode(e.target.value)}
-                  placeholder="พิมพ์เลขที่คำร้อง เช่น P-2506-0001"
+                  placeholder="พิมพ์เลขนำส่ง เช่น L01/69 หรือเลขคำร้อง"
                   autoFocus={manualOnly}
                   className="flex-1 rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:ring-2 focus:ring-ring"
                 />
@@ -385,7 +466,10 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
           {phase === 'confirming' && petition && (
             <div className="space-y-3">
               <div className="flex items-center justify-between">
-                <span className="text-lg font-bold text-primary">{petition.petitionNo}</span>
+                <div className="min-w-0">
+                  <span className="text-lg font-bold text-primary">{labHeadline || petition.petitionNo}</span>
+                  {labHeadline && <p className="text-xs text-muted-foreground">อ้างอิง {petition.petitionNo}</p>}
+                </div>
                 {labelStatus && !labelStatus.complete ? (
                   <Badge variant="yellow-soft">{labelStatus.text}</Badge>
                 ) : (
@@ -401,16 +485,35 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                 {petition.assignedTo && (
                   <p>มอบหมายให้: <span className="font-medium text-primary">{petition.assignedTo.name}</span></p>
                 )}
-                {labRequests.length > 0 && (
+                {!additionalRequest && !petition.labReceivedAt && (
                   <p>ทบทวนคำขอ: <span className="text-foreground">{reviewRequired ? 'ต้องทบทวนก่อนรับงาน' : 'พร้อมรับงาน'}</span></p>
                 )}
               </div>
               {labelChoices && <LabelReceiptPicker labels={labelChoices} selected={labelKeys} onChange={setLabelKeys} />}
+              {needsSampleNumbers && (
+                <div className="space-y-3 rounded-lg border border-border bg-muted/40 p-3">
+                  <p className="text-sm font-semibold text-foreground">เลือกเลขตัวอย่าง Lab</p>
+                  {sampleItems.map((item) => (
+                    <label key={item.seq} className="grid gap-1.5 text-sm">
+                      <span className="font-medium">{item.sampleName} · {item.batchNo || `รายการ ${item.seq}`}</span>
+                      <Input
+                        list={`lab-accept-sample-number-${item.seq}`}
+                        placeholder="พิมพ์หรือเลือกเลขตัวอย่าง"
+                        value={sampleNumbers[item.seq] ?? ''}
+                        onChange={(event) => setSampleNumbers((current) => ({ ...current, [item.seq]: event.target.value }))}
+                      />
+                      <datalist id={`lab-accept-sample-number-${item.seq}`}>
+                        {[item.sampleId, ...sampleNumberOptions].filter((value, index, all): value is string => Boolean(value) && all.indexOf(value) === index && !Object.entries(sampleNumbers).some(([seq, picked]) => Number(seq) !== item.seq && picked === value)).map((value) => <option key={value} value={value} />)}
+                      </datalist>
+                    </label>
+                  ))}
+                </div>
+              )}
               <div className="flex gap-2 pt-2">
                 <Button variant="ghost" className="flex-1" onClick={rescan}>
                   {manualOnly ? 'กรอกใหม่' : 'สแกนใหม่'}
                 </Button>
-                <Button variant="primary" className="flex-1" onClick={handleAcceptClick} disabled={!!labelChoices && !labelKeys.length}>
+                <Button variant="primary" className="flex-1" onClick={handleAcceptClick} disabled={(!!labelChoices && !labelKeys.length) || (needsSampleNumbers && sampleItems.some((item) => !sampleNumbers[item.seq]?.trim()))}>
                   รับงาน
                 </Button>
               </div>
@@ -446,7 +549,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       <LabAgreementReviewDialog
         open={reviewOpen}
         onOpenChange={handleReviewOpenChange}
-        initial={labRequests[0]?.labAgreementReview ?? null}
+        initial={currentAgreementReview(labRequests, petition?.labAgreementReview)}
         onSave={handleSaveReview}
         testMethod={labRequests[0]?.serviceAgreement?.testMethod}
       />

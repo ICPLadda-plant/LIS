@@ -85,6 +85,7 @@ export interface StockTransactionItem {
   unit?: string;
   volumeUnit?: string;
   sampleId?: string;
+  petitionNo?: string | null;
   note?: string;
   deductionResolution?: DeductionResolution;
   photoUrls?: string[];
@@ -132,6 +133,12 @@ export interface StockUnitItem {
   status: StockUnitStatus;
   receivedDate?: string | null;
   withdrawnDate?: string | null;
+  petitionUsage?: {
+    start: string | null;
+    end: string | null;
+    petitions: { petitionNo: string; petitionId?: string; source: "withdraw" | "inferred"; date: string | null }[];
+    computedAt?: string;
+  };
   discardedAt?: string | null;
   discardedBy?: { email?: string; name?: string };
   discardReason?: string;
@@ -147,6 +154,8 @@ export interface StandardInUseItem {
   itemCode: string;
   itemName: string;
   qrId: string;
+  /** เลขที่ Standard บนฉลากขวด เช่น 690001 */
+  labelCode?: string;
   weights: number[];
   totalMg: number;
   instrumentGroup: "gc" | "hplc" | null;

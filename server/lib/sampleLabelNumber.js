@@ -8,13 +8,15 @@ const { requiresQcTrack, shouldSendItemToQc } = require('./petitionSubmissionRul
 const { hasLabTrack, shouldSendItemToLab } = require('./petitionStatusLog');
 
 const SIDE_PREFIX = { qc: 'P', lab: 'L' };
+// คำร้องเฉพาะ Admin ใช้เลขคิวชุดแยก ไม่กินเลขของคำร้องปกติ
+const ADMIN_SIDE_PREFIX = { qc: 'AP', lab: 'AL' };
 
 function buddhistYear(now) {
   return now.getFullYear() + 543;
 }
 
-function formatSampleLabelNo(side, sequence) {
-  return `${SIDE_PREFIX[side]}${String(sequence).padStart(2, '0')}`;
+function formatSampleLabelNo(side, sequence, adminOnly = false) {
+  return `${(adminOnly ? ADMIN_SIDE_PREFIX : SIDE_PREFIX)[side]}${String(sequence).padStart(2, '0')}`;
 }
 
 function sampleLabelSides(petition) {
@@ -108,7 +110,8 @@ async function assignMissingSampleLabelNumbers(petition, { now = new Date(), nex
         legacy[side] = undefined;
         continue;
       }
-      group[side] = formatSampleLabelNo(side, await nextSequence(side, year));
+      const adminOnly = Boolean(petition?.adminOnly);
+      group[side] = formatSampleLabelNo(side, await nextSequence(adminOnly ? `${side}Admin` : side, year), adminOnly);
       changed = true;
     }
     groups.push(group);
@@ -150,6 +153,14 @@ function isLabelReceived(petition, side, key) {
   return (petition?.labelReceipts ?? []).some((receipt) => receipt.side === side && receipt.key === key);
 }
 
+// ป้ายของฝั่งนั้นที่ยังไม่ได้สแกนรับ (คำขอที่รับทีละป้าย) — [] เมื่อรับครบ/รับแบบเดิมทั้งคำขอ
+function pendingSideLabels(petition, side) {
+  if (petition?.[`${side}ReceivedAt`]) return [];
+  const groups = sideLabelGroups(petition, side);
+  if (groups.length < 2) return [];
+  return groups.filter((group) => !isLabelReceived(petition, side, group.key));
+}
+
 // วางแผนการรับตัวอย่างทีละป้าย
 // - คืน null เมื่อคำขอนี้รับแบบเดิมทั้งคำขอ (มีเลขป้ายฝั่งนี้เลขเดียว / คำขอเก่า / รับฝั่งนี้ครบแล้ว)
 // - body.labelKeys = กลุ่มที่เลือกรับ, body.itemSeq = รายการจาก QR บนป้าย, ไม่ระบุ = รับทุกป้ายที่ค้าง
@@ -187,4 +198,4 @@ function planLabelReceipt(petition, side, body = {}) {
   };
 }
 
-module.exports = { formatSampleLabelNo, sampleLabelSides, sampleLabelGroupKey, sampleLabelGroups, sideLabelGroups, planLabelReceipt, assignMissingSampleLabelNumbers };
+module.exports = { formatSampleLabelNo, sampleLabelSides, sampleLabelGroupKey, sampleLabelGroups, sideLabelGroups, pendingSideLabels, planLabelReceipt, assignMissingSampleLabelNumbers };

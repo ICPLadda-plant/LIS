@@ -40,10 +40,23 @@ const {
   validatePetitionSubmission,
 } = require('../lib/petitionSubmissionRules');
 const { canEditWholePetition } = require('../lib/productionPetitionEdit');
-const { assignMissingSampleLabelNumbers, planLabelReceipt } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels } = require('../lib/sampleLabelNumber');
 const { sendProductionCancel } = require('../lib/productionCallback');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
+const User = require('../models/User');
+
+// คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
+const NOT_ADMIN_ONLY = { adminOnly: { $ne: true } };
+
+async function viewerIsAdmin(req) {
+  const user = await currentUser(req).catch(() => null);
+  return Boolean(user && normalizeRoles(user).includes('admin'));
+}
+
+async function hiddenFromViewer(req, doc) {
+  return Boolean(doc?.adminOnly) && !(await viewerIsAdmin(req));
+}
 
 function logAudit(petition, payload) {
   if (!petition) return;
@@ -109,6 +122,9 @@ function changedLabResultSeqs(before, after) {
 const { nextDocumentNumber } = require('../lib/documentNumber');
 function nextPetitionNo() {
   return nextDocumentNumber('petition', Petition, 'petitionNo');
+}
+function nextAdminPetitionNo() {
+  return nextDocumentNumber('adminPetition', Petition, 'petitionNo');
 }
 
 // Production แก้คำขอที่ส่งเข้า LIS แล้วแบบเพิ่ม/ลดรายการ → ผู้ใช้ตรวจซ้ำในหน้าคำขอแผนกผลิต
@@ -288,9 +304,17 @@ router.get('/', async (req, res) => {
           { 'productionWorkflow.lisPetitionNo': rx },
           { 'submittedBy.name': rx },
           { 'items.batchNo': rx },
+          { 'items.sampleId': rx },
+          { 'items.itemNo': rx },
+          { 'items.lotNo': rx },
+          { 'items.sampleName': rx },
+          { 'items.commonName': rx },
         ],
       });
     }
+    // ค่าเริ่มต้นซ่อนคำร้องเฉพาะ Admin; admin ขอดูแยกด้วย ?adminOnly=true
+    const viewerAdmin = await viewerIsAdmin(req);
+    Object.assign(q, req.query.adminOnly === 'true' && viewerAdmin ? { adminOnly: true } : NOT_ADMIN_ONLY);
     if (andConditions.length === 1) Object.assign(q, andConditions[0]);
     else if (andConditions.length > 1) q.$and = andConditions;
     const summaryQ = { ...q };
@@ -312,7 +336,7 @@ router.get('/', async (req, res) => {
     if (idsRaw) {
       const ids = idsRaw.split(',').map((s) => s.trim()).filter((s) => mongoose.isValidObjectId(s));
       if (ids.length === 0) return res.json({ items: [], total: 0, page: 1, limit: 0 });
-      const docs = await Petition.find({ _id: { $in: ids } }).sort({ createdAt: -1 });
+      const docs = await Petition.find({ _id: { $in: ids }, ...(viewerAdmin ? {} : NOT_ADMIN_ONLY) }).sort({ createdAt: -1 });
       const items = docs.map((doc) => doc.toObject());
       return res.json({ items, total: items.length, page: 1, limit: items.length });
     }
@@ -365,7 +389,7 @@ router.get('/', async (req, res) => {
           { $match: { ...q, deletedAt: null } },
           ...buildSearchRankingStages(search, {
             primary: ['petitionNo'],
-            secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo'],
+            secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo', 'items.sampleId', 'items.itemNo', 'items.lotNo', 'items.sampleName', 'items.commonName'],
           }, { createdAt: -1 }),
           { $skip: (page - 1) * limit },
           { $limit: limit },
@@ -451,8 +475,8 @@ router.get('/exec-summary', async (req, res) => {
       // งานที่ยังไม่ปิด — query ไม่จำกัดช่วงเวลา เพราะงานค้างเก่าคือสิ่งที่หัวหน้าต้องเห็นที่สุด
       // (ตัวเลขสรุป/แถบด่านถูกย่อให้เหลือเฉพาะใบที่ยื่นในช่วงโดย buildLiveSection · คิว
       // "งานที่ต้องจัดการ" ยังกินทั้งหมด)
-      Petition.find({ approvedAt: null, status: { $nin: ['approved', 'rejected'] } }).lean(),
-      Petition.find({ approvedAt: { $gte: windowStart } }).lean(),
+      Petition.find({ approvedAt: null, status: { $nin: ['approved', 'rejected'] }, ...NOT_ADMIN_ONLY }).lean(),
+      Petition.find({ approvedAt: { $gte: windowStart }, ...NOT_ADMIN_ONLY }).lean(),
       // "created" series for throughput: a dedicated, provably-complete query on
       // sampleSentAt alone — งานเข้ามาตอนตัวอย่างถูกนำส่ง ไม่ใช่ตอนกรอกฟอร์ม. Rejected
       // petitions (status 'rejected', approvedAt null) sit in neither openDocs
@@ -460,7 +484,7 @@ router.get('/exec-summary', async (req, res) => {
       // were later sent back, but they DID arrive, and the inflow line must show that.
       // Project only sampleSentAt, the one field the throughput bucketing reads
       // (see buildStatsSection).
-      Petition.find({ sampleSentAt: { $gte: windowStart } }, { sampleSentAt: 1 }).lean(),
+      Petition.find({ sampleSentAt: { $gte: windowStart }, ...NOT_ADMIN_ONLY }, { sampleSentAt: 1 }).lean(),
       loadQcBaseline(now),
     ]);
 
@@ -649,8 +673,12 @@ router.get('/rejected-by-batch', async (req, res) => {
 router.get('/batch-exists', async (req, res) => {
   try {
     const batchNo = String(req.query.batchNo || '').trim();
+    const sampleName = String(req.query.sampleName || '').trim();
     if (!batchNo) return res.json({ exists: false });
-    const exists = await Petition.exists({ 'items.batchNo': batchNo, status: { $ne: 'deleted' } });
+    // Batch ซ้ำนับเฉพาะสารเดียวกัน: สารต่างชนิดใช้เลข batch ชนกันได้
+    const itemMatch = { batchNo };
+    if (sampleName) itemMatch.sampleName = sampleName;
+    const exists = await Petition.exists({ items: { $elemMatch: itemMatch }, status: { $ne: 'deleted' } });
     res.json({ exists: Boolean(exists) });
   } catch (err) {
     res.status(500).json({ error: { message: err.message } });
@@ -658,6 +686,28 @@ router.get('/batch-exists', async (req, res) => {
 });
 
 // GET /api/petitions/scan/:code
+// GET /api/petitions/by-batch?batchNo=X&exclude=id → คำร้องอื่นที่มี batch เดียวกัน
+// หน้า Lab ใช้หาค่า ถพ. จากรายการส่ง QC ที่ถูกแยกไปอยู่อีกคำร้อง
+router.get('/by-batch', async (req, res) => {
+  try {
+    const batchNo = String(req.query.batchNo || '').trim();
+    if (!batchNo) return res.json([]);
+    const exclude = String(req.query.exclude || '').trim();
+    const rx = new RegExp('^\\s*' + batchNo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i');
+    const filter = { 'items.batchNo': rx, status: { $ne: 'deleted' } };
+    if (!(await viewerIsAdmin(req))) Object.assign(filter, NOT_ADMIN_ONLY);
+    if (exclude && /^[a-f0-9]{24}$/i.test(exclude)) filter._id = { $ne: exclude };
+    const rows = await Petition.find(filter)
+      .select('_id petitionNo status createdAt items.seq items.batchNo items.commonName items.sampleName items.sendToQc items.sendToLab')
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: { message: err.message } });
+  }
+});
+
 // GET /api/petitions/lab-free-assign → สถานะโหมดมอบหมายอิสระ (หมดเวลาแล้วถือว่าปิด)
 // ต้องอยู่ก่อน GET /:id ไม่งั้น "lab-free-assign" จะถูกตีความเป็นเลขคำร้อง
 router.get('/lab-free-assign', async (_req, res) => {
@@ -668,15 +718,40 @@ router.get('/lab-free-assign', async (_req, res) => {
   }
 });
 
-router.get('/scan/:code', async (req, res) => {
+// รับรหัสทาง query (?code=) ได้ด้วย เพราะเลขนำส่งมี "/" (P122/69) และเว็บเซิร์ฟเวอร์หน้าบ้านตอบ 404 กับ %2F ใน path
+const scanPetitionHandler = async (req, res) => {
   try {
-    const code = decodeURIComponent(req.params.code || '').trim();
+    const code = (req.params.code !== undefined ? decodeURIComponent(req.params.code) : String(req.query.code || '')).trim();
     if (!code) return badRequest(res, 'ไม่พบรหัสจาก QR Code');
     if (code.startsWith('LIS-EXTRA-')) {
       const doc = await Petition.findOne({ 'additionalSampleRequests.qrCode': code }).lean();
       const round = doc?.additionalSampleRequests?.find(entry => entry.qrCode === code);
       if (!round) return res.status(404).json({ error: { message: 'ไม่พบรอบตัวอย่างเพิ่มจาก QR นี้' } });
       return res.json({ ...doc, scannedAdditionalSampleId: String(round._id), scannedAdditionalSampleCode: round.qrCode });
+    }
+
+    // เลขนำส่งตัวอย่าง เช่น P04/69, L3/69, P04 (ไม่ใส่ปี = ปี พ.ศ. ปัจจุบัน)
+    const label = code.match(/^([PL])\s*0*(\d{1,4})(?:\s*\/\s*(\d{2}))?$/i);
+    if (label) {
+      const side = label[1].toUpperCase() === 'P' ? 'qc' : 'lab';
+      const num = Number(label[2]);
+      const thisYear = new Date().getFullYear() + 543;
+      const year = label[3] ? Math.floor(thisYear / 100) * 100 + Number(label[3]) : thisYear;
+      const letter = label[1].toUpperCase();
+      const variants = [...new Set([letter + num, letter + String(num).padStart(2, '0'), letter + String(num).padStart(3, '0')])];
+      const found = await Petition.find({
+        'sampleLabelNumbers.year': year,
+        status: { $ne: 'deleted' },
+        $or: [
+          { ['sampleLabelNumbers.' + side]: { $in: variants } },
+          { ['sampleLabelNumbers.groups.' + side]: { $in: variants } },
+        ],
+      }).sort({ createdAt: -1 }).limit(5).lean();
+      for (const candidate of found) {
+        if (await hiddenFromViewer(req, candidate)) continue;
+        return res.json(await latestDeliverableRevision(candidate));
+      }
+      return res.status(404).json({ error: { message: 'ไม่พบคำร้องจากเลขนำส่ง ' + code } });
     }
 
     const query = [
@@ -687,17 +762,19 @@ router.get('/scan/:code', async (req, res) => {
       query.unshift({ _id: code });
     }
 
-    const fallbackPetitionNo = code.match(/^(P-\d{4}-\d{4})-\d+$/i)?.[1];
+    const fallbackPetitionNo = code.match(/^(PA?-\d{4}-\d{4})-\d+$/i)?.[1];
     if (fallbackPetitionNo) query.push({ petitionNo: fallbackPetitionNo });
 
     let doc = await Petition.findOne({ $or: query }).lean();
-    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้องจาก QR Code นี้' } });
+    if (!doc || await hiddenFromViewer(req, doc)) return res.status(404).json({ error: { message: 'ไม่พบคำร้องจาก QR Code นี้' } });
     doc = await latestDeliverableRevision(doc);
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
   }
-});
+};
+router.get('/scan', scanPetitionHandler);
+router.get('/scan/:code', scanPetitionHandler);
 
 // GET /api/petitions/:id/audit-logs → chronological status/event trail for a petition
 router.get('/:id/audit-logs', async (req, res) => {
@@ -826,6 +903,10 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
     const redoExplanation = String(req.body?.redoExplanation || '').trim();
     const additionalError = await additionalCompletionError(doc, [side]);
     if (additionalError) return res.status(409).json({ error: { message: additionalError } });
+    const pendingLabels = pendingSideLabels(doc, side);
+    if (pendingLabels.length) {
+      return res.status(409).json({ error: { message: `ยังไม่ได้รับป้าย ${pendingLabels.map((g) => g.label).join(', ')} ฝั่ง ${side === 'qc' ? 'QC' : 'Lab'} กรุณาสแกนรับให้ครบก่อนบันทึกผล` } });
+    }
     if (side === 'qc') {
       if (!requiresQcTrack(doc)) return badRequest(res, 'คำขอ R&D ไม่ต้องส่ง QC');
       if (doc.qcReturnNote && !redoExplanation) {
@@ -876,6 +957,33 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
 }));
 
 // POST /api/petitions/:id/lab-approve  → หัวหน้า Lab ออกผล Lab. success เกิดเมื่อครบทุก track.
+// POST /api/petitions/:id/lab-slip-complete → บันทึกผล Lab เฉพาะใบนำส่งเดียว (ใบอื่นยังกรอกต่อได้)
+router.post('/:id/lab-slip-complete', serializePetitionWrite(async (req, res) => {
+  try {
+    const slip = String(req.body?.slip || '').trim();
+    const itemSeqs = (Array.isArray(req.body?.itemSeqs) ? req.body.itemSeqs : []).map(Number).filter(Number.isFinite);
+    if (!slip || !itemSeqs.length) return badRequest(res, 'ต้องระบุใบนำส่งและรายการ');
+    const doc = await Petition.findById(req.params.id);
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const actor = await additionalActor(req, res, doc, 'lab');
+    if (!actor) return;
+    if (['approved', 'rejected'].includes(doc.status) || doc.labCompletedAt) {
+      return res.status(409).json({ error: { message: 'บันทึกผล Lab ของคำร้องนี้แล้ว' } });
+    }
+    const slips = (doc.labCompletedSlips || []).filter((s) => s.slip !== slip);
+    slips.push({ slip, itemSeqs, completedAt: new Date(), completedBy: actor });
+    doc.labCompletedSlips = slips;
+    await doc.save();
+    logAudit(doc, {
+      event: 'updated', toStatus: doc.status, actor,
+      note: `Lab บันทึกผลใบนำส่ง ${slip}`, metadata: { side: 'lab', kind: 'labSlipCompleted', slip, itemSeqs },
+    });
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
 router.post('/:id/lab-approve', serializePetitionWrite(async (req, res) => {
   try {
     const doc = await Petition.findById(req.params.id);
@@ -1129,8 +1237,30 @@ router.post('/:id/lab-agreement-review', async (req, res) => {
       { petitionId: petition._id },
       { $set: { labAgreementReview: review } },
     );
+    // เก็บที่คำร้องด้วย เพื่อให้ตัวอย่างที่ไม่มีใบ L ต้องทบทวนก่อนรับงานเหมือนกัน
+    await Petition.updateOne({ _id: petition._id }, { $set: { labAgreementReview: review } });
     const updated = result.modifiedCount ?? result.nModified ?? 0;
     res.json({ updated, review });
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+});
+
+router.get('/lab-sample-number-options', async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    if (!canClaimLabWork(user)) return res.status(403).json({ error: { message: 'ไม่มีสิทธิ์เลือกเลขตัวอย่าง Lab' } });
+    // คำร้องเฉพาะ Admin ใช้เลขชุด A1, A2, ... แยกจากเลขปกติ
+    const adminOnly = ['1', 'true'].includes(String(req.query.adminOnly || ''));
+    const prefix = adminOnly ? ADMIN_SAMPLE_NUMBER_PREFIX : '';
+    const start = adminOnly ? 1 : LAB_SAMPLE_NUMBER_START;
+    const rows = await Petition.find({ deletedAt: null, 'items.sampleId': { $regex: `^${prefix}[0-9]+$` } }, { 'items.sampleId': 1 }).lean();
+    const used = new Set(rows.flatMap((row) => row.items || [])
+      .filter((item) => new RegExp(`^${prefix}\\d+$`).test(String(item.sampleId || '')))
+      .map((item) => Number(String(item.sampleId).slice(prefix.length))));
+    const options = [];
+    for (let value = start; options.length < 100; value += 1) if (!used.has(value)) options.push(`${prefix}${value}`);
+    res.json(options);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
   }
@@ -1143,7 +1273,7 @@ router.get('/:id', async (req, res) => {
     let doc = mongoose.Types.ObjectId.isValid(id)
       ? await Petition.findById(id)
       : await Petition.findOne({ petitionNo: id });
-    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (!doc || await hiddenFromViewer(req, doc)) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     // Lazy phase advance: if phase2DueAt has elapsed, transition to Phase 2 on read
     doc = await maybeAdvancePhase(doc);
     res.json(doc.toObject());
@@ -1190,7 +1320,30 @@ router.post('/', async (req, res) => {
     if (Object.keys(body).some(key => key.startsWith('additionalSampleRequests') || key.startsWith('$'))) return badRequest(res, 'รอบตัวอย่างเพิ่มต้องสร้างหลังรับและบันทึกผลตรวจเท่านั้น');
     const submissionError = validatePetitionSubmission(body);
     if (submissionError) return badRequest(res, submissionError);
+    const adminOnly = body.adminOnly === true;
+    delete body.adminOnly;
+    let adminCreator = null;
+    if (adminOnly) {
+      if (!(await viewerIsAdmin(req))) return res.status(403).json({ error: { message: 'เฉพาะ Admin ที่สร้างคำร้องเฉพาะ Admin ได้' } });
+      adminCreator = await currentUser(req).catch(() => null);
+    }
     if (body.replacePetitionNo) return await replaceProductionPetition(body, res);
+    // กันคำขอผลิตเดียวกันถูกส่งเข้า LIS ซ้ำ (เปิดลิงก์เดิม/กดย้อนกลับแล้วบันทึกอีกครั้ง) จนได้เลขคำร้องใหม่ซ้อน
+    const productionRequestNo = String(body.productionWorkflow?.requestNo || '').trim();
+    if (productionRequestNo) {
+      const duplicate = await Petition.findOne({
+        'productionWorkflow.requestNo': productionRequestNo,
+        deletedAt: null,
+        status: { $ne: 'rejected' },
+      }).select('_id petitionNo').lean();
+      if (duplicate) {
+        return res.status(409).json({
+          error: { message: `คำขอผลิต ${productionRequestNo} ส่งเข้า LIS แล้วเป็นคำร้อง ${duplicate.petitionNo} ไม่สร้างคำร้องซ้ำ` },
+          existingPetitionId: String(duplicate._id),
+          existingPetitionNo: duplicate.petitionNo,
+        });
+      }
+    }
     let revisionOf = null;
     if (body.revisionOf) {
       if (!mongoose.Types.ObjectId.isValid(body.revisionOf)) {
@@ -1213,7 +1366,7 @@ router.post('/', async (req, res) => {
       }
       revisionOf = predecessor._id;
     }
-    const petitionNo = await nextPetitionNo();
+    const petitionNo = adminOnly ? await nextAdminPetitionNo() : await nextPetitionNo();
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
     const items = normalizePetitionItems(body.items, {
       department: body.submittedBy?.department,
@@ -1223,9 +1376,35 @@ router.post('/', async (req, res) => {
     const deliveredBy = body.deliveredBy?.name ? await resolveEmployeeActor(body.deliveredBy) : body.deliveredBy;
     const sampledBy = normalizeSampledBy(body.sampledBy);
     const routeTargets = routeTargetsForSubmission(body, items);
-    const sampleLabelNumbers = await assignMissingSampleLabelNumbers({ submittedBy, items, routeTargets });
+    const sampleLabelNumbers = await assignMissingSampleLabelNumbers({ submittedBy, items, routeTargets, adminOnly });
+    // คำร้องเฉพาะ Admin ข้ามขั้นส่ง/รับตัวอย่าง เข้าสถานะกำลังทดสอบทันที
+    const adminStart = adminOnly ? (() => {
+      const now = new Date();
+      const actorName = body.actor || submittedBy?.name || 'system';
+      const start = { sampleSentAt: now, receivedAt: now, receivedBy: actorName };
+      // ฝั่ง Lab: assign ให้ admin ผู้สร้างทันที
+      const creatorId = String(adminCreator?.employeeId || submittedBy?.employeeId || '').trim();
+      if (creatorId) {
+        start.assignedTo = {
+          employeeId: creatorId,
+          name: String(adminCreator?.name || submittedBy?.name || actorName).trim(),
+          department: adminCreator?.department || submittedBy?.department || undefined,
+          position: adminCreator?.position || submittedBy?.position || undefined,
+          assignedAt: now,
+          assignedBy: actorName,
+        };
+      }
+      for (const side of routeTargets || []) {
+        if (side === 'qc' || side === 'lab') {
+          start[`${side}ReceivedAt`] = now;
+          start[`${side}ReceivedBy`] = actorName;
+        }
+      }
+      return start;
+    })() : {};
     const doc = await Petition.create({
       ...body,
+      ...adminStart,
       submittedBy,
       deliveredBy,
       items,
@@ -1233,8 +1412,9 @@ router.post('/', async (req, res) => {
       routeTargets,
       sampleLabelNumbers: sampleLabelNumbers ?? undefined,
       petitionNo,
-      status: 'deliveringQC',
+      status: adminOnly ? 'inProgress' : 'deliveringQC',
       revisionOf,
+      adminOnly,
       productionWorkflow: buildProductionWorkflow(body.productionWorkflow, petitionNo),
     });
     logAudit(doc, {
@@ -1393,11 +1573,61 @@ function labNotReceived(doc) {
   return !doc.labReceivedAt && (doc.qcReceivedAt || !doc.receivedAt);
 }
 
+const LAB_SAMPLE_NUMBER_START = 3450;
+const ADMIN_SAMPLE_NUMBER_PREFIX = 'A';
+
+function isValidLabSampleNumber(sampleId, adminOnly) {
+  if (adminOnly) return /^A[1-9]\d*$/.test(sampleId);
+  return /^\d+$/.test(sampleId) && Number(sampleId) >= LAB_SAMPLE_NUMBER_START;
+}
+
+function labItems(doc) {
+  return (doc.items || []).filter((item) => shouldSendItemToLab(item));
+}
+
+async function setLabSampleNumbers(doc, mappings) {
+  if (!doc.sampleSentAt) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
+  const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
+  const items = labItems(doc);
+  if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
+  const picked = items.map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }));
+  if (picked.some(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly))) {
+    throw new Error(doc.adminOnly
+      ? 'กรุณาเลือกเลขตัวอย่าง Admin (A1, A2, ...) ให้ครบทุกตัวอย่าง'
+      : `กรุณาเลือกเลขตัวอย่างตั้งแต่ ${LAB_SAMPLE_NUMBER_START} ให้ครบทุกตัวอย่าง`);
+  }
+  if (new Set(picked.map(({ sampleId }) => sampleId)).size !== picked.length) throw new Error('เลขตัวอย่างต้องไม่ซ้ำกัน');
+  const duplicate = await Petition.findOne({ _id: { $ne: doc._id }, deletedAt: null, 'items.sampleId': { $in: picked.map(({ sampleId }) => sampleId) } }).lean();
+  if (duplicate) throw new Error('เลขตัวอย่างถูกใช้แล้ว กรุณาเลือกเลขใหม่');
+  picked.forEach(({ item, sampleId }) => { item.sampleId = sampleId; });
+  doc.markModified('items');
+}
+
+router.patch('/:id/lab-sample-numbers', serializePetitionWrite(async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
+    const doc = await Petition.findOne(petitionQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    await setLabSampleNumbers(doc, req.body?.sampleNumbers);
+    await doc.save();
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
 // ISO 17025 ข้อ 7.1: Lab ต้องทบทวนคำขอ (ใบ L) และสรุปว่า "พร้อมรับงาน" ก่อนรับตัวอย่าง
 // คำร้องที่ไม่มีใบ L (เช่น QC อย่างเดียว / ข้อมูลเก่า) ไม่ต้องทบทวน
 async function labAgreementReviewError(petition) {
   const requests = await LabRequest.find({ petitionId: petition._id, deletedAt: null }, { labAgreementReview: 1 }).lean();
-  if (!requests?.length) return null;
+  if (!requests?.length) {
+    // ไม่มีใบ L ก็ต้องทบทวนคำขอก่อนรับงาน — ใช้ผลทบทวนที่เก็บไว้ที่คำร้อง
+    if (!petition.labAgreementReview?.reviewedAt) return 'กรุณาทบทวนคำขอก่อนรับงาน Lab';
+    if (petition.labAgreementReview.acceptable === false) return 'ผลทบทวนคำขอคือ "ไม่พร้อมรับงาน" จึงรับตัวอย่างไม่ได้';
+    return null;
+  }
   if (requests.some((request) => !request.labAgreementReview?.reviewedAt)) return 'กรุณาทบทวนคำขอก่อนรับงาน Lab';
   if (requests.some((request) => request.labAgreementReview.acceptable === false)) {
     return 'ผลทบทวนคำขอคือ "ไม่พร้อมรับงาน" จึงรับตัวอย่างไม่ได้';
@@ -1504,6 +1734,16 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
 
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (doc.adminOnly) {
+      if (!normalizeRoles(user).includes('admin')) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+      const assigneeUser = await User.findOne({ employeeId: String(employeeId).trim(), status: { $ne: 'inactive' } }).lean();
+      if (!assigneeUser || !normalizeRoles(assigneeUser).includes('admin')) {
+        return res.status(403).json({ error: { message: 'คำร้องเฉพาะ Admin มอบหมายได้เฉพาะผู้ใช้ที่เป็น Admin' } });
+      }
+    }
+
+    // เลขตัวอย่างเลือกตอนสแกนรับ — assign ก่อนได้
+    if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
     await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
       actor: user.name || user.email,
@@ -1561,6 +1801,9 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
     if (labNotReceived(doc)) {
       return res.status(409).json({ error: { message: 'Lab ต้องรับตัวอย่างก่อนจึงจะเริ่มงานได้' } });
     }
+    if (labItems(doc).some((item) => !isValidLabSampleNumber(String(item.sampleId || '').trim(), doc.adminOnly))) {
+      return res.status(409).json({ error: { message: 'กรุณาสแกนรับตัวอย่างและเลือกเลขตัวอย่างก่อนเริ่มงาน' } });
+    }
     const name = user.name || user.email;
     const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
     const isAssignee = (employeeId && employeeId === assignee.employeeId)
@@ -1591,6 +1834,45 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
   }
 }));
 
+// PUT /api/petitions/:id/machines { machines } → เปลี่ยนเครื่องระหว่างวิเคราะห์ (เริ่มงานแล้ว ยังไม่ส่งผล)
+router.put('/:id/machines', serializePetitionWrite(async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    const doc = await Petition.findOne(petitionQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const assignee = doc.assignedTo;
+    if (!assignee?.acceptedAt) return res.status(409).json({ error: { message: 'งานนี้ยังไม่ได้เริ่ม' } });
+    if (['success', 'approved', 'rejected'].includes(doc.status) || doc.labCompletedAt) {
+      return badRequest(res, 'ส่งผลวิเคราะห์แล้ว เปลี่ยนเครื่องไม่ได้');
+    }
+    if (!Array.isArray(req.body?.machines) || req.body.machines.length === 0) return badRequest(res, 'กรุณาเลือกเครื่อง');
+    const name = user.name || user.email;
+    const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
+    const isAssignee = (employeeId && employeeId === assignee.employeeId)
+      || (name && String(name).trim() === assignee.name);
+    if (!isAssignee && !isLabAssignHead(user)) {
+      return res.status(403).json({ error: { message: `งานนี้มอบหมายให้ ${assignee.name}` } });
+    }
+    const previous = (doc.assignedMachines || []).map((m) => m.code).join(', ') || '-';
+    doc.assignedMachines = await normalizeAssignedMachines(req.body.machines);
+    refreshLabExpected(doc);
+    await doc.save();
+    const next = doc.assignedMachines.map((m) => m.code).join(', ') || '-';
+    logAudit(doc, {
+      event: 'machinesChanged',
+      fromStatus: doc.status,
+      toStatus: doc.status,
+      actor: name,
+      note: `เปลี่ยนเครื่องจาก ${previous} เป็น ${next}`,
+      metadata: { side: 'lab', machines: doc.assignedMachines },
+    });
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
 router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
   try {
     const user = await currentUser(req);
@@ -1606,9 +1888,12 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (doc.adminOnly && !normalizeRoles(user).includes('admin')) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (doc.assignedTo?.employeeId) {
       return res.status(409).json({ error: { message: `มีผู้รับงานนี้แล้ว (${doc.assignedTo.name})` } });
     }
+
+    if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
     const name = user.name || user.email;
     await applyLabAssignment(doc, {
@@ -1627,7 +1912,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;

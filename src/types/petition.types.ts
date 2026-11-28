@@ -92,6 +92,7 @@ export interface PetitionItem {
   lineRef?: string;
   labelSampledBy?: string;
   labelSampledDate?: string;
+  collectDate?: string;
   labelRemark?: string;
   sampleId?: string;
   // รหัสสินค้าจาก Master Item (item_no) ของแถวที่เลือก — คนละเรื่องกับ sampleId
@@ -286,10 +287,14 @@ interface PetitionBase {
   qcCompletedBy?: string;
   labApprovedAt?: string | null;
   labApprovedBy?: string;
+  /** คำร้อง PACLOBUTRAZOL เฉพาะ Admin — เห็นและรับงานได้เฉพาะ role admin */
+  adminOnly?: boolean;
   // กด Re-check ฝั่ง Lab — งานกลับไปโชว์บนบอร์ด Assign ให้เปลี่ยนผู้รับงานได้จนกว่าหัวหน้า Lab ออกผล
   labRecheckRequestedAt?: string | null;
   labRecheckRequestedBy?: string;
   labRecheckReason?: string;
+  /** ผลทบทวนคำขอ — ใช้เมื่อคำร้องไม่มีใบ L */
+  labAgreementReview?: import('./labRequest.types').LabAgreementReview;
   labRecheckCount?: number;
   /** เวลาที่คาดว่าจะได้รับผล Lab — บันทึกตอนกด "เริ่มงาน" / เปลี่ยนเครื่อง / Re-check */
   labExpected?: {
@@ -301,6 +306,7 @@ interface PetitionBase {
   } | null;
   /** มีค่าเมื่อผู้รับผิดชอบกด "แก้ไข" ผล Lab ที่บันทึกแล้วและยังไม่กดบันทึก/ยกเลิก */
   labEditSession?: { startedAt: string; startedBy?: string; reason: string } | null;
+  labCompletedSlips?: { slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string }[];
   labReturnNote?: string;
   qcReturnNote?: string;
   labRedoExplanation?: string;
@@ -390,6 +396,8 @@ export interface SaveQCResultPayload {
   // For multiEntry parameters — which entry row this field write targets.
   entryIndex?: number;
   enteredBy: { name: string; email: string };
+  // true = ระบบเติมค่าให้เอง (ค่าประจำวัน/เลขที่ Standard) — ไม่นับคนที่เปิดหน้าเป็นผู้บันทึกผล
+  autoFilled?: boolean;
   // 1 = Phase 1 (default, ค่าก่อน), 2 = Phase 2 retest values
   phase?: PetitionPhase;
   overrideReason?: string;

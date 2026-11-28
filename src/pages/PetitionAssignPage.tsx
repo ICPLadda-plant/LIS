@@ -19,6 +19,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import LabFreeAssignControl from '@/components/petition/LabFreeAssignControl';
 import { isFreeAssignActive, type LabFreeAssignState } from '@/lib/labFreeAssign';
 import { useAuth } from '@/hooks/useAuth';
@@ -27,27 +28,37 @@ import { useItemGroupMembership } from '@/hooks/useItemGroupMembership';
 import { api } from '@/lib/api';
 import { hasAssignableLabParameter } from '@/lib/petitionTestItems';
 import { hasLabTrack } from '@/lib/statusBadge';
+import { shouldSendItemToLab } from '@/lib/petitionRouting';
+import { itemSubmissionNoText } from '@/lib/petitionSampler';
 import { isLabRecheckPending, isLabWorkAccepted, labAssignBoardStatusBadge, labReceivedAt } from '@/lib/receiveStatus';
 
 const createdTime = (p: Petition) => Date.parse(p.createdAt) || 0;
 
-/** คิวรอมอบหมาย: งาน Re-check ขึ้นก่อนทั้งหมด แล้วเรียงตามวันที่สร้างคำขอ (เก่า → ใหม่) */
+// คำร้องเฉพาะ Admin ใช้เลขตัวอย่างชุด A1, A2, ... แยกจากเลขปกติ (ตั้งแต่ 3450)
+function isValidLabSampleNumber(sampleId: string | undefined, adminOnly?: boolean) {
+  const value = sampleId ?? '';
+  if (adminOnly) return /^A[1-9]\d*$/.test(value);
+  return /^\d+$/.test(value) && Number(value) >= 3450;
+}
+
+/** คิวรอมอบหมาย: งานด่วน/Re-check ขึ้นก่อน แล้วเรียงตามวันที่สร้างคำขอ (ใหม่ → เก่า) */
 function sortAssignQueue(petitions: Petition[]): Petition[] {
   return [...petitions].sort((a, b) => {
     const urgent = Number(isUrgentPetition(b)) - Number(isUrgentPetition(a));
     if (urgent !== 0) return urgent;
     const recheck = Number(isLabRecheckPending(b)) - Number(isLabRecheckPending(a));
     if (recheck !== 0) return recheck;
-    const time = createdTime(a) - createdTime(b);
+    const time = createdTime(b) - createdTime(a);
     if (time !== 0) return time;
-    return a._id.localeCompare(b._id);
+    return b._id.localeCompare(a._id);
   });
 }
 
 const formatThaiDate = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: 'numeric' })
     .format(new Date(iso));
-import { bangkokDayKey, isSendDateReached, isVisibleInAssignQueue } from '@/lib/petitionQueueVisibility';
+import { bangkokDayKey, isSendDateReached, isVisibleInAssignQueue, petitionSendDayKey, withItemsDueBy } from '@/lib/petitionQueueVisibility';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DEV_MODE, synthesizeDevAssignees } from '@/config/dev';
 import { isAssignedTo } from '@/lib/assignment';
 import { type MethodDoc } from '@/lib/methodRegistry';
@@ -57,7 +68,6 @@ import { requestPetitionNotificationsRefresh } from '@/lib/petitionFlowWatcher';
 import { cn } from '@/lib/utils';
 import {
   type Petition,
-  type PetitionAssignee,
 } from '@/types/petition.types';
 import { isUrgentPetition, prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
@@ -88,6 +98,10 @@ export default function PetitionAssignPage() {
   const userRoles = user?.roles?.length ? user.roles : user?.role ? [user.role] : [];
   const canManage = userRoles.some((role) => role === 'admin' || role === 'lab-head');
   const canClaimRole = canManage || userRoles.includes('lab-analyze');
+  // Admin สลับไปดูคำร้องเฉพาะ Admin — มอบหมายได้เฉพาะผู้ใช้ที่เป็น Admin
+  const isAdmin = userRoles.includes('admin');
+  // ปุ่มสลับไปดูคำร้องเฉพาะ Admin ถูกเอาออกแล้ว หน้านี้แสดงเฉพาะคำร้องปกติ
+  const adminOnlyMode = false;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 30_000);
@@ -134,7 +148,7 @@ export default function PetitionAssignPage() {
     error: pendingError,
     refresh: refreshPending,
   } = usePetitionList(
-    { page: 1, limit: 100, status: 'sampleSent,pendingReview' },
+    { page: 1, limit: 100, status: 'sampleSent,pendingReview', adminOnly: adminOnlyMode },
     { refetchOnFocus: true, pollMs: 30_000 },
   );
   const {
@@ -143,7 +157,7 @@ export default function PetitionAssignPage() {
     error: inProgressError,
     refresh: refreshInProgress,
   } = usePetitionList(
-    { page: 1, limit: 100, status: 'inProgress' },
+    { page: 1, limit: 100, status: 'inProgress', adminOnly: adminOnlyMode },
     { refetchOnFocus: true, pollMs: 30_000 },
   );
   const {
@@ -152,7 +166,7 @@ export default function PetitionAssignPage() {
     error: staleReceivedError,
     refresh: refreshStaleReceived,
   } = usePetitionList(
-    { page: 1, limit: 100, status: 'deliveringQC' },
+    { page: 1, limit: 100, status: 'deliveringQC', adminOnly: adminOnlyMode },
     { refetchOnFocus: true, pollMs: 30_000 },
   );
   // Re-check อาจเป็นคนอื่นมาทำอีกวัน — ดึงงานเหล่านี้กลับมา (แม้สถานะ success แล้ว) ให้เปลี่ยนผู้รับงานได้
@@ -162,7 +176,7 @@ export default function PetitionAssignPage() {
     error: recheckError,
     refresh: refreshRecheck,
   } = usePetitionList(
-    { page: 1, limit: 100, labRecheckPending: true },
+    { page: 1, limit: 100, labRecheckPending: true, adminOnly: adminOnlyMode },
     { refetchOnFocus: true, pollMs: 30_000 },
   );
   const [fetchedEmployees, setFetchedEmployees] = useState<EmployeeAssignee[]>([]);
@@ -171,13 +185,14 @@ export default function PetitionAssignPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
+  // เลือกคนแล้วแต่ยังไม่มีเลขตัวอย่าง: เปิดหน้ารับตัวอย่างให้ใส่เลข แล้ว assign ต่อให้อัตโนมัติ
 
   useEffect(() => {
     let alive = true;
     setEmployeesLoading(true);
     setEmployeesError(null);
 
-    api.get<EmployeeAssignee[]>('/employees/assignees')
+    api.get<EmployeeAssignee[]>(adminOnlyMode ? '/employees/admin-assignees' : '/employees/assignees')
       .then((res) => {
         if (!alive) return;
         setFetchedEmployees(res.data.data);
@@ -193,14 +208,14 @@ export default function PetitionAssignPage() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [adminOnlyMode]);
 
   // In dev mode prepend fake Lab dev users so a petition can be assigned and
   // then viewed on the lab pages by switching to that role (HR API has no dev
   // staff). Always shown, even if the HR fetch failed.
   const employees = useMemo(
-    () => (DEV_MODE ? [...synthesizeDevAssignees(), ...fetchedEmployees] : fetchedEmployees),
-    [fetchedEmployees],
+    () => (DEV_MODE && !adminOnlyMode ? [...synthesizeDevAssignees(), ...fetchedEmployees] : fetchedEmployees),
+    [fetchedEmployees, adminOnlyMode],
   );
 
   const employeeById = useMemo(
@@ -225,6 +240,8 @@ export default function PetitionAssignPage() {
   const todayKey = bangkokDayKey(now);
   const queuePetitions = useMemo(() => {
     const today = new Date(`${todayKey}T12:00:00+07:00`);
+    // แสดงงานล่วงหน้าถึงพรุ่งนี้ เพื่อแยกเป็น tab วันนี้ / พรุ่งนี้ / ค้าง
+    const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
     // งาน re-check ที่ยัง inProgress ซ้ำกับ inProgressData — กันการ์ดซ้ำด้วย _id
     const byId = new Map<string, Petition>();
     [
@@ -235,13 +252,17 @@ export default function PetitionAssignPage() {
     ].forEach((petition) => {
       if (!byId.has(petition._id)) byId.set(petition._id, petition);
     });
-    return [...byId.values()].filter(
+    return [...byId.values()]
+      // batch ที่วันส่งยังไม่ถึง (เช่น ช่วง OT ส่งวันถัดไป) ยังไม่ขึ้นบอร์ด — re-check แสดงครบ
+      .map((petition) => (isLabRecheckPending(petition) ? petition : withItemsDueBy(petition, tomorrow)))
+      .filter((petition): petition is Petition => petition !== null)
+      .filter(
       (petition) =>
         isVisibleInAssignQueue(petition)
         // เจ้าหน้าที่กดเริ่มงาน/บันทึกผลแล้ว ไม่ต้องอยู่บนบอร์ด assign (ยกเว้น re-check ที่ต้องเปลี่ยนผู้รับงานได้)
         && (isLabRecheckPending(petition) || !isLabWorkAccepted(petition))
         // งานรอมอบหมาย: แสดงเฉพาะใบที่วันที่ส่ง <= วันนี้ (ใบที่มอบหมายแล้วยังอยู่ในคอลัมน์ผู้รับงาน)
-        && (Boolean(petition.assignedTo) || isSendDateReached(petition, today))
+        && (Boolean(petition.assignedTo) || isSendDateReached(petition, tomorrow))
         && hasAssignableLabParameter(petition, labParameters, groupMembership),
     );
   }, [inProgressData?.items, pendingData?.items, staleReceivedData?.items, recheckData?.items, labParameters, groupMembership, todayKey]);
@@ -295,7 +316,7 @@ export default function PetitionAssignPage() {
     [visiblePetitions],
   );
 
-  // มอบหมาย/รับงานได้ทันทีแม้ Lab ยังไม่รับตัวอย่าง — เครื่องมือให้ผู้รับงานเลือกตอนกด "เริ่มงาน"
+  // ต้องส่งตัวอย่างและจับคู่เลขตัวอย่างก่อนมอบหมาย — เครื่องมือให้ผู้รับงานเลือกตอนกด "เริ่มงาน"
   async function assignPetition(petition: Petition, employeeId: string, claim = false): Promise<boolean> {
     if (!hasAssignableLabParameter(petition, labParameters, groupMembership)) {
       toast.error('คำร้องนี้ไม่มีพารามิเตอร์ Lab ที่ตรงกับตัวอย่าง');
@@ -319,7 +340,7 @@ export default function PetitionAssignPage() {
           name: employee.name,
           department: employee.department,
           position: employee.position,
-        } satisfies PetitionAssignee);
+        });
       }
       toast.success(claim
         ? 'รับงาน ' + petition.petitionNo + ' แล้ว กด "เริ่มงาน" ที่หน้าการทดสอบ Lab เพื่อเลือกเครื่อง'
@@ -357,13 +378,15 @@ export default function PetitionAssignPage() {
   function handleDropPetition(petitionId: string, employeeId: string) {
     if (savingId) return;
     const petition = allPetitions.find((p) => p._id === petitionId);
-    if (petition) void assignPetition(petition, employeeId);
+    if (!petition) return;
+    void assignPetition(petition, employeeId);
   }
 
   function handleClaimPetition(petitionId: string) {
     if (savingId) return;
     const petition = allPetitions.find((p) => p._id === petitionId);
-    if (petition) void assignPetition(petition, selfEmployee?.employeeId ?? '', true);
+    if (!petition) return;
+    void assignPetition(petition, selfEmployee?.employeeId ?? '', true);
   }
 
   async function unassignPetition(petitionId: string) {
@@ -387,7 +410,6 @@ export default function PetitionAssignPage() {
   }
 
   const boardLoading = loading || employeesLoading;
-
   return (
     <AppLayout>
         <LabScanAcceptModal
@@ -401,9 +423,9 @@ export default function PetitionAssignPage() {
         />
         <div className="space-y-5">
           <PageHeader
-            title="Assign คำร้องให้เจ้าหน้าที่"
+            title={adminOnlyMode ? 'Assign คำร้องเฉพาะ Admin' : 'Assign คำร้องให้เจ้าหน้าที่'}
             description={canManage
-              ? 'ลากคำร้องไปวางบนการ์ดเจ้าหน้าที่เพื่อ assign ได้ทันที แม้ยังไม่ส่งหรือยังไม่รับตัวอย่าง เจ้าหน้าที่จะเลือกเครื่องตอนกดเริ่มงาน'
+              ? 'ลากคำร้องไปวางบนเจ้าหน้าที่ได้เลย เลขตัวอย่างเลือกตอนสแกนรับตัวอย่าง'
               : canClaim
                 ? 'ช่วงมอบหมายอิสระ: กด "รับงาน" ที่คำร้องเพื่อรับงานนั้นเป็นของคุณ แล้วเลือกเครื่องตอนกดเริ่มงาน'
                 : 'ดูการมอบหมายงาน Lab ได้อย่างเดียว หัวหน้า Lab เป็นผู้มอบหมายงาน'}
@@ -434,11 +456,11 @@ export default function PetitionAssignPage() {
               <CardContent className="grid gap-3 text-sm text-muted-foreground md:grid-cols-3">
                 <div className="rounded-xl bg-muted px-3 py-3">
                   <p className="font-medium text-foreground">1. เลือกผู้รับงาน</p>
-                  <p className="mt-1 text-xs">ลากคำร้องไปวางบนการ์ดเจ้าหน้าที่ได้ทันที แม้ยังไม่ส่งหรือยังไม่รับตัวอย่าง</p>
+                  <p className="mt-1 text-xs">ลากคำร้องไปวางบนการ์ดเจ้าหน้าที่ได้ทันที ไม่ต้องรอรับตัวอย่าง</p>
                 </div>
                 <div className="rounded-xl bg-muted px-3 py-3">
                   <p className="font-medium text-foreground">2. รับตัวอย่าง Lab</p>
-                  <p className="mt-1 text-xs">สแกน QR หรือกรอกเลขคำร้องเมื่อตัวอย่างมาถึง Lab</p>
+                  <p className="mt-1 text-xs">สแกน QR หรืออ่านเลขใต้ QR แล้วเลือกเลขตัวอย่างในหน้ารับงาน</p>
                 </div>
                 <div className="rounded-xl bg-muted px-3 py-3">
                   <p className="font-medium text-foreground">3. เริ่มงานและเลือกเครื่อง</p>
@@ -545,6 +567,7 @@ export default function PetitionAssignPage() {
                 onUnassignPetition={unassignPetition}
                 onClaimPetition={handleClaimPetition}
                 onPetitionClick={(id) => navigate(`/petition/${id}`)}
+                openCardOnClick={isAdmin}
                 emptyPoolText="ไม่มีคำร้องที่รอ assign"
               />
             </div>
@@ -573,6 +596,8 @@ interface AssignBoardProps {
   onUnassignPetition: (petitionId: string) => void;
   onClaimPetition: (petitionId: string) => void;
   onPetitionClick: (id: string) => void;
+  /** admin กดที่ตัวการ์ดเพื่อเปิดคำร้องได้ */
+  openCardOnClick?: boolean;
   emptyPoolText: string;
 }
 
@@ -595,15 +620,79 @@ function AssignBoard({
   onUnassignPetition,
   onClaimPetition,
   onPetitionClick,
+  openCardOnClick = false,
   emptyPoolText,
 }: AssignBoardProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [overEmployee, setOverEmployee] = useState<string | null>(null);
   const [overPool, setOverPool] = useState(false);
+  // มือถือ/iPad ลากยาก: แตะการ์ดแล้วเลือกคนจากรายชื่อ 2 คอลัมน์แทน
+  const isTouch = useMemo(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches, []);
+  const [pickingId, setPickingId] = useState<string | null>(null);
+  const pickingPetition = pickingId ? petitions.find((p) => p._id === pickingId) : undefined;
+  const renderPicker = () => {
+    const petition = pickingPetition;
+    const sampleNos = petition
+      ? (groupsByPetition.get(petition._id) ?? []).map((g) => sampleSeqLabel(g)).filter(Boolean)
+      : [];
+    return (
+      <Dialog open={!!petition} onOpenChange={(open) => { if (!open) setPickingId(null); }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>เลือกผู้รับงาน</DialogTitle>
+            <DialogDescription>
+              {petition?.petitionNo} · เลขตัวอย่าง {sampleNos.length ? sampleNos.map((n) => '#' + n).join(', ') : 'ยังไม่ได้ใส่'}
+            </DialogDescription>
+          </DialogHeader>
+          {petition && (
+      <div className="grid grid-cols-2 gap-2">
+        {columns.filter((c) => c.employeeId !== petition.assignedTo?.employeeId).map((c) => (
+          <Button
+            key={c.employeeId}
+            size="sm"
+            variant="outline"
+            className="h-10 justify-start truncate px-2 text-xs"
+            onClick={() => { onDropPetition(petition._id, c.employeeId); setPickingId(null); }}
+          >
+            {c.name}
+          </Button>
+        ))}
+        {petition.assignedTo && !petition.assignedTo.acceptedAt && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="col-span-2 h-10 text-xs"
+            onClick={() => { onUnassignPetition(petition._id); setPickingId(null); }}
+          >
+            คืนไปงานรอมอบหมาย
+          </Button>
+        )}
+      </div>
+          )}
+        </DialogContent>
+      </Dialog>
+    );
+  };
+  const touchProps = (petition: Petition) => ({
+    touchPick: isTouch && canAssign,
+    onTap: () => setPickingId(petition._id),
+  });
 
   const unassigned = useMemo(() => sortAssignQueue(petitions.filter((p) => !p.assignedTo)), [petitions]);
-  // ลากมอบหมายได้ทุกใบ รวมใบที่ยังไม่ส่ง/ยังไม่รับตัวอย่าง (ป้ายสถานะบนการ์ดบอกว่ายังรอตัวอย่าง)
-  const readyToAssign = unassigned;
+  // แบ่ง tab ตามวันที่ส่ง: วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
+  const [poolTab, setPoolTab] = useState<'today' | 'tomorrow' | 'overdue'>('today');
+  const poolByTab = useMemo(() => {
+    const todayKey = bangkokDayKey(new Date());
+    const groups = { today: [] as Petition[], tomorrow: [] as Petition[], overdue: [] as Petition[] };
+    unassigned.forEach((p) => {
+      const day = petitionSendDayKey(p);
+      if (day && day > todayKey) groups.tomorrow.push(p);
+      else if (day && day < todayKey) groups.overdue.push(p);
+      else groups.today.push(p);
+    });
+    return groups;
+  }, [unassigned]);
+  const readyToAssign = poolByTab[poolTab];
 
   const renderPoolCard = (petition: Petition) => (
     <PetitionCard
@@ -617,6 +706,8 @@ function AssignBoard({
       onDragStart={() => setDraggingId(petition._id)}
       onDragEnd={() => setDraggingId(null)}
       onClick={() => onPetitionClick(petition._id)}
+      openOnCardClick={openCardOnClick}
+      {...touchProps(petition)}
     />
   );
 
@@ -681,7 +772,8 @@ function AssignBoard({
   }
 
   return (
-    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[300px_minmax(0,1fr)] items-start">
+    <div className="grid grid-cols-1 gap-4 xl:grid-cols-[380px_minmax(0,1fr)] items-start">
+      {isTouch && canAssign && renderPicker()}
       {/* Unassigned pool */}
       <div
         onDragOver={(e) => {
@@ -709,9 +801,16 @@ function AssignBoard({
           <Inbox className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm font-semibold text-foreground">งานรอมอบหมาย</span>
           <Badge variant="gray-soft" className="ml-auto font-normal">
-            {readyToAssign.length}
+            {unassigned.length}
           </Badge>
         </div>
+        <Tabs value={poolTab} onValueChange={(v) => setPoolTab(v as typeof poolTab)} className="mb-2">
+          <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="today" className="text-xs">วันนี้ ({poolByTab.today.length})</TabsTrigger>
+            <TabsTrigger value="tomorrow" className="text-xs">พรุ่งนี้ ({poolByTab.tomorrow.length})</TabsTrigger>
+            <TabsTrigger value="overdue" className="text-xs">ค้าง ({poolByTab.overdue.length})</TabsTrigger>
+          </TabsList>
+        </Tabs>
         <div className="max-h-[72vh] space-y-2 overflow-y-auto pr-0.5">
           {readyToAssign.length === 0 ? (
             <div className="rounded-md border border-dashed border-border py-8 text-center text-xs text-muted-foreground">
@@ -781,7 +880,7 @@ function AssignBoard({
                         isOver ? 'border-primary/50 text-primary' : 'border-border text-muted-foreground',
                       )}
                     >
-                      {canAssign ? 'ลากงานมาวางที่นี่' : 'ยังไม่มีงาน'}
+                      {canAssign ? (isTouch ? 'แตะการ์ดงานเพื่อเลือกคน' : 'ลากงานมาวางที่นี่') : 'ยังไม่มีงาน'}
                     </div>
                   ) : (
                     assigned.map((petition) => (
@@ -795,7 +894,9 @@ function AssignBoard({
                         onDragStart={() => setDraggingId(petition._id)}
                         onDragEnd={() => setDraggingId(null)}
                         onClick={() => onPetitionClick(petition._id)}
+                        openOnCardClick={openCardOnClick}
                         assigned
+                        {...touchProps(petition)}
                       />
                     ))
                   )}
@@ -821,7 +922,11 @@ interface PetitionCardProps {
   onDragStart: () => void;
   onDragEnd: () => void;
   onClick: () => void;
+  openOnCardClick?: boolean;
   assigned?: boolean;
+  /** อุปกรณ์จอสัมผัส: แตะการ์ดเพื่อเปิดรายชื่อแทนการลาก */
+  touchPick?: boolean;
+  onTap?: () => void;
 }
 
 function PetitionCard({
@@ -834,21 +939,32 @@ function PetitionCard({
   onDragStart,
   onDragEnd,
   onClick,
+  openOnCardClick = false,
   assigned,
+  touchPick = false,
+  onTap,
 }: PetitionCardProps) {
   const statusCfg = labAssignBoardStatusBadge(petition, assigned);
   const showStatusBadge = hasLabTrack(petition);
+  // เลขใบนำส่งเป็นเลขหลักบนการ์ด (ยังไม่มีให้ใช้เลขคำร้องแทน)
+  const submissionNos = [...new Set((petition.items ?? [])
+    .filter(shouldSendItemToLab)
+    .flatMap((item) => itemSubmissionNoText(petition, item, 'lab').split(',').map((s) => s.trim()))
+    .filter((no) => no && no !== petition.petitionNo))];
   const machineCodes = (petition.assignedMachines ?? [])
     .map((m) => m.code)
     .filter(Boolean) as string[];
   const blocked = groups.length === 0 || groups.some((g) => groupHasUnassignable(g, methodByCode));
-  // ลากได้ทุกใบ (รวมใบที่ยังไม่ส่ง/ยังไม่รับตัวอย่าง); เปลี่ยนผู้รับงานแล้วคนใหม่ต้องกดเริ่มงานเอง
+  // เปลี่ยนผู้รับงานแล้วคนใหม่ต้องกดเริ่มงานเอง
+  // จอสัมผัส: ลากได้เหมือนคอม และแตะเพื่อเปิด popup เลือกคน
   const canDrag = canDragRole;
 
   return (
+    // admin คลิกขวาที่ตัวการ์ดเพื่อเปิดคำร้อง ส่วนคลิกซ้ายใช้ลาก; role อื่นเปิดจากปุ่มเลขคำร้อง
     <Card
-      onOpen={onClick}
       draggable={canDrag}
+      onClick={touchPick ? onTap : undefined}
+      onContextMenu={openOnCardClick ? (e) => { e.preventDefault(); onClick(); } : undefined}
       onDragStart={(e) => {
         if (!canDrag) { e.preventDefault(); return; }
         e.dataTransfer.effectAllowed = 'move';
@@ -859,11 +975,12 @@ function PetitionCard({
       className={cn(
         'group rounded-lg border-border bg-card p-2.5 text-card-foreground shadow-sm transition hover:border-primary/40 hover:bg-accent/40 hover:shadow',
         canDrag ? 'cursor-grab active:cursor-grabbing' : 'cursor-default',
+        touchPick && 'cursor-pointer',
         dragging && 'opacity-40',
       )}
     >
       <div className="flex items-start gap-1.5">
-        {canDragRole && (
+        {canDrag && (
           <GripVertical className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground group-hover:text-foreground" />
         )}
         <div className="min-w-0 flex-1">
@@ -871,11 +988,11 @@ function PetitionCard({
             <button
               type="button"
               className="truncate font-semibold text-primary-500 hover:underline"
-              onClick={onClick}
+              onClick={(e) => { e.stopPropagation(); onClick(); }}
               draggable={false}
               onMouseDown={(e) => e.stopPropagation()}
             >
-              {petition.petitionNo}
+              {submissionNos.length > 0 ? submissionNos.join(', ') : petition.petitionNo}
             </button>
             <UrgentBadge petition={petition} />
             {showStatusBadge && (
@@ -885,8 +1002,17 @@ function PetitionCard({
             )}
           </div>
           <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+            {submissionNos.length > 0 && <>{petition.petitionNo} · </>}
             {petition.submittedBy?.name ?? '-'} · {petitionDepartmentLabel(petition)}
           </div>
+          {(() => {
+            const batches = [...new Set((petition.items ?? []).filter(shouldSendItemToLab).map((item) => item.batchNo?.trim()).filter(Boolean))];
+            return batches.length > 0 ? (
+              <div className="mt-0.5 truncate text-[11px] text-foreground" title={batches.join(', ')}>
+                <span className="text-muted-foreground">Batch:</span> {batches.join(', ')}
+              </div>
+            ) : null;
+          })()}
         </div>
       </div>
 

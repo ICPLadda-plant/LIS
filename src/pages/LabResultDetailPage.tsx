@@ -10,8 +10,9 @@ import { api, type ParameterItem } from "@/lib/api";
 import { usePetition, useLabRequestsByPetition } from "@/hooks/usePetition";
 import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
 import { buildApprovalGroups } from "@/lib/qcApprovalRows";
-import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
 import { buildLabResultReportPages } from "@/lib/labResultReport";
+import { buildLabCalculationPages } from "@/lib/labCalculation";
+import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecificGravity";
 import { labReportPagesWithResults } from "@/lib/labReport";
 import { canPrintLabResult } from "@/lib/petitionPrintability";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
@@ -20,9 +21,11 @@ import LabResultGroups from "@/components/petition/LabResultGroups";
 import LabResultReportTemplate, { LAB_REPORT_CSS } from "@/components/petition/LabResultReportTemplate";
 import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from "@/components/petition/ChemAnalysisReportTemplate";
 import { buildChemAnalysisSheets, canPrintChemAnalysisReport } from "@/lib/chemAnalysisReport";
-import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationData } from "@/components/petition/LabCalculationForm";
+import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationData, isPaclobutrazolPage, type LabCalculationVariant } from "@/components/petition/LabCalculationForm";
 import PrintPreviewDialog from "@/components/lis/PrintPreviewDialog";
 import type { QCTestResult } from "@/types/petition.types";
+import type { StandardInUseItem } from "@/types/stock";
+import { standardNumbersForSubstance } from "@/lib/standardInUse";
 import { useAuth } from "@/hooks/useAuth";
 import { normalizeRoles } from "@/lib/roles";
 import LabHeadEditAction from "@/components/lis/approval/LabHeadEditAction";
@@ -39,7 +42,7 @@ type PrintDocumentOption = {
 };
 
 function isLabReportSourceParameter(parameter: ParameterItem): boolean {
-  return parameter.scope === "lab" || parameter.name?.trim() === PHYSICAL_PARAMETER_NAME;
+  return parameter.scope === 'lab' || parameter.name?.trim() === PHYSICAL_PARAMETER_NAME || (parameter.scope === 'qc' && parameter.shareWithLab === true && /\u0e16\.?\s*\u0e1e|density/i.test(parameter.name ?? ''));
 }
 
 export default function LabResultDetailPage() {
@@ -53,9 +56,14 @@ export default function LabResultDetailPage() {
   const groupMembership = useItemGroupMembership();
   const [parameters, setParameters] = useState<ParameterItem[]>([]);
   const [results, setResults] = useState<QCTestResult[]>([]);
+  // ขวด standard ที่กำลังใช้งาน — เติมเลขที่ Standard ในใบคำนวณเมื่อยังไม่ได้บันทึก
+  const [standardsInUse, setStandardsInUse] = useState<StandardInUseItem[]>([]);
+  useEffect(() => {
+    api.getStandardsInUse().then((res) => setStandardsInUse(res?.items ?? [])).catch(() => {});
+  }, []);
   const [paramsLoaded, setParamsLoaded] = useState(false);
   const [printOpen, setPrintOpen] = useState(false);
-  const [bromPrintOpen, setBromPrintOpen] = useState(false);
+  const [calcVariant, setCalcVariant] = useState<LabCalculationVariant | null>(null);
   const [chemReportOpen, setChemReportOpen] = useState(false);
 
   // รายงานต้องใช้ Lab parameters + กายภาพ เพื่อเติมสภาพตัวอย่างใน header
@@ -99,37 +107,33 @@ export default function LabResultDetailPage() {
   const chemReportPrintable = petition ? canPrintChemAnalysisReport(petition) && chemSheets.length > 0 : false;
   // ใบคำนวณใช้ได้ทุกสาร: หัวกระดาษจากหน้ารายงาน แต่ค่าดิบ (Area Inj / % Sample) มาจาก groups
   // ของหน้านี้ ซึ่งเปิด includeResultOnlyFields — รายงาน Lab ปกติไม่มีแถวเหล่านี้
-  const calcPages = pages
-    .flatMap((page, i) => {
-      const seq = petition?.items?.[i]?.seq;
-      const group = groups.find((g) => g.seq === seq);
-      if (!group) return [page];
-      const rows = group.params.flatMap((p) => p.rows.map((r) => ({
-        testItem: `${r.label}${r.unit ? ` (${r.unit})` : ""}`,
-        result: r.value || "-",
-        criteria: "-",
-        method: "-",
-      })));
-      // ยาผสม: ใบคำนวณแยกหน้าละสาร ใช้ค่าชุด %AI ของสารนั้น (ตัด " — ชื่อสาร" ออกจากชื่อช่อง)
-      const substances = aiSubstancesForItem(group.commonName);
-      if (substances.length === 0) return [{ ...page, rows: [...rows, ...page.rows] }];
-      return substances.map((substance) => {
-        const suffix = new RegExp(`\\s+—\\s+${substance.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?=\\s*(·|\\(|$))`, "i");
-        const ownRows = rows
-          .filter((row) => !/\s—\s/.test(row.testItem) || suffix.test(row.testItem))
-          .map((row) => ({ ...row, testItem: row.testItem.replace(suffix, "") }));
-        return { ...page, sample: { ...page.sample, name: substance.raw }, rows: [...ownRows, ...page.rows] };
-      });
-    })
-    .filter(hasCalculationData);
+  const calcPages = petition
+    ? buildLabCalculationPages(
+        petition,
+        pages,
+        groups,
+        (seq) => resolveSpecificGravityForItem(results, petition.items, seq, findSgParameter(parameters)),
+      ).filter(hasCalculationData)
+    : [];
   // พิมพ์ได้ทันทีที่ Lab ออกผล ไม่ต้องรอ QC อนุมัติ
   const calcPrintable = Boolean(petition && (petition.labCompletedAt || petition.labApprovedAt) && calcPages.length > 0);
+  const hasPbz = calcPages.some(isPaclobutrazolPage);
 
   // รวมเอกสารพิมพ์ทั้งหมดไว้ในปุ่มเดียว ผู้ใช้เลือกจากชื่อและคำอธิบาย แทนการไล่อ่านหลายปุ่ม
   const printOptions: PrintDocumentOption[] = [
+    ...(chemReportPrintable
+      ? [{
+          key: "chemReport",
+          label: "ใบรายงานผลวิเคราะห์",
+          description: "แบบฟอร์ม F-CHM-01-01 สำหรับส่งออก",
+          icon: FileCheck2,
+          enabled: true,
+          open: () => setChemReportOpen(true),
+        }]
+      : []),
     {
       key: "labResult",
-      label: "ผลวิเคราะห์ Lab",
+      label: "ใบผลวิเคราะห์ (COA)",
       description: labResultPrintable ? "ผลวิเคราะห์ของทุกตัวอย่างในคำร้องนี้" : "พิมพ์ได้หลังหัวหน้า Lab อนุมัติผล",
       icon: FileText,
       enabled: labResultPrintable,
@@ -138,22 +142,19 @@ export default function LabResultDetailPage() {
     ...(calcPages.length > 0
       ? [{
           key: "calculation",
-          label: "ใบคำนวณ",
+          label: hasPbz ? "ใบคำนวณผล (แบบเดิม)" : "ใบคำนวณผล",
           description: calcPrintable ? "ค่าดิบและการคำนวณสารสำคัญ" : "พิมพ์ได้หลัง Lab ออกผล",
           icon: Calculator,
           enabled: calcPrintable,
-          open: () => setBromPrintOpen(true),
-        }]
-      : []),
-    ...(chemReportPrintable
-      ? [{
-          key: "chemReport",
-          label: "ใบรายงานผลการวิเคราะห์",
-          description: "แบบฟอร์ม F-CHM-01-01 สำหรับส่งออก",
-          icon: FileCheck2,
-          enabled: true,
-          open: () => setChemReportOpen(true),
-        }]
+          open: () => setCalcVariant("default"),
+        }, ...(hasPbz ? [{
+          key: "calculationStandard",
+          label: "ใบคำนวณผล (แบบมาตรฐาน)",
+          description: calcPrintable ? "รูปแบบเดียวกับใบคำนวณสารอื่น" : "พิมพ์ได้หลัง Lab ออกผล",
+          icon: Calculator,
+          enabled: calcPrintable,
+          open: () => setCalcVariant("standard"),
+        }] : [])]
       : []),
   ];
   const anyPrintable = printOptions.some((option) => option.enabled);
@@ -224,6 +225,13 @@ export default function LabResultDetailPage() {
           <div className="flex items-center justify-center py-16 text-grey-400">
             <Loader2 className="mr-2 h-5 w-5 animate-spin" /> กำลังโหลด…
           </div>
+        ) : calcPages.length > 0 ? (
+          // ponytail: แสดงเฉพาะรายการที่มีค่าคำนวณจริง (Area Inj / % Sample) ในรูปใบคำนวณ; รายการที่มีแค่ ถพ. ถูกรวมเข้าใบคำนวณแล้ว
+          <div className="space-y-6 overflow-x-auto">
+            {calcPages.map((page, i) => (
+              <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
+            ))}
+          </div>
         ) : groups.length === 0 ? (
           <div className="py-12 text-center text-grey-400">ไม่มีรายการทดสอบ</div>
         ) : (
@@ -237,9 +245,9 @@ export default function LabResultDetailPage() {
       {chemReportPrintable && <PrintPreviewDialog open={chemReportOpen} onOpenChange={setChemReportOpen} docType="coa" title="ใบรายงานผลการวิเคราะห์" css={CHEM_ANALYSIS_REPORT_CSS}>
         <ChemAnalysisReportTemplate sheets={chemSheets} />
       </PrintPreviewDialog>}
-      {calcPages.length > 0 && <PrintPreviewDialog open={bromPrintOpen} onOpenChange={setBromPrintOpen} docType="coa" title="ใบคำนวณผลวิเคราะห์" css={LAB_CALCULATION_CSS}>
+      {calcPages.length > 0 && <PrintPreviewDialog open={calcVariant !== null} onOpenChange={(open) => { if (!open) setCalcVariant(null); }} docType="coa" title="ใบคำนวณผลวิเคราะห์" css={LAB_CALCULATION_CSS}>
         {calcPages.map((page, i) => (
-          <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} />
+          <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} variant={calcVariant ?? "default"} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
         ))}
       </PrintPreviewDialog>}
     </AppLayout>

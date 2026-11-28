@@ -4,6 +4,8 @@ import type { ApprovalItemGroup } from "@/lib/qcApprovalRows";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import { pesticideTestMethod } from "@/lib/pesticideTestMethods";
 import { itemSubmissionNoText } from "@/lib/petitionSampler";
+import { formatLabResultText } from "@/lib/resultNumberFormat";
+import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
 
 export interface LabReportRow {
   testItem: string;
@@ -23,6 +25,7 @@ export interface LabReportPage {
     submissionNo: string;
     manufacturer: string;
     sampleNo: string;
+    sampleId: string;
     receivedDate: string;
     testedDate: string;
     reportedDate: string;
@@ -42,6 +45,10 @@ const PHYSICAL_COLOR_LABEL = "สี";
 
 function cleanText(value?: string | null): string {
   return value?.trim() || "";
+}
+
+export function fullThaiTitle(value?: string | null): string {
+  return cleanText(value).replace(/^น\.?\s*ส\.?\s*/, "นางสาว");
 }
 
 export function buddhistDate(iso?: string | null): string {
@@ -76,7 +83,8 @@ function numericCriteriaParts(text: string): string[] {
         .replace(/[^\d.,+–—<>≤≥=±%\s-]/gu, " ")
         .replace(/\s*([-–—])\s*/g, "$1")
         .replace(/\s+/g, " ")
-        .trim(),
+        .trim()
+        .replace(/\d+(?:[.,]\d+)?/g, (value) => Number(value.replace(",", ".")).toFixed(2)),
     )
     .filter((part) => /\d/.test(part));
 }
@@ -110,24 +118,46 @@ function methodForRow(label: string, parameterName: string, commonName?: string)
   return DASH;
 }
 
-function rowsForItem(group: ApprovalItemGroup | undefined, commonName?: string): LabReportRow[] {
+function rowsForItem(group: ApprovalItemGroup | undefined, sampleName?: string): LabReportRow[] {
   if (!group) return [];
   const out: LabReportRow[] = [];
+  // PACLOBUTRAZOL ใช้แค่ Sample 1/2 (Internal standard) — ไม่แสดงแถว Sample 3
+  const isPbz = isPaclobutrazolItem(sampleName || group.commonName);
   group.params
-    .filter((p) => p.scope === "lab")
+    .filter((p) => p.scope === "lab" || /ถ\.?\s*พ|density/i.test(p.parameterName))
     .forEach((p) => {
       p.rows.forEach((r) => {
+        if (isPbz && /sample\s*3\b/i.test(r.label)) return;
         const unit = r.unit ? ` (${r.unit})` : "";
         out.push({
           testItem: `${r.label}${unit}`,
-          result: r.value || DASH,
+          result: r.value ? formatLabResultText(r.value) : DASH,
           criteria: r.standardText ? labReportCriteriaText(r.standardText) : DASH,
-          method: methodForRow(r.label, p.parameterName, commonName || group.commonName),
+          method: methodForRow(r.label, p.parameterName, sampleName || group.commonName),
         });
       });
     });
+  return mergeDensityAndUnit(out).map((row) => ({ ...row, testItem: sampleName || group.commonName || DASH }));
+}
+
+// มี Density จึงรายงาน % W/V; ถ้าไม่มีให้รายงานค่าฐานน้ำหนัก % W/W
+function mergeDensityAndUnit(rows: LabReportRow[]): LabReportRow[] {
+  const isDensity = (r: LabReportRow) => /ถพ|density/i.test(r.testItem);
+  const ai = rows.find((r) => (AI_CONTENT_PATTERN.test(r.testItem) || r.method !== DASH) && !isDensity(r));
+  const den = rows.find(isDensity);
+  const unit = den?.result && den.result !== DASH ? "% W/V" : "% W/W";
+  const out = rows.filter((r) => !(ai && den && r === den));
+  if (ai) {
+    if (ai.result !== DASH) ai.result += ` ${unit}`;
+    if (den && den.result !== DASH) ai.result += `\nDensity : ${Number.isFinite(Number(den.result)) ? Number(den.result).toFixed(3) : den.result}`;
+  }
   return out;
 }
+
+// shortcut: ข้อมูลติดต่อฮาร์ดโค้ด, ย้ายไปอ่านจากข้อมูลผู้ใช้เมื่อมี API
+const CONTACT_FALLBACK: Record<string, { email: string; phone: string }> = {
+  "นางอัจฉรา บุญไทย": { email: "achara.b@icpladda.com", phone: "034 305281 ต่อ 124" },
+};
 
 const conditionText = (c?: string) =>
   c === "normal" ? "ปกติ" : c === "defective" ? "บกพร่อง" : DASH;
@@ -158,8 +188,9 @@ export function buildLabReportPages(
   groups.forEach((g) => groupBySeq.set(g.seq, g));
 
   const reportedDate = buddhistDate(petition.labApprovedAt);
-  const analystName = petition.labCompletedBy || DASH;
-  const labHeadName = petition.labApprovedBy || DASH;
+  // ผู้วิเคราะห์: คนที่กดเสร็จ ถ้ายังไม่เสร็จใช้คนที่ได้รับ assign
+  const analystName = fullThaiTitle(petition.assignedTo?.name || petition.labCompletedBy) || DASH;
+  const labHeadName = fullThaiTitle(petition.labApprovedBy) || DASH;
 
   return (petition.items ?? []).map((item) => {
     const lr = labRequestForItem(item, labRequests);
@@ -173,8 +204,8 @@ export function buildLabReportPages(
         name: requesterName,
         company: cleanText(lr?.reportCustomerName) || COMPANY_NAME,
         department: requester?.department || petitionDepartmentLabel(petition) || "",
-        email: requester?.email || "",
-        phone: requester?.phone || "",
+        email: requester?.email || CONTACT_FALLBACK[requesterName]?.email || "",
+        phone: requester?.phone || CONTACT_FALLBACK[requesterName]?.phone || "",
       },
       sample: {
         name: item.commonName || item.sampleName || "",
@@ -182,13 +213,16 @@ export function buildLabReportPages(
         productionDate: buddhistDate(item.productionDate) || "",
         submissionNo: itemSubmissionNoText(petition, item, "lab") || lr?.labRequestNo || petition.petitionNo,
         manufacturer: item.labelManufacturer || item.labelSeller || "",
-        sampleNo: item.sampleId || lr?.labRequestNo || "",
+        sampleNo: /^\d+$/.test(item.sampleId || "")
+          ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, "0")}`
+          : item.sampleId || lr?.labRequestNo || "",
+        sampleId: item.sampleId || "",
         receivedDate: buddhistDate(petition.labReceivedAt || petition.receivedAt || petition.sampleSentAt) || "",
-        testedDate: buddhistDate(petition.firstResultAt || petition.labCompletedAt) || "",
+        testedDate: buddhistDate(petition.firstResultAt || petition.labCompletedAt || petition.updatedAt) || "",
         reportedDate: reportedDate || "",
         condition: physicalDescription(group) || conditionText(item.condition),
       },
-      rows: rowsForItem(group, item.commonName),
+      rows: rowsForItem(group, item.commonName || item.sampleName),
       analystName,
       labHeadName,
       remark: petition.conclusionNote || "",
@@ -204,3 +238,4 @@ export function buildLabReportPages(
 export function labReportPagesWithResults(pages: LabReportPage[]): LabReportPage[] {
   return pages.filter((page) => page.rows.length > 0);
 }
+

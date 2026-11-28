@@ -1,3 +1,4 @@
+import { itemSubmissionNoText } from '@/lib/petitionSampler';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -11,9 +12,14 @@ import {
   Save,
   Send,
   ShieldAlert,
+  Printer,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import AppLayout from '@/components/lis/AppLayout';
+import SplitPetitionList from '@/components/lis/SplitPetitionList';
 import LabReasonDialog from '@/components/petition/LabReasonDialog';
 import PageHeader from '@/components/lis/PageHeader';
 import { usePetition, usePetitionList } from '@/hooks/usePetition';
@@ -28,7 +34,7 @@ import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStat
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
 import { isFieldAbnormal, expandFieldForItem, resolveFieldStandard, resolveStandard, getEntryValues, optionOutputText, enumNormalValues, resolveConditionalOutput, isConditionalOutputAbnormal, resolveLabelTolerance, resolveLabLabelTolerance, isLabLabelToleranceAbnormal } from '@/lib/parameterValidation';
-import { SG_FIELD_LABEL, FORM_ENTRY_INDEX_KEY, readSpecificGravityEntryValue } from '@/lib/formSpecificGravity';
+import { SG_FIELD_LABEL, FORM_ENTRY_INDEX_KEY, readSpecificGravityEntryValue, findSgParameter, resolveSpecificGravity } from '@/lib/formSpecificGravity';
 import type { ConditionContext, ResolvedOutput, RenderFieldUnit } from '@/lib/parameterValidation';
 import { describeResolvedStandard, formatLabelToleranceRange, labelToleranceBadge } from '@/lib/standardOperators';
 import { cn } from '@/lib/utils';
@@ -36,15 +42,23 @@ import { TimerField } from '@/components/lis/TimerField';
 import { PhaseBanner } from '@/components/lis/PhaseBanner';
 import { ReferenceFieldDisplay } from '@/components/lis/ReferenceFieldDisplay';
 import { getPetitionCategory, itemGroupKey, matchParametersForItem, visibleEnumOptions } from '@/lib/petitionTestItems';
-import { aiGridClass, aiSubstanceFromKey, calculateAi, calculatedAiFieldKind, findAiDensity, formatCalculatedAi, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
-import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, stripAiSubstanceSuffix } from '@/lib/aiSubstanceFields';
+import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, findAiDensity, formatCalculatedAi, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
+import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, isAiSetFieldLabel, stripAiSubstanceSuffix } from '@/lib/aiSubstanceFields';
+import { PBZ_ROWS, isPaclobutrazolItem } from '@/lib/paclobutrazolFields';
+import { PaclobutrazolGrid } from '@/components/petition/PaclobutrazolGrid';
+import { MCZ_SAMPLES, isMancozebItem } from '@/lib/mancozebFields';
+import { MancozebGrid } from '@/components/petition/MancozebGrid';
+import { DailyCalibrationPrefill, DAILY_CALIBRATION_LABELS } from '@/components/petition/DailyCalibrationPrefill';
 import { matchSubstanceKey } from '@/lib/substances';
+import { standardNumbersForSubstance } from '@/lib/standardInUse';
+import type { StandardInUseItem } from '@/types/stock';
 import { missingValuesBeforePhaseTrigger, phaseTriggerBlockedReason, visibleFieldsForPhase } from '@/lib/phaseRetest';
 import AdditionalSampleRequestDialog from '@/components/petition/AdditionalSampleRequestDialog';
 import { createResultAutosaveQueue, currentSampleResults, pendingAdditionalSample, sampleRoundFor, sampleRoundIdFor } from '@/lib/additionalSamples';
 import { useItemGroupMembership } from '@/hooks/useItemGroupMembership';
 import { isResearchAndDevelopmentPetition, mergeQcLabDuplicateItems, shouldSendItemToLab, shouldSendItemToQc } from '@/lib/petitionRouting';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
+import { isWaterFormulationItem } from '@/lib/sgConfirmation';
 import {
   type Petition,
   type AdditionalSampleRequest,
@@ -53,6 +67,12 @@ import {
   type QCTestResult,
 } from '@/types/petition.types';
 import { Button } from '@/components/ui/button';
+import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
+import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationFields, isPaclobutrazolPage, type LabCalculationVariant } from '@/components/petition/LabCalculationForm';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { buildApprovalGroups } from '@/lib/qcApprovalRows';
+import { buildLabReportPages } from '@/lib/labReport';
+import { buildLabCalculationPages } from '@/lib/labCalculation';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -97,13 +117,30 @@ function hasSpecificGravityParam(params: ParameterItem[]) {
 }
 
 const AI_FIELD_ORDER = [
+  STANDARD_NO_LABEL, CORRELATION_LABEL,
   'Area Inj.1', 'Area Inj.2', 'Area Inj.3',
   '% Sample 1', '% Sample 2', '% Sample 3',
   'Area Average', 'Area %RSD', '% Sample Average', '% Sample %RSD',
+  MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL,
   // Control Sample + ช่วงยอมรับ — กรอกเองแล้วไปแสดงในใบคำนวณ (LabCalculationForm)
   CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL,
   '%AI',
 ] as const;
+
+const AI_FIELD_SECTIONS = [
+  { title: 'ข้อมูล Standard', labels: [STANDARD_NO_LABEL, CORRELATION_LABEL], className: 'border-sky-200 border-l-4 border-l-sky-400 bg-sky-50 shadow-sm dark:bg-sky-950/60' },
+  { title: 'Area Injection', labels: ['Area Inj.1', 'Area Inj.2', 'Area Inj.3', 'Area Average', 'Area %RSD'], className: 'border-amber-200 border-l-4 border-l-amber-400 bg-amber-50 shadow-sm dark:bg-amber-950/60' },
+  { title: 'การตรวจสอบ CCS', labels: [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL], className: 'border-violet-200 border-l-4 border-l-violet-400 bg-violet-50 shadow-sm dark:bg-violet-950/60' },
+  { title: 'Control Sample', labels: [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL], className: 'border-rose-200 border-l-4 border-l-rose-400 bg-rose-50 shadow-sm dark:bg-rose-950/60' },
+  { title: 'ผลตัวอย่าง', labels: ['% Sample 1', '% Sample 2', '% Sample 3', '% Sample Average', '% Sample %RSD'], className: 'border-emerald-200 border-l-4 border-l-emerald-400 bg-emerald-50 shadow-sm dark:bg-emerald-950/60' },
+  { title: 'ผลวิเคราะห์', labels: ['%AI'], className: 'border-teal-200 border-l-4 border-l-teal-400 bg-teal-50 shadow-sm dark:bg-teal-950/60' },
+] as const;
+
+// PACLOBUTRAZOL ยังต้องกรอก Area Inj. 1-3 แม้ผลตัวอย่างจะมาจากตาราง Internal standard
+function isPbzAreaFieldLabel(label: string) {
+  const kind = calculatedAiFieldKind(label);
+  return /^area\s*inj\.?\s*[1-3]$/i.test(label.trim()) || kind === 'areaAverage' || kind === 'areaRsd';
+}
 
 function aiFieldsForParameter(fields: ParameterValueField[]) {
   if (!fields.some((field) => calculatedAiFieldKind(field.label) === 'ai')) return fields;
@@ -111,7 +148,7 @@ function aiFieldsForParameter(fields: ParameterValueField[]) {
   const aiField = fields.find((field) => calculatedAiFieldKind(field.label) === 'ai');
   const generated = AI_FIELD_ORDER.map((label): ParameterValueField => (label === '%AI' ? aiField! : byLabel.get(label.toLowerCase())) ?? ({
     label,
-    type: 'float',
+    type: [STANDARD_NO_LABEL, CORRELATION_LABEL, CCS_RESULT_LABEL].includes(label) ? 'text' : 'float',
     unit: CONTROL_LABELS.has(label) ? undefined : label.includes('Sample') || label === '%AI' ? '%' : undefined,
   }));
   const known = new Set(AI_FIELD_ORDER.map((label) => label.toLowerCase()));
@@ -129,6 +166,7 @@ function matchLabParametersForItem(
   item: PetitionItem,
   params: ParameterItem[],
   itemGroupIds: string[] = [],
+  densitySources: DensitySource[] = [],
 ): ParameterItem[] {
   const matched = matchParametersForItem(
     item,
@@ -140,7 +178,7 @@ function matchLabParametersForItem(
     },
   );
   // รายการที่ส่ง Lab อย่างเดียว → ยืมพารามิเตอร์ ถพ. จากรายการส่ง QC ที่เป็นตัวอย่าง/batch เดียวกัน
-  const sibling = densitySourceItem(petition, item);
+  const sibling = densitySourceItem(petition, item, densitySources)?.item;
   if (!sibling || isResearchAndDevelopmentPetition(petition)) return matched;
   const extra = matchParametersForItem(sibling, params, itemGroupIds, { petitionCategory: getPetitionCategory(petition) })
     .filter((p) => hasSpecificGravityParam([p]) && !matched.some((m) => m._id === p._id));
@@ -152,25 +190,50 @@ function sameSampleKey(item: PetitionItem) {
   return batch ? batch + '|' + (item.commonName ?? item.sampleName ?? '').trim().toLowerCase() : '';
 }
 
+function sameDrugKey(item: PetitionItem) {
+  return (item.commonName || item.sampleName || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+// รายการส่ง QC ที่ batch เดียวกันแต่ถูกแยกไปอยู่อีกคำร้อง พร้อมผล ถพ. ของคำร้องนั้น
+type DensitySource = { item: PetitionItem; results: QCTestResult[]; external?: boolean };
+
 // QC กรอกค่า ถพ. ไว้ที่รายการส่ง QC ส่วนรายการที่ส่ง Lab อย่างเดียวไม่มีผล QC ของตัวเอง
-function densitySourceItem(petition: Petition, item: PetitionItem): PetitionItem | undefined {
+// หาในคำร้องเดียวกันก่อน ถ้าไม่มีจึงใช้คำร้องอื่นที่ batch เดียวกัน (เลือกอันที่มีผล ถพ. แล้ว)
+function densitySourceItem(petition: Petition, item: PetitionItem, external: DensitySource[] = []): DensitySource | undefined {
   if (shouldSendItemToQc(item)) return undefined;
   const key = sameSampleKey(item);
   if (!key) return undefined;
-  return (petition.items ?? []).find((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key);
+  const local = (petition.items ?? []).find((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key);
+  if (local) return { item: local, results: [] };
+  const candidates = external.filter((source) => sameSampleKey(source.item) === key);
+  return candidates.find((source) => source.results.length > 0) ?? candidates[0];
 }
 
-function withSiblingDensityResults(petition: Petition | null | undefined, results: QCTestResult[], params: ParameterItem[]): QCTestResult[] {
+const name = (v?: string) => (v && !/^[-–—]?$/.test(v.trim()) ? v.trim() : '');
+// shortcut: scans any ค่าถพ.* field when the shared SG parameter is not configured, replace with config once set.
+function anySg(results: QCTestResult[], seq: number): string {
+  for (const r of results) {
+    if (r.itemSeq !== seq) continue;
+    for (const row of [r.values ?? {}, ...(Array.isArray(r.entries) ? r.entries : [])] as Record<string, unknown>[]) {
+      const k = Object.keys(row).find((key) => key.startsWith(SG_FIELD_LABEL) && row[key] != null && row[key] !== '');
+      if (k) return String(row[k]);
+    }
+  }
+  return '';
+}
+
+function withSiblingDensityResults(petition: Petition | null | undefined, results: QCTestResult[], params: ParameterItem[], densitySources: DensitySource[] = []): QCTestResult[] {
   if (!petition) return results;
   const sgIds = new Set(params.filter((p) => hasSpecificGravityParam([p])).map((p) => String(p._id)));
   const extra: QCTestResult[] = [];
   (petition.items ?? []).forEach((item) => {
-    const sibling = densitySourceItem(petition, item);
-    if (!sibling) return;
-    results.forEach((row) => {
-      if (row.itemSeq !== sibling.seq || !sgIds.has(String(row.parameterId))) return;
+    const source = densitySourceItem(petition, item, densitySources);
+    if (!source) return;
+    (source.external ? source.results : results).forEach((row) => {
+      if (row.itemSeq !== source.item.seq || !sgIds.has(String(row.parameterId))) return;
       if (results.some((r) => r.itemSeq === item.seq && String(r.parameterId) === String(row.parameterId))) return;
-      extra.push({ ...row, itemSeq: item.seq });
+      if (extra.some((r) => r.itemSeq === item.seq && String(r.parameterId) === String(row.parameterId))) return;
+      extra.push({ ...row, petitionId: petition._id, itemSeq: item.seq });
     });
   });
   return [...results, ...extra];
@@ -235,6 +298,7 @@ interface TestFieldProps {
   outputResult?: ResolvedOutput | null;
   headerMeta?: ReactNode;
   timerStartBlockedReason?: string;
+  valueClassName?: string;
 }
 
 function TestField({
@@ -257,6 +321,7 @@ function TestField({
   outputResult,
   headerMeta,
   timerStartBlockedReason,
+  valueClassName,
 }: TestFieldProps) {
   const strVal = value == null ? '' : String(value);
   const strNote = noteValue == null ? '' : String(noteValue);
@@ -315,9 +380,10 @@ function TestField({
         >
           <SelectTrigger
             className={cn(
-              'h-8 text-sm',
+              'h-8 text-sm bg-background border-input/80 shadow-sm',
               isAbnormal && 'border-red-400 ring-1 ring-red-200',
               readOnly && 'bg-muted cursor-default',
+              valueClassName,
             )}
           >
             <SelectValue placeholder="เลือกค่า..." />
@@ -362,6 +428,7 @@ function TestField({
               'h-8 text-sm',
               isAbnormal && 'border-red-400 ring-1 ring-red-200',
               readOnly && 'bg-muted cursor-default',
+              valueClassName,
             )}
             placeholder={
               field.standardOperator
@@ -467,6 +534,10 @@ export default function LabTestingDetailPage() {
     && Date.parse(requestedPetition.updatedAt) >= Date.parse(currentPetition.updatedAt)
     ? requestedPetition : currentPetition;
   const [additionalSampleOpen, setAdditionalSampleOpen] = useState(false);
+  const [calculationVariant, setCalculationVariant] = useState<LabCalculationVariant | null>(null);
+  const [activeItemSeq, setActiveItemSeq] = useState<number | null>(null);
+  // มือถือ: ลำดับ Sample ที่แสดงในใบคำนวณของแต่ละรายการ (ค่าที่กรอกยังอยู่ใน values เดิม)
+  const [calcSampleIndex, setCalcSampleIndex] = useState<Record<number, number>>({});
   const pendingSample = pendingAdditionalSample(petition, 'lab');
   const roundsKey = JSON.stringify(petition?.additionalSampleRequests ?? []);
   const roundRequests = useMemo(() => JSON.parse(roundsKey) as AdditionalSampleRequest[], [roundsKey]);
@@ -482,6 +553,7 @@ export default function LabTestingDetailPage() {
   });
 
   const [allParameters, setAllParameters] = useState<ParameterItem[]>([]);
+  const [densitySources, setDensitySources] = useState<DensitySource[]>([]);
   // parameter trigger รอบตรวจซ้ำทุกฝั่ง — ตัวอบอาจเป็น QC ที่ไม่ได้แชร์ให้ Lab แต่ Lab ต้องตรวจ %AI ซ้ำ
   const [phaseTriggerParameters, setPhaseTriggerParameters] = useState<ParameterItem[]>([]);
   // Instrument sources (config) → lookup by key for the "ดึงค่า" pull button.
@@ -530,6 +602,14 @@ export default function LabTestingDetailPage() {
   }, []);
 
   // Load instrument sources once (for the live-pull button).
+  // ขวด standard ที่กำลังใช้งานอยู่ — ช่อง "เลขที่ Standard" ต้องเลือกจากรายการนี้ของสารนั้น
+  const [standardsInUse, setStandardsInUse] = useState<StandardInUseItem[]>([]);
+  useEffect(() => {
+    api.getStandardsInUse()
+      .then((res) => setStandardsInUse(res?.items ?? []))
+      .catch(() => {});
+  }, []);
+
   useEffect(() => {
     api.getInstrumentSources()
       .then((rows) => setInstrumentSources(rows ?? []))
@@ -572,7 +652,7 @@ export default function LabTestingDetailPage() {
     const load = ++resultLoad.current;
     return api.getQCResults(petitionId).then((allResults) => {
       if (load !== resultLoad.current) return;
-      const results = withSiblingDensityResults(petition, currentSampleResults({ additionalSampleRequests: roundRequests }, allResults, allParameters), allParameters);
+      const results = withSiblingDensityResults(petition, currentSampleResults({ additionalSampleRequests: roundRequests }, allResults, allParameters), allParameters, densitySources);
       setSavedResults(results);
       const v: Record<string, Record<string, unknown>> = {};
       const v2: Record<string, Record<string, unknown>> = {};
@@ -603,7 +683,42 @@ export default function LabTestingDetailPage() {
       setSaveStatesPhase2(s2);
       setLoadedResultsKey(resultsKey);
     }).catch(() => {});
-  }, [roundRequests, allParameters, resultsKey, petition]);
+  }, [roundRequests, allParameters, resultsKey, petition, densitySources]);
+
+  // รายการส่ง Lab อย่างเดียวที่ไม่มีรายการส่ง QC ในคำร้องนี้ → หาคำร้องอื่นที่ batch เดียวกัน
+  // เพื่อใช้ค่า ถพ. ที่ QC กรอกไว้ (ไม่งั้น %AI จะคำนวณด้วย ถพ. = 1.00)
+  const densityLookupKey = useMemo(() => {
+    if (!petition || isResearchAndDevelopmentPetition(petition)) return '';
+    const batches = (petition.items ?? [])
+      .filter((item) => !shouldSendItemToQc(item) && sameSampleKey(item) && !densitySourceItem(petition, item))
+      .map((item) => (item.batchNo ?? '').trim());
+    return [...new Set(batches)].sort().join('\n');
+  }, [petition]);
+  const petitionId = petition?._id;
+  useEffect(() => {
+    if (!petitionId || !densityLookupKey || !allParameters.length) {
+      setDensitySources((prev) => (prev.length ? [] : prev));
+      return;
+    }
+    let alive = true;
+    const sgIds = allParameters.filter((p) => hasSpecificGravityParam([p])).map((p) => String(p._id));
+    void (async () => {
+      const petitions = (await Promise.all(densityLookupKey.split('\n').map((batch) => api.getPetitionsByBatch(batch, petitionId))))
+        .flat()
+        .filter((other, index, list) => other._id !== petitionId && list.findIndex((p) => p._id === other._id) === index);
+      const ids = petitions.map((other) => other._id);
+      const results = ids.length && sgIds.length ? await api.getQCResultsByPetitions(ids, sgIds).catch(() => []) : [];
+      const sources: DensitySource[] = petitions.flatMap((other) => (other.items ?? [])
+        .filter((item) => shouldSendItemToQc(item))
+        .map((item) => ({
+          item,
+          external: true,
+          results: results.filter((row) => row.petitionId === other._id && row.itemSeq === item.seq),
+        })));
+      if (alive) setDensitySources(sources);
+    })().catch(() => { if (alive) setDensitySources([]); });
+    return () => { alive = false; };
+  }, [petitionId, densityLookupKey, allParameters]);
 
   useEffect(() => {
     if (!id || !allParameters.length) return;
@@ -613,9 +728,10 @@ export default function LabTestingDetailPage() {
 
   const pendingDensity = !!petition && !isResearchAndDevelopmentPetition(petition) &&
     (petition.items ?? []).filter(shouldSendItemToLab).some((item) => {
-      const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item));
+      const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
       // ตัวอย่างที่ไม่มีพารามิเตอร์ ถพ. → Lab กรอกได้ทันที โดยใช้ ถพ. = 1.00
-      if (!hasSpecificGravityParam(matched)) return false;
+      // ยกเว้นยาน้ำ: ต้องใช้ค่า ถพ. จริงเสมอ ห้ามใช้ค่า default
+      if (!hasSpecificGravityParam(matched) && !isWaterFormulationItem(item)) return false;
       // %AI คำนวณจากค่า ถพ. → ถ้ายังไม่มีค่า ถพ. ที่บันทึกไว้ของรายการนี้ ห้ามกรอกผล
       const needsAiDensity = matched.some((param) => param.scope === 'lab' &&
         param.valueFields?.some((field) => calculatedAiFieldKind(field.label) === 'ai'));
@@ -645,36 +761,56 @@ export default function LabTestingDetailPage() {
       fieldLabel: string,
       newVal: unknown,
       phase: PetitionPhase = 1,
+      options: { autoFilled?: boolean } = {},
     ) => {
       if (pendingDensity || pendingAdditionalSample(petition, 'lab') || additionalSampleOpen || submitting) return;
       if (phase === 2 && ((sampleRoundFor(petition, 'lab', item.seq) ?? petition).currentPhase ?? 1) === 1) return;
-      const k = resultKey(item.seq, param._id!);
 
       advanceToInProgress();
 
       const setValuesFn = phase === 2 ? setValuesPhase2 : setValues;
       const setStatesFn = phase === 2 ? setSaveStatesPhase2 : setSaveStates;
+      const drugKey = sameDrugKey(item);
+      const sameDrugItems = (petition.items ?? []).filter((candidate) =>
+        drugKey !== ''
+        && sameDrugKey(candidate) === drugKey
+        && (isResearchAndDevelopmentPetition(petition) || shouldSendItemToLab(candidate))
+        && !isItemLabelPending(petition, candidate, 'lab')
+        && matchLabParametersForItem(petition, candidate, allParameters, groupMembership.get(itemGroupKey(candidate)) ?? [], densitySources)
+          .some((candidateParam) => candidateParam._id === param._id),
+      );
+      // กรอกจากตัวอย่างไหนก็ได้ แล้วเติมให้ตัวอย่างยาชื่อเดียวกันที่ยังว่าง หรือยังมีค่าเท่ากับค่าเดิมที่เคยเติมร่วมกัน
+      const currentValues = phase === 2 ? valuesPhase2 : values;
+      const previousVal = currentValues[resultKey(item.seq, param._id!)]?.[fieldLabel];
+      const isBlank = (v: unknown) => v == null || String(v).trim() === '';
+      const targets = isSharedDailyAiField(fieldLabel)
+        ? sameDrugItems.filter((candidate) => {
+            if (candidate.seq === item.seq) return false;
+            const existing = currentValues[resultKey(candidate.seq, param._id!)]?.[fieldLabel];
+            return isBlank(existing) || String(existing) === String(previousVal ?? '');
+          })
+        : [];
+      const writes = [item, ...targets].map((target) => ({ item: target, key: resultKey(target.seq, param._id!) }));
 
-      setValuesFn((prev) => ({
-        ...prev,
-        [k]: { ...(prev[k] ?? {}), [fieldLabel]: newVal },
-      }));
+      setValuesFn((prev) => Object.fromEntries([
+        ...Object.entries(prev),
+        ...writes.map((write) => [write.key, { ...(prev[write.key] ?? {}), [fieldLabel]: newVal }]),
+      ]));
 
-      setStatesFn((prev) => ({
-        ...prev,
-        [k]: { ...(prev[k] ?? {}), [fieldLabel]: { state: 'saving' } },
-      }));
+      setStatesFn((prev) => Object.fromEntries([
+        ...Object.entries(prev),
+        ...writes.map((write) => [write.key, { ...(prev[write.key] ?? {}), [fieldLabel]: { state: 'saving' } }]),
+      ]));
 
-      const debounceKey = `${k}__${fieldLabel}__p${phase}`;
-      autosaves.schedule(debounceKey, async () => {
+      writes.forEach((write) => autosaves.schedule(`${write.key}__${fieldLabel}__p${phase}`, async () => {
         try {
           await api.saveQCResult({
             petitionId: petition._id!,
             petitionNo: petition.petitionNo,
-            itemSeq: item.seq,
-            sampleRoundId: sampleRoundIdFor(petition, 'lab', item.seq),
-            sampleId: item.sampleId,
-            sampleName: item.sampleName,
+            itemSeq: write.item.seq,
+            sampleRoundId: sampleRoundIdFor(petition, 'lab', write.item.seq),
+            sampleId: write.item.sampleId,
+            sampleName: write.item.sampleName,
             parameterId: param._id!,
             parameterName: param.name,
             fieldLabel,
@@ -684,12 +820,13 @@ export default function LabTestingDetailPage() {
               email: user?.email ?? '',
             },
             phase,
+            ...(options.autoFilled ? { autoFilled: true } : {}),
           });
           const now = new Date();
           setStatesFn((prev) => ({
             ...prev,
-            [k]: {
-              ...(prev[k] ?? {}),
+            [write.key]: {
+              ...(prev[write.key] ?? {}),
               [fieldLabel]: {
                 state: 'saved',
                 savedAt: now,
@@ -700,13 +837,13 @@ export default function LabTestingDetailPage() {
         } catch (error) {
           setStatesFn((prev) => ({
             ...prev,
-            [k]: { ...(prev[k] ?? {}), [fieldLabel]: { state: 'error' } },
+            [write.key]: { ...(prev[write.key] ?? {}), [fieldLabel]: { state: 'error' } },
           }));
           throw error;
         }
-      }, k);
+      }, write.key));
     },
-    [user, advanceToInProgress, autosaves, additionalSampleOpen, submitting, pendingDensity],
+    [user, advanceToInProgress, autosaves, additionalSampleOpen, submitting, pendingDensity, allParameters, densitySources, groupMembership, values, valuesPhase2],
   );
 
   // multiEntry write: field write into entry `entryIndex` of a multiEntry param.
@@ -815,15 +952,45 @@ export default function LabTestingDetailPage() {
   }
 
   // Keep routed Lab items visible even when their parameters are missing.
-  const allLabBatchItems = isResearchAndDevelopmentPetition(petition)
+  // Hide samples whose Lab label has not been scanned in yet (partial receipt).
+  const allLabBatchItems = (isResearchAndDevelopmentPetition(petition)
     ? (petition.items ?? [])
-    : (petition.items ?? []).filter((it) => shouldSendItemToLab(it));
+    : (petition.items ?? []).filter((it) => shouldSendItemToLab(it)))
+    .filter((it) => !isItemLabelPending(petition, it, 'lab'));
   const labItems = mergeQcLabDuplicateItems(petition, allLabBatchItems);
+  const liveResultKeys = new Set([
+    ...savedResults.map((result) => resultKey(result.itemSeq, result.parameterId)),
+    ...Object.keys(values),
+    ...Object.keys(valuesPhase2),
+    ...Object.keys(entriesByKey),
+  ]);
+  const liveResults = [...liveResultKeys].map((key): QCTestResult => {
+    const separator = key.indexOf('__');
+    const itemSeq = Number(key.slice(0, separator));
+    const parameterId = key.slice(separator + 2);
+    const saved = savedResults.find((result) => result.itemSeq === itemSeq && result.parameterId === parameterId);
+    return {
+      ...saved,
+      petitionId: petition._id,
+      itemSeq,
+      parameterId,
+      values: values[key] ?? saved?.values ?? {},
+      valuesPhase2: valuesPhase2[key] ?? saved?.valuesPhase2,
+      entries: entriesByKey[key] ?? saved?.entries,
+    };
+  });
+  const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
+  const calculationPages = buildLabCalculationPages(
+    petition,
+    buildLabReportPages(petition, [], calculationGroups),
+    calculationGroups,
+    (seq) => resolveSpecificGravity(liveResults, seq, findSgParameter(allParameters)) || resolveSpecificGravity(savedResults, seq, findSgParameter(allParameters)) || anySg(liveResults, seq) || anySg(savedResults, seq),
+  ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
   const hasLabOwnedParams = paramsLoaded && labItems.some((item) =>
-    matchLabParametersForItem(petition, item, allParameters, idsFor(item)).some((param) => param.scope === 'lab'),
+    matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((param) => param.scope === 'lab'),
   );
   const hasAllLabOwnedParams = hasLabOwnedParams && labItems.every((item) =>
-    matchLabParametersForItem(petition, item, allParameters, idsFor(item)).some((param) => param.scope === 'lab'),
+    matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((param) => param.scope === 'lab'),
   );
 
   // 2-phase support: does any matched parameter use hasPhases?
@@ -852,7 +1019,7 @@ export default function LabTestingDetailPage() {
   // ต้องกรอกค่าก่อนอบ (Phase 1) ของรายการให้ครบก่อนเริ่มจับเวลาตัว trigger เช่น อบ 14 วัน
   const phaseTriggerReasonFor = (item: PetitionItem): string | undefined =>
     phaseTriggerBlockedReason(missingValuesBeforePhaseTrigger(
-      matchLabParametersForItem(petition, item, allParameters, idsFor(item)).filter((param) => param.scope === 'lab'),
+      matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).filter((param) => param.scope === 'lab'),
       (param) => {
         const k = resultKey(item.seq, param._id!);
         return param.multiEntry ? getEntryValues({ entries: entriesByKey[k] }, param) : [values[k] ?? {}];
@@ -947,7 +1114,7 @@ export default function LabTestingDetailPage() {
   const countAbnormal = (): number => {
     let count = 0;
     labItems.forEach((item) => {
-      const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item));
+      const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
       matched.forEach((param) => {
         if (param.scope !== 'lab') return; // skip read-only shared QC params
         count += countAbnormalForParam(item, param);
@@ -958,12 +1125,12 @@ export default function LabTestingDetailPage() {
   const abnormalCount = countAbnormal();
 
   // Validate the currently-active phase only — Phase 2 submit doesn't require Phase 1 re-edit.
-  const validate = (): string[] => {
+  const validate = (items: PetitionItem[] = labItems): string[] => {
     const missing: string[] = [];
-    labItems.forEach((item) => {
+    items.forEach((item) => {
       const phaseToCheck = effectivePhaseForItem(item);
       const phaseValues = valuesForPhase(phaseToCheck);
-      const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item));
+      const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
       matched.forEach((param) => {
         if (param.scope !== 'lab') return; // only validate Lab-owned params
         const k = resultKey(item.seq, param._id!);
@@ -1015,6 +1182,38 @@ export default function LabTestingDetailPage() {
 
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
   const isComplete = hasAllLabOwnedParams && validate().length === 0;
+
+  // บันทึกทีละใบนำส่ง: คำร้องที่มีหลายใบ (เช่น L03/69, L04/69) ปิดผลใบที่กรอกครบก่อนได้
+  const slipOf = (item: PetitionItem) => itemSubmissionNoText(petition, item, 'lab') || `รายการที่ ${item.seq}`;
+  const savedSlips = new Set((petition.labCompletedSlips ?? []).map((s) => s.slip));
+  const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
+  const multiSlip = new Set(labItems.map(slipOf)).size > 1;
+  const activeLabItem = labItems.find((it) => it.seq === activeItemSeq) ?? labItems[0];
+  const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
+  const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
+  const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
+    && activeSlipItems.every((item) => matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
+    && validate(activeSlipItems).length === 0;
+
+  const handleSaveSlip = async () => {
+    if (pendingSample || submitting || !canSaveSlip) return;
+    const ok = await confirm({
+      title: `ยืนยันบันทึกผลใบนำส่ง ${activeSlip}`,
+      description: 'หลังบันทึกแล้วจะแก้ไขผลของใบนี้ไม่ได้ ใบนำส่งอื่นยังกรอกต่อได้ตามปกติ',
+    });
+    if (!ok) return;
+    setSubmitting(true);
+    try {
+      await autosaves.flush();
+      const updated = await api.completeLabSlip(petition._id, activeSlip, activeSlipItems.map((it) => it.seq), user?.name ?? 'system');
+      setRequestedPetition(updated);
+      toast.success(`บันทึกผลใบนำส่ง ${activeSlip} เรียบร้อย`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'บันทึกผลไม่สำเร็จ');
+    } finally {
+      setSubmitting(false);
+    }
+  };
 
   const handleSaveDraft = async () => {
     if (pendingSample || submitting) return;
@@ -1118,6 +1317,13 @@ export default function LabTestingDetailPage() {
   const labHeadOverride = isFullAccess && !!petition.labCompletedAt && petition.status !== 'rejected';
   const isLocked = (!labHeadOverride && (['approved', 'rejected'].includes(petition.status) || !!petition.labApprovedAt)) || !isAssigned || !!pendingSample || pendingDensity;
   const clearLocked = ['approved', 'rejected', 'success'].includes(petition.status) || !!petition.labApprovedAt;
+  const hasActionBar = hasLabOwnedParams && !isLocked;
+  const calcSampleCount = activeLabItem
+    ? isMancozebItem(activeLabItem.commonName) ? MCZ_SAMPLES.length : isPaclobutrazolItem(activeLabItem.commonName) ? PBZ_ROWS.length : 0
+    : 0;
+  const activeCalcIndex = activeLabItem ? Math.min(calcSampleIndex[activeLabItem.seq] ?? 0, Math.max(calcSampleCount - 1, 0)) : 0;
+  const setCalcIndexFor = (seq: number) => (index: number) => setCalcSampleIndex((prev) => (prev[seq] === index ? prev : { ...prev, [seq]: index }));
+  const showCalcNav = hasActionBar && calcSampleCount > 1;
   const hasSubmittedLab = !!petition.labCompletedAt;
   const isEditingSubmitted = hasSubmittedLab && !!petition.labEditSession;
   // บันทึกผลแล้ว = ดูอย่างเดียว จนกว่าจะกด "แก้ไข"
@@ -1146,6 +1352,8 @@ export default function LabTestingDetailPage() {
   const remarkOf = (item: PetitionItem, param: ParameterItem) =>
     savedResults.find((r) => r.itemSeq === item.seq && r.parameterId === param._id)?.remark ?? '';
   const switchablePetitions = (worklistData?.items ?? []).filter((p) =>
+    // แถบสลับงานแสดงเฉพาะงานที่มอบหมายให้ผู้ใช้คนนี้ (ยกเว้นสิทธิ์เต็ม)
+    (isFullAccess || isAssignedTo(p.assignedTo, user)) &&
     labWorkReceived(p) && (p.items ?? []).some(
       (it) =>
         (isResearchAndDevelopmentPetition(p) || shouldSendItemToLab(it)) &&
@@ -1154,7 +1362,7 @@ export default function LabTestingDetailPage() {
   );
 
   return (
-    <AppLayout title={petition.petitionNo}>
+    <AppLayout title={petition.petitionNo} splitList={<SplitPetitionList title="การทดสอบ Lab" basePath="/lab-testing" status="sampleSent,pendingReview,inProgress,success" labPending />}>
       <div className={`space-y-6 pb-20 ${flashClass}`}>
         {/* Header */}
         <PageHeader
@@ -1166,10 +1374,39 @@ export default function LabTestingDetailPage() {
             </span>
           }
           actions={
-            <span className="text-sm text-muted-foreground">
-              ผู้นำส่ง: {petition.submittedBy?.name ?? '-'}
-              {labReceivedBy(petition) && ` · ผู้รับงาน: ${labReceivedBy(petition)}`}
-            </span>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <span className="text-sm text-muted-foreground">
+                ผู้นำส่ง: {petition.submittedBy?.name ?? '-'}
+                {labReceivedBy(petition) && ` · ผู้รับงาน: ${labReceivedBy(petition)}`}
+              </span>
+              {calculationPages.some(isPaclobutrazolPage) ? (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button type="button" variant="primary-outline" className="gap-2">
+                      <Printer className="h-4 w-4" />
+                      พิมพ์เอกสาร
+                      <ChevronDown className="h-4 w-4" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-64">
+                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">เลือกเอกสารที่ต้องการพิมพ์</DropdownMenuLabel>
+                    <DropdownMenuItem className="cursor-pointer" onSelect={() => setCalculationVariant('default')}>ใบคำนวณ (แบบเดิม)</DropdownMenuItem>
+                    <DropdownMenuItem className="cursor-pointer" onSelect={() => setCalculationVariant('standard')}>ใบคำนวณ (แบบมาตรฐาน)</DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              ) : (
+                <Button
+                  type="button"
+                  variant="primary-outline"
+                  className="gap-2"
+                  disabled={calculationPages.length === 0}
+                  onClick={() => setCalculationVariant('default')}
+                >
+                  <Printer className="h-4 w-4" />
+                  พิมพ์เอกสาร
+                </Button>
+              )}
+            </div>
           }
         />
         <div className="flex flex-wrap items-center gap-2">
@@ -1227,7 +1464,7 @@ export default function LabTestingDetailPage() {
                     type="button"
                     onClick={() => navigate(`/lab-testing/${p._id}`, { state: { petition: p } })}
                     className={cn(
-                      'shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs border transition-colors',
+                      'shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-1 text-sm border transition-colors md:min-h-0 md:px-3 md:text-xs',
                       isActive
                         ? 'bg-primary text-primary-foreground border-primary cursor-default'
                         : 'bg-card text-card-foreground border-border hover:border-primary/40 hover:bg-accent',
@@ -1235,7 +1472,9 @@ export default function LabTestingDetailPage() {
                     disabled={isActive}
                   >
                     <span className={cn('h-2 w-2 rounded-full', p.status === 'inProgress' ? 'bg-amber-400' : 'bg-blue-400')} />
-                    <span className="font-semibold">{p.petitionNo}</span>
+                    <span className="font-semibold">
+                      {[...new Set((p.items ?? []).filter(shouldSendItemToLab).map((item) => itemSubmissionNoText(p, item, 'lab')).filter(Boolean))].join(', ') || p.petitionNo}
+                    </span>
                   </button>
               );
             })}
@@ -1258,8 +1497,27 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Each Lab item */}
+        {labItems.length > 1 && (
+          <div className="flex flex-wrap gap-2" role="tablist">
+            {labItems.map((item) => (
+              <Button
+                key={item.seq}
+                type="button"
+                role="tab"
+                size="sm"
+                className="h-11 md:h-9"
+                variant={item.seq === (activeItemSeq ?? labItems[0].seq) ? 'default' : 'outline'}
+                onClick={() => setActiveItemSeq(item.seq)}
+              >
+                {/^\d+$/.test(item.sampleId || '') ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, '0')}` : item.sampleId || `รายการที่ ${item.seq}`}
+                {multiSlip && <span className="ml-1 text-xs opacity-80">· {slipOf(item)}{isSlipSaved(item) ? ' ✓' : ''}</span>}
+              </Button>
+            ))}
+          </div>
+        )}
         {labItems.map((item) => {
-          const matchedParams = matchLabParametersForItem(petition, item, allParameters, idsFor(item));
+          if (labItems.length > 1 && item.seq !== (activeItemSeq ?? labItems[0].seq)) return null;
+          const matchedParams = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
           const round = sampleRoundFor(petition, 'lab', item.seq);
           const itemCurrentPhase = (round ?? petition).currentPhase ?? 1;
           const effectivePhase = effectivePhaseForItem(item);
@@ -1276,6 +1534,11 @@ export default function LabTestingDetailPage() {
               <CardHeader className="bg-muted pb-3">
                 <CardTitle className="text-base flex items-center gap-2 flex-wrap">
                   <span>รายการที่ {item.seq}: {item.commonName || item.sampleName || '-'}</span>
+                  {multiSlip && (
+                    <Badge variant={isSlipSaved(item) ? 'green-soft' : 'gray-soft'} className="font-normal">
+                      ใบนำส่ง {slipOf(item)}{isSlipSaved(item) ? ' · บันทึกผลแล้ว' : ''}
+                    </Badge>
+                  )}
                   {item.batchNo && (
                     <Badge variant="blue-soft" className="font-normal">
                       Batch: {item.batchNo}
@@ -1337,7 +1600,8 @@ export default function LabTestingDetailPage() {
                       // sameParam = this parameter's live values; otherParams = each OTHER
                       // matched parameter's live values for the same item, keyed by parameterId.
                       const densityEntries = matchedParams.flatMap((p) => (p._id && p._id !== param._id ? entriesByKey[resultKey(item.seq, p._id)] ?? [] : []));
-                      const hasSgParam = hasSpecificGravityParam(matchedParams);
+                      // ยาน้ำต้องมีค่า ถพ. จริงก่อนคำนวณ %AI (ไม่ใช้ค่า default 1.00)
+                      const hasSgParam = hasSpecificGravityParam(matchedParams) || isWaterFormulationItem(item);
                       const condCtx: ConditionContext = {
                         sameParam: phaseValues[k] ?? {},
                         otherParams: (() => {
@@ -1370,7 +1634,7 @@ export default function LabTestingDetailPage() {
                               Lab
                             </Badge>
                             {param.hasPhases && (
-                              <Badge className="bg-amber-100 text-amber-800 text-[10px] font-semibold uppercase hover:bg-amber-100">
+                              <Badge className="bg-amber-50 text-amber-800 text-[10px] font-semibold uppercase hover:bg-amber-50">
                                 Phase {effectivePhase}
                               </Badge>
                             )}
@@ -1379,7 +1643,7 @@ export default function LabTestingDetailPage() {
                             )}
                           </div>
                           {(() => {
-                            const fieldDisabled = isLocked || viewOnly || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
+                            const fieldDisabled = isLocked || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
 
                             // Render a single editable render-unit. `srcValues` is the
                             // value-object to read/display from; `onUnitChange` persists a
@@ -1389,7 +1653,7 @@ export default function LabTestingDetailPage() {
                             const renderEditUnit = (
                               unit: RenderFieldUnit,
                               srcValues: Record<string, unknown>,
-                              onUnitChange: (label: string, val: unknown) => void,
+                              onUnitChange: (label: string, val: unknown, options?: { autoFilled?: boolean }) => void,
                               saveInfoSrc: Record<string, FieldSaveInfo> | undefined,
                               scalarExtras: boolean,
                             ) => {
@@ -1408,6 +1672,8 @@ export default function LabTestingDetailPage() {
                               const isAiParameter = (param.valueFields ?? []).some((candidate) => calculatedAiFieldKind(candidate.label) === 'ai');
                               const aiFieldKind = isAiParameter ? calculatedAiFieldKind(unit.field.label) : null;
                               const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries, hasSgParam), aiSubstanceFromKey(unit.key)) : null;
+                              const ccsFieldKind = isAiParameter ? calculatedCcsFieldKind(unit.field.label) : null;
+                              const calculatedCcs = ccsFieldKind ? calculateCcsFromValues(srcValues, aiSubstanceFromKey(unit.key)) : null;
 
                               // Field-level `multiple` — repeatable list of bare value rows.
                               // Each row shares the field's standard/abnormal rule; per-row
@@ -1489,18 +1755,49 @@ export default function LabTestingDetailPage() {
                                     };
                                   })()
                                 : null;
+                              if (unit.key.split('::')[0] === STANDARD_NO_LABEL) {
+                                const substance = aiSubstanceFromKey(unit.key) || item.commonName || '';
+                                const options = standardNumbersForSubstance(standardsInUse, substance);
+                                const saved = String(srcValues[unit.key] ?? '');
+                                // ค่าเก่าที่บันทึกเป็นรหัส QR (u_xxx) — แปลงเป็นเลขฉลากขวด ถ้าแปลงไม่ได้ถือว่ายังไม่ได้เลือก
+                                const fromQr = standardsInUse.find((s) => s.qrId === saved)?.labelCode ?? '';
+                                const isQrValue = /^u_/i.test(saved);
+                                const current = isQrValue ? fromQr : saved;
+                                const fill = current || (options.length === 1 ? options[0] : '');
+                                if (fill !== saved && (fill || isQrValue) && !fieldDisabled) {
+                                  queueMicrotask(() => onUnitChange(unit.key, fill, { autoFilled: true }));
+                                }
+                                return (
+                                  <div key={unit.key} className={cn(aiGridClass(unit.field.label), 'space-y-1')}>
+                                    <label className="text-sm font-medium text-foreground" htmlFor={`std-no-${unit.key}`}>{unit.field.label}</label>
+                                    <input
+                                      id={`std-no-${unit.key}`}
+                                      list={`std-no-list-${unit.key}`}
+                                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+                                      value={current}
+                                      disabled={fieldDisabled}
+                                      placeholder={options.length ? 'เลือกหรือพิมพ์เลขที่ Standard' : 'พิมพ์เลขที่ Standard'}
+                                      onChange={(e) => onUnitChange(unit.key, e.target.value)}
+                                    />
+                                    <datalist id={`std-no-list-${unit.key}`}>
+                                      {options.map((qr) => <option key={qr} value={qr} />)}
+                                    </datalist>
+                                  </div>
+                                );
+                              }
                               return (
                                 <div key={unit.key} className={aiGridClass(unit.field.label)}>
                                   <TestField
                                     field={effectiveField}
                                     item={item}
                                     itemGroupIds={idsFor(item)}
-                                    value={aiFieldKind ? (calculatedAi?.[aiFieldKind] != null ? formatCalculatedAi(calculatedAi[aiFieldKind]) : aiFieldKind === 'ai' && calculatedAi?.sampleAverage != null ? '' : srcValues[unit.key] ?? '') : srcValues[unit.key] ?? ''}
+                                    value={ccsFieldKind ? (ccsFieldKind === 'difference' && calculatedCcs?.difference != null ? calculatedCcs.difference.toFixed(2) : calculatedCcs?.result ?? '') : aiFieldKind ? (calculatedAi?.[aiFieldKind] != null ? formatCalculatedAi(calculatedAi[aiFieldKind]) : aiFieldKind === 'ai' && calculatedAi?.sampleAverage != null ? '' : srcValues[unit.key] ?? '') : srcValues[unit.key] ?? ''}
                                     noteValue={srcValues[noteLabel] ?? ''}
                                     saveInfo={saveInfoSrc?.[unit.key]}
                                     noteSaveInfo={saveInfoSrc?.[noteLabel]}
                                     disabled={fieldDisabled}
-                                    readOnly={!!aiFieldKind}
+                                    readOnly={!!aiFieldKind || !!ccsFieldKind}
+                                    valueClassName={ccsFieldKind === 'result' ? (calculatedCcs?.result === 'Pass' ? 'font-semibold text-emerald-700 disabled:opacity-100 dark:text-emerald-300' : calculatedCcs?.result === 'No pass' ? 'font-semibold text-destructive disabled:opacity-100' : undefined) : undefined}
                                     timerStartBlockedReason={unit.field.triggersPhase2 && effectivePhase === 1 ? phaseTriggerReasonFor(item) : undefined}
                                     instrumentSource={srcField}
                                     provenance={provenance}
@@ -1533,6 +1830,12 @@ export default function LabTestingDetailPage() {
                                     onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries, hasSgParam), substance)[kind]));
                                   });
                                         });
+                                        if ([MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].includes(unit.key.split('::')[0])) {
+                                          const sfx = unit.key.includes('::') ? '::' + unit.key.split('::')[1] : '';
+                                          const nextCcs = calculateCcsFromValues(nextValues, aiSubstanceFromKey(unit.key));
+                                          onUnitChange(CCS_DIFFERENCE_LABEL + sfx, nextCcs.difference == null ? '' : nextCcs.difference.toFixed(2));
+                                          onUnitChange(CCS_RESULT_LABEL + sfx, nextCcs.result);
+                                        }
                                       }
                                       // Manual edit after a pull → mark provenance as edited (once).
                                       if (scalarExtras && provenance && provenance.source === 'instrument' && String(val) !== String(provenance.rawValue ?? '')) {
@@ -1543,13 +1846,12 @@ export default function LabTestingDetailPage() {
                                     conditionalPending={isOutputMode ? false : (!!unit.field.conditionalMode && !resolved)}
                                     resolvedStandardText={isOutputMode ? undefined : resolvedStandardText}
                                     outputResult={outputResult}
-                                    headerMeta={
+                                    headerMeta={ccsFieldKind === 'result' ? <span className="text-xs text-muted-foreground">เกณฑ์ ≤ 10%</span> :
                                       labelToleranceInfo?.criteriaText ? (
                                         <span className="text-xs text-muted-foreground whitespace-pre-line">
                                           {labelToleranceInfo.criteriaText}
                                         </span>
-                                      ) : undefined
-                                    }
+                                      ) : undefined}
                                   />
                                   {labelToleranceInfo?.badge && (
                                     <div className="mt-1">
@@ -1573,7 +1875,7 @@ export default function LabTestingDetailPage() {
                             // Field-grid for one value-object (flat dict or one entry).
                             const renderEditGrid = (
                               srcValues: Record<string, unknown>,
-                              onUnitChange: (label: string, val: unknown) => void,
+                              onUnitChange: (label: string, val: unknown, options?: { autoFilled?: boolean }) => void,
                               saveInfoSrc: Record<string, FieldSaveInfo> | undefined,
                               scalarExtras: boolean,
                             ) => {
@@ -1594,7 +1896,129 @@ export default function LabTestingDetailPage() {
                                 return units.map((unit) => renderEditUnit(unit, srcValues, onUnitChange, saveInfoSrc, scalarExtras));
                               };
                               const aiSubstances = isAiParameter ? aiSubstancesForItem(item.commonName) : [];
+                              if (isAiParameter && isMancozebItem(item.commonName)) {
+                                // MANCOZEB: ใบคำนวณไทเทรต 0.1 N I2 แทนชุด Area Inj / % Sample
+                                const mczNext: Record<string, unknown> = { ...srcValues };
+                                const onMczChange = (key: string, val: unknown) => {
+                                  onUnitChange(key, val);
+                                  mczNext[key] = val;
+                                  fields.forEach((candidate) => {
+                                    if (calculatedAiFieldKind(candidate.label) !== 'ai') return;
+                                    expandAiAwareFieldForItem(candidate, item.commonName, { category: petitionCategory }, true).forEach((derivedUnit) => {
+                                      const substance = aiSubstanceFromKey(derivedUnit.key);
+                                      onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(mczNext, aiDensity(mczNext, condCtx, substance, densityEntries, hasSgParam), substance).ai));
+                                    });
+                                  });
+                                };
+                                const mczAiOnly = (field: ParameterValueField) => field.type !== 'reference' && calculatedAiFieldKind(field.label) === 'ai';
+                                const mczAiFields = fields.filter(mczAiOnly);
+                                const mczOther = fields.filter((field) => (field.type === 'reference' || !isAiSetFieldLabel(field.label)) && !mczAiOnly(field));
+                                return (
+                                  <div className="space-y-4 pl-2">
+                                    {mczOther.length > 0 && (
+                                      <section className="space-y-3 rounded-lg border border-border bg-card p-3">
+                                        <h4 className="text-base font-semibold text-foreground">ข้อมูลเพิ่มเติม</h4>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{mczOther.map(renderField)}</div>
+                                      </section>
+                                    )}
+                                    <MancozebGrid
+                                      values={srcValues}
+                                      onChange={onMczChange}
+                                      disabled={fieldDisabled}
+                                      density={aiDensity(srcValues, condCtx, 'mancozeb', densityEntries, hasSgParam)}
+                                      mobileIndex={calcSampleIndex[item.seq] ?? 0}
+                                      onMobileIndexChange={setCalcIndexFor(item.seq)}
+                                      mobileInlineNav={!hasActionBar}
+                                    />
+                                    {mczAiFields.length > 0 && (
+                                      <section className="space-y-3 rounded-lg border border-teal-200 border-l-4 border-l-teal-400 bg-teal-50 p-3 shadow-sm dark:bg-teal-950/60">
+                                        <h4 className="text-base font-semibold text-foreground">ผลวิเคราะห์</h4>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{mczAiFields.map(renderField)}</div>
+                                      </section>
+                                    )}
+                                  </div>
+                                );
+                              }
+                              if (isAiParameter && isPaclobutrazolItem(item.commonName)) {
+                                // PACLOBUTRAZOL: ตาราง Internal standard แทนชุด Area Inj / % Sample
+                                // %AI = Report %W/V ของใบคำนวณ — คำนวณใหม่ทุกครั้งที่แก้ค่าในตาราง
+                                const pbzNext: Record<string, unknown> = { ...srcValues };
+                                const onPbzChange = (key: string, val: unknown) => {
+                                  onUnitChange(key, val);
+                                  pbzNext[key] = val;
+                                  fields.forEach((candidate) => {
+                                    if (calculatedAiFieldKind(candidate.label) !== 'ai') return;
+                                    expandAiAwareFieldForItem(candidate, item.commonName, { category: petitionCategory }, true).forEach((derivedUnit) => {
+                                      const substance = aiSubstanceFromKey(derivedUnit.key);
+                                      onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(pbzNext, aiDensity(pbzNext, condCtx, substance, densityEntries, hasSgParam), substance).ai));
+                                    });
+                                  });
+                                };
+                                const aiOnly = (field: ParameterValueField) => field.type !== 'reference' && calculatedAiFieldKind(field.label) === 'ai';
+                                const pbzAiFields = fields.filter(aiOnly);
+                                return (
+                                  <div className="space-y-4 pl-2">
+                                    {/* แยกกล่องสีเหมือนสารอื่น โดยผลวิเคราะห์อยู่ใต้ตาราง Internal standard */}
+                                    {(() => {
+                                      const shown = fields.filter((field) => (field.type === 'reference' || !isAiSetFieldLabel(field.label) || isPbzAreaFieldLabel(field.label)) && !aiOnly(field));
+                                      const knownLabels = new Set<string>(AI_FIELD_SECTIONS.flatMap((section) => [...section.labels]));
+                                      return [
+                                        ...AI_FIELD_SECTIONS.filter((section) => section.title !== 'ผลวิเคราะห์').map((section) => ({ ...section, fields: shown.filter((field) => (section.labels as readonly string[]).includes(field.label)) })),
+                                        { title: 'ข้อมูลเพิ่มเติม', labels: [], className: 'border-border bg-card', fields: shown.filter((field) => !knownLabels.has(field.label)) },
+                                      ].filter((section) => section.fields.length > 0).map((section) => (
+                                        <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
+                                          <h4 className="text-base font-semibold text-foreground">{section.title}</h4>
+                                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{section.fields.map(renderField)}</div>
+                                        </section>
+                                      ));
+                                    })()}
+                                    <PaclobutrazolGrid
+                                      values={srcValues}
+                                      onChange={onPbzChange}
+                                      disabled={fieldDisabled}
+                                      petitionId={String(petition._id ?? '')}
+                                      density={aiDensity(srcValues, condCtx, 'paclobutrazol', densityEntries, hasSgParam)}
+                                      analyst={user?.name}
+                                      mobileIndex={calcSampleIndex[item.seq] ?? 0}
+                                      onMobileIndexChange={setCalcIndexFor(item.seq)}
+                                      mobileInlineNav={!hasActionBar}
+                                      header={{
+                                        sampleNo: itemSubmissionNoText(petition, item, 'lab') || petition.petitionNo,
+                                        tradeName: item.sampleName,
+                                        commonName: item.commonName,
+                                        formula: /\d+(?:\.\d+)?\s*%\s*[A-Z]{2,3}\b/i.exec(String(item.sampleName ?? ''))?.[0],
+                                      }}
+                                    />
+                                    {pbzAiFields.length > 0 && (
+                                      <section className="space-y-3 rounded-lg border border-teal-200 border-l-4 border-l-teal-400 bg-teal-50 p-3 shadow-sm dark:bg-teal-950/60">
+                                        <h4 className="text-base font-semibold text-foreground">ผลวิเคราะห์</h4>
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">{pbzAiFields.map(renderField)}</div>
+                                      </section>
+                                    )}
+                                  </div>
+                                );
+                              }
                               if (aiSubstances.length === 0) {
+                                if (isAiParameter) {
+                                  const knownLabels = new Set<string>(AI_FIELD_SECTIONS.flatMap((section) => [...section.labels]));
+                                  const sections = [
+                                    ...AI_FIELD_SECTIONS.map((section) => ({ ...section, fields: fields.filter((field) => (section.labels as readonly string[]).includes(field.label)) })),
+                                    { title: 'ข้อมูลเพิ่มเติม', labels: [], className: 'border-border bg-card', fields: fields.filter((field) => !knownLabels.has(field.label)) },
+                                  ].filter((section) => section.fields.length > 0);
+                                  return (
+                                    <div className="space-y-4 pl-2">
+                                      <p className="text-xs text-muted-foreground">ข้อมูล Standard, Area Injection, CCS และ Control Sample จะเติมให้อัตโนมัติในตัวอย่างชื่อยาเดียวกัน โดยยังแก้ไขแต่ละตัวอย่างได้</p>
+                                      {sections.map((section) => (
+                                        <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
+                                          <h4 className="text-base font-semibold text-foreground">{section.title}</h4>
+                                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                                            {section.fields.map(renderField)}
+                                          </div>
+                                        </section>
+                                      ))}
+                                    </div>
+                                  );
+                                }
                                 return (
                                   <div className={cn('grid grid-cols-1 gap-4 pl-2', isAiParameter ? 'sm:grid-cols-6' : 'sm:grid-cols-2')}>
                                     {fields.map(renderField)}
@@ -1618,25 +2042,43 @@ export default function LabTestingDetailPage() {
                                       <h4 className="text-sm font-semibold text-foreground">
                                         สารที่ {si + 1}: {substance.name}
                                       </h4>
-                                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
-                                        {unitsByField.filter(isSubstanceSetField).flatMap(({ units }) => units
+                                      {(() => {
+                                        const subUnits = unitsByField.filter(isSubstanceSetField).flatMap(({ units }) => units
                                           .filter((unit) => matchSubstanceKey(unit.substanceName ?? '') === substance.key)
-                                          .map((unit) => renderEditUnit(
-                                            calculatedAiFieldKind(unit.field.label) === 'ai'
-                                              ? unit
-                                              : { ...unit, field: { ...unit.field, label: stripAiSubstanceSuffix(unit.field.label) } },
-                                            srcValues,
-                                            onUnitChange,
-                                            saveInfoSrc,
-                                            scalarExtras,
-                                          )))}
-                                      </div>
+                                          .map((unit) => (calculatedAiFieldKind(unit.field.label) === 'ai'
+                                            ? unit
+                                            : { ...unit, field: { ...unit.field, label: stripAiSubstanceSuffix(unit.field.label) } })));
+                                        return AI_FIELD_SECTIONS.map((section) => {
+                                          const inSection = subUnits.filter((unit) => (section.labels as readonly string[]).includes(unit.field.label) || (section.title === 'ผลวิเคราะห์' && calculatedAiFieldKind(unit.field.label) === 'ai'));
+                                          if (inSection.length === 0) return null;
+                                          return (
+                                            <div key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
+                                              <h5 className="text-sm font-semibold text-foreground">{section.title}</h5>
+                                              <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                                                {inSection.map((unit) => renderEditUnit(unit, srcValues, onUnitChange, saveInfoSrc, scalarExtras))}
+                                              </div>
+                                            </div>
+                                          );
+                                        });
+                                      })()}
                                     </section>
                                   ))}
                                   {sharedFields.length > 0 && (
-                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
-                                      {sharedFields.map(renderField)}
-                                    </div>
+                                    (() => {
+                                      const knownLabels = new Set<string>(AI_FIELD_SECTIONS.flatMap((section) => [...section.labels]));
+                                      const sharedSections = [
+                                        ...AI_FIELD_SECTIONS.map((section) => ({ ...section, fields: sharedFields.filter((field) => (section.labels as readonly string[]).includes(field.label)) })),
+                                        { title: 'ข้อมูลเพิ่มเติม', labels: [], className: 'border-border bg-card', fields: sharedFields.filter((field) => !knownLabels.has(field.label)) },
+                                      ].filter((section) => section.fields.length > 0);
+                                      return sharedSections.map((section) => (
+                                        <section key={section.title} className={cn('space-y-3 rounded-lg border p-3', section.className)}>
+                                          <h4 className="text-base font-semibold text-foreground">{section.title}</h4>
+                                          <div className="grid grid-cols-1 gap-4 sm:grid-cols-6">
+                                            {section.fields.map(renderField)}
+                                          </div>
+                                        </section>
+                                      ));
+                                    })()
                                   )}
                                 </div>
                               );
@@ -1701,16 +2143,28 @@ export default function LabTestingDetailPage() {
                               );
                             }
 
-                            return renderEditGrid(
-                              phaseValues[k] ?? {},
-                              (label, val) => handleFieldChange(petition, item, param, label, val, effectivePhase),
-                              phaseSaves[k],
-                              true,
+                            const onScalarChange = (label: string, val: unknown, options?: { autoFilled?: boolean }) => handleFieldChange(petition, item, param, label, val, effectivePhase, options);
+                            // PACLOBUTRAZOL แสดงช่อง Area Inj / Average / %RSD แบบไม่แยกสาร → ใช้ key เดียวกับที่แสดง
+                            const pbzItem = isPaclobutrazolItem(item.commonName);
+                            const aiUnitKeys = isAiParameterFields(param.valueFields ?? []) && !fieldDisabled
+                              ? [...new Set(fields.flatMap((field) => expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, true)
+                                .map((unit) => (pbzItem && isPbzAreaFieldLabel(field.label) ? field.label : unit.key))))]
+                              : [];
+                            const dailyKeys = aiUnitKeys.filter((key) => DAILY_CALIBRATION_LABELS.includes(key.split('::', 1)[0]));
+                            const areaDerivedKeys = aiUnitKeys.flatMap((key) => {
+                              const kind = calculatedAiFieldKind(key.split('::', 1)[0]);
+                              return kind === 'areaAverage' || kind === 'areaRsd' ? [{ key, kind }] : [];
+                            });
+                            return (
+                              <>
+                                {dailyKeys.length > 0 && <DailyCalibrationPrefill keys={dailyKeys} values={phaseValues[k] ?? {}} onChange={onScalarChange} commonName={item.commonName ?? ''} areaDerivedKeys={areaDerivedKeys} />}
+                                {renderEditGrid(phaseValues[k] ?? {}, onScalarChange, phaseSaves[k], true)}
+                              </>
                             );
                           })()}
                           <ParameterRemarkField
                             value={remarkOf(item, param)}
-                            disabled={isLocked || viewOnly || submitting}
+                            disabled={isLocked || viewOnly || isSlipSaved(item) || submitting}
                             onSave={(remark) => saveRemark(item, param, remark)}
                           />
                         </div>
@@ -1757,7 +2211,7 @@ export default function LabTestingDetailPage() {
                               QC กรอกแล้ว
                             </Badge>
                             {param.hasPhases && (
-                              <Badge className="bg-amber-100 text-amber-800 text-[10px] font-semibold uppercase hover:bg-amber-100">
+                              <Badge className="bg-amber-50 text-amber-800 text-[10px] font-semibold uppercase hover:bg-amber-50">
                                 Phase {effectivePhase}
                               </Badge>
                             )}
@@ -1981,7 +2435,7 @@ export default function LabTestingDetailPage() {
           key={petition._id}
           petition={petition}
           side="lab"
-          items={labItems.filter((item) => matchLabParametersForItem(petition, item, allParameters, idsFor(item)).some((parameter) => parameter.scope === 'lab'))}
+          items={labItems.filter((item) => matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((parameter) => parameter.scope === 'lab'))}
           open={additionalSampleOpen}
           onOpenChange={setAdditionalSampleOpen}
           beforeSubmit={autosaves.flush}
@@ -1996,8 +2450,34 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Action buttons stay available until Lab approval. */}
-        {hasLabOwnedParams && !isLocked && (
-          <div className="fixed bottom-0 left-0 right-0 z-50 md:left-72 px-4 sm:px-6 py-3 border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+        {hasActionBar && (
+          <div className="fixed bottom-[var(--mobile-bottom-nav-h,0px)] left-0 right-0 z-50 md:bottom-0 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 py-3 border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+            {showCalcNav && activeLabItem && (
+              <Button
+                type="button"
+                variant="outline"
+                className="order-first flex-1 gap-1 px-2 md:hidden"
+                aria-label="Sample ก่อนหน้า"
+                disabled={activeCalcIndex === 0}
+                onClick={() => setCalcIndexFor(activeLabItem.seq)(activeCalcIndex - 1)}
+              >
+                <ChevronLeft className="h-4 w-4" />
+                <span className="truncate"><span className="hidden min-[430px]:inline">Sample </span>ก่อนหน้า</span>
+              </Button>
+            )}
+            {showCalcNav && activeLabItem && (
+              <Button
+                type="button"
+                variant="outline"
+                className="order-last flex-1 gap-1 px-2 md:hidden"
+                aria-label="Sample ถัดไป"
+                disabled={activeCalcIndex >= calcSampleCount - 1}
+                onClick={() => setCalcIndexFor(activeLabItem.seq)(activeCalcIndex + 1)}
+              >
+                <span className="truncate"><span className="hidden min-[430px]:inline">Sample </span>ถัดไป</span>
+                <ChevronRight className="h-4 w-4" />
+              </Button>
+            )}
             {abnormalCount > 0 && labReceivedAt(petition) && (
               <Button variant="outline" onClick={() => setAdditionalSampleOpen(true)} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}>ขอตัวอย่างเพิ่ม</Button>
             )}
@@ -2023,6 +2503,13 @@ export default function LabTestingDetailPage() {
                 </Button>
               </>
             ) : (
+              <>
+              {canSaveSlip && (
+                <Button variant="primary" onClick={handleSaveSlip} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey} className="gap-2">
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+                  บันทึกใบนำส่ง {activeSlip}
+                </Button>
+              )}
               <Button
                 variant={isComplete ? 'primary' : 'outline'}
                 onClick={isComplete ? handleSubmitResult : handleSaveDraft}
@@ -2032,8 +2519,23 @@ export default function LabTestingDetailPage() {
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
                 {isComplete ? 'บันทึก' : 'บันทึกแบบร่าง'}
               </Button>
+              </>
             )}
           </div>
+        )}
+
+        {calculationPages.length > 0 && (
+          <PrintPreviewDialog
+            open={calculationVariant !== null}
+            onOpenChange={(open) => { if (!open) setCalculationVariant(null); }}
+            docType="coa"
+            title="ใบคำนวณผลวิเคราะห์"
+            css={LAB_CALCULATION_CSS}
+          >
+            {calculationPages.map((page, index) => (
+              <LabCalculationForm key={`${page.reportNo}-${index}`} page={page} variant={calculationVariant ?? 'default'} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
+            ))}
+          </PrintPreviewDialog>
         )}
 
         <LabReasonDialog
