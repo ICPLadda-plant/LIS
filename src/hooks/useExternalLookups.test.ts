@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { productionDateAfterBatch } from './useExternalLookups';
+import { batchNumber, productionDateAfterBatch } from './useExternalLookups';
+
+describe('batchNumber', () => {
+  it('คงเลข MF เป็น Batch สำรองเมื่อ API ไม่มีคอลัมน์ Batch', () => {
+    expect(batchNumber({ prod_order_no: 'MF26120003' })).toBe('MF26120003');
+  });
+
+  it('เลือก Batch จริงก่อนเลข MF', () => {
+    expect(batchNumber({ Batch: 'B26112701', prod_order_no: 'MF26120003' })).toBe('B26112701');
+  });
+});
 
 describe('productionDateAfterBatch', () => {
   it('ดึงวันที่ผลิตจากตำแหน่งหลัง Batch แทนวันที่เปิด MF', () => {

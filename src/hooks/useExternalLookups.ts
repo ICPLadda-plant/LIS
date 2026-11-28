@@ -89,6 +89,13 @@ function positionalBatch(row: Record<string, unknown>): string {
   return candidate;
 }
 
+export function batchNumber(row: Record<string, unknown>): string {
+  return pickString(row, [
+    'batch_no', 'batchNo', 'batch', 'Batch', 'BATCH', 'batch_number', 'batchNumber',
+    'lot_no', 'lotNo', 'lot', 'LOT_NO',
+  ]) || positionalBatch(row) || pickString(row, ['prod_order_no', 'prodOrderNo', 'mf_no', 'mfNo']);
+}
+
 export function productionDateAfterBatch(row: Record<string, unknown>, batchNo: string): string | null {
   if (!batchNo) return null;
   const values = positionalValues(row);
@@ -121,17 +128,7 @@ function normalizeLotOptions(payload: unknown, source: string, cnMap: Map<string
       const rawCommonName = pickString(row, ['common_name', 'commonName', 'active_ingredient']);
       const commonName = normalizeCommonName(rawCommonName, cnMap);
       const sampleName = [productName, packsize, commonName].filter(Boolean).join(' · ');
-      const batchNo = pickString(row, [
-        'batch_no',
-        'batchNo',
-        'batch',
-        'batch_number',
-        'batchNumber',
-        'lot_no',
-        'lotNo',
-        'lot',
-        'LOT_NO',
-      ]) || positionalBatch(row);
+      const batchNo = batchNumber(row);
       const rowProductionDate = normalizeDate(
         pickString(row, ['productionDate', 'production_date', 'mfg_date', 'manufacture_date']),
       ) ?? productionDateAfterBatch(row, batchNo);
