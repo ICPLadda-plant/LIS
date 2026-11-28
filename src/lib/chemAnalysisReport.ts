@@ -174,9 +174,9 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         sentDate: buddhistDate(petition.sampleSentAt),
         sentTime: timeOf(labReceivedAt(petition)),
         importDate: petition.dept === "rm" ? buddhistDate(petition.receivedAt) : "",
-        batchNo: unique(samples.map((sample) => sample.batchNo)).join(", "),
-        testRound: unique(samples.map((sample) => sample.testRound)).join(", "),
-        importedFrom: unique(chunk.map(({ page }) => page.sample.manufacturer)).join(", "),
+        batchNo: petition.dept === "rm" ? unique(samples.map((sample) => sample.batchNo)).join(", ") : "",
+        testRound: petition.dept === "rm" ? unique(samples.map((sample) => sample.testRound)).join(", ") : "",
+        importedFrom: petition.dept === "rm" ? unique(chunk.map(({ page }) => page.sample.manufacturer)).join(", ") : "",
       },
       lab: {
         sampleNo: unique(chunk.map(({ page }) => page.sample.sampleNo)).join(", "),

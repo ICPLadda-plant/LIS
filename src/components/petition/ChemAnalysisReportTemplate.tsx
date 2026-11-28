@@ -32,7 +32,7 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-tbl .ca-group { width: 12mm; padding: 1mm 0; font-size: 12pt !important; font-weight: 400; writing-mode: vertical-rl; transform: rotate(180deg); }
 .ca-tbl .ca-rowhead { text-align: left; padding-left: 2mm; font-size: 13pt !important; overflow-wrap: normal; }
 .ca-tbl td.ca-cell { font-size: 12pt !important; overflow-wrap: anywhere; word-break: normal; }
-.ca-tbl td.ca-cell-long { font-size: 8.5pt !important; line-height: 1 !important; }
+.ca-tbl td.ca-cell-long { font-size: 11pt !important; line-height: 1.05 !important; }
 .ca-ai-row td { height: 8mm; }
 .ca-sign { display: flex; align-items: flex-end; justify-content: center; gap: 1.5mm; margin-top: 2.5mm; text-align: center; }
 .ca-sign .ca-val { flex: 0 1 48mm; min-width: 26mm; text-align: center; }
@@ -44,6 +44,7 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-qc { position: relative; margin-top: 4mm; padding: 5mm 2.5mm 0; border-top: 0.8pt solid #000; }
 .ca-qc-tag { position: absolute; top: 1mm; right: 3mm; font-size: 10pt !important; font-style: italic; }
 .ca-qc .ca-sign .ca-val { flex: 0 0 58mm; }
+.ca-sign-qc { justify-content: flex-start; }
 .ca-cb { display: inline-block; width: 5mm; height: 5mm; margin-right: 1.5mm; border: 0.8pt solid #000; vertical-align: -1mm; text-align: center; line-height: 4.5mm; font-weight: 700; }
 .ca-check-row { display: grid; grid-template-columns: 20mm 5mm 30mm minmax(0, 1fr); align-items: end; column-gap: 1.5mm; margin-top: 1.2mm; }
 .ca-check-row-simple { grid-template-columns: 5mm 25mm minmax(0, 1fr); }
@@ -133,7 +134,7 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
         <div className="ca-check-row"><span className="ca-check-heading">ผลทดสอบ</span><Check checked={Boolean(qc.passBatches)} /><span>ผ่าน Batch</span><span className="ca-val">{qc.passBatches}</span></div>
         <div className="ca-check-row"><span /><Check checked={Boolean(qc.failBatches)} /><span>ไม่ผ่าน Batch</span><span className="ca-val">{qc.failBatches}</span></div>
         <div className="ca-line"><Field grow label="หมายเหตุ" value={qc.remark} /></div>
-        <div className="ca-sign"><span>ผู้รายงาน</span><span className="ca-val">{qc.qcHeadName}</span><span>หัวหน้าฝ่ายควบคุมคุณภาพ</span></div>
+        <div className="ca-sign ca-sign-qc"><span>ผู้รายงาน</span><span className="ca-val">{qc.qcHeadName}</span><span>หัวหน้าฝ่ายควบคุมคุณภาพ</span></div>
         <div className="ca-note"><span className="ca-note-mark">•</span><span>กรณีผลวิเคราะห์สารออกฤทธิ์ (%AI) “ ไม่ผ่าน/มีปัญหา ” ขอให้สุ่มตัวอย่างในแบชนัมเบอร์เดียวกันมาใหม่</span></div>
       </div>
 
