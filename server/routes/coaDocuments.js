@@ -609,11 +609,14 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           : requestBatches.length
             ? requestBatches
             : [resolved];
+        const requestedInventoryDate = source.status === EXTERNAL_COA_STATUS && sourceData.stockCandidates.length
+          ? resolved.productionDate
+          : '';
         return batches.map((batch) => ({
           ...sample,
           lotNo: batch.lotNo || sample.lotNo,
           batchNo: batch.batchNo || sample.batchNo,
-          productionDate: confirmedLabelDate || batch.productionDate || sample.productionDate,
+          productionDate: requestedInventoryDate || confirmedLabelDate || batch.productionDate || sample.productionDate,
         }));
       }),
     };

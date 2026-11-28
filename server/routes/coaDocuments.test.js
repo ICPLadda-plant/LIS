@@ -586,6 +586,32 @@ test('ERP enrichment applies one confirmed label date to every requested Batch',
   ]);
 });
 
+test('ERP enrichment keeps the inventory date when production requests provide multiple Batches', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    CompanySource: 'ICPL', SaleOrderNo: 'SO26040060', Line: 10000, ItemNo: 'FC-NATE-15',
+    TradeName: 'นาเต้', CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR',
+    ShipmentDate: '2026-11-26', remark: 'ส่งของพร้อมเอกสาร COA',
+  }]);
+  const enriched = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [{
+      item_no: 'FC-NATE-15', lot_no: 'FG261128-006',
+      registering_date: '2026-11-28T00:00:00.000Z', stock_qty: 4365,
+    }],
+    mfRows: [],
+  }, [{
+    updatedAt: '2026-11-28',
+    items: [
+      { itemNo: 'FC-NATE-15', batchNo: '26S-ANF1.5+24D3.76-458', productionDate: '2026-11-26' },
+      { itemNo: 'FC-NATE-15', batchNo: '26S-ANF1.5+24D3.76-459', productionDate: '2026-11-26' },
+    ],
+  }]);
+
+  assert.deepEqual(enriched[0].sampleSnapshots.map((sample) => [sample.batchNo, sample.productionDate]), [
+    ['26S-ANF1.5+24D3.76-458', '2026-11-28'],
+    ['26S-ANF1.5+24D3.76-459', '2026-11-28'],
+  ]);
+});
+
 test('externalCoaRowsToDocuments applies the confirmed Lot Description Batch and production date', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',
