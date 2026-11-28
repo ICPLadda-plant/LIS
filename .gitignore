@@ -51,3 +51,7 @@ server/scripts/backups/
 
 actions-runner-LIS
 app.html
+
+# ไฟล์ที่สร้างจาก harness ทดสอบการพิมพ์ (tests/manual/print-capture.mjs, print-to-pdf.mjs)
+tests/manual/captured-print.*
+tests/manual/debug-*.png
