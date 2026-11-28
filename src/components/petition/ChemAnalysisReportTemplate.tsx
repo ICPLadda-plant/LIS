@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
+import FitToBox from "@/components/petition/FitToBox";
 import { CHEM_REPORT_SAMPLES_PER_SHEET, type ChemReportSheet } from "@/lib/chemAnalysisReport";
 import { A4_PRINT_FONT_FAMILY } from "@/lib/printConfig";
 
@@ -57,12 +58,11 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-final .ca-tag { width: 100%; top: 0; left: 0; padding: 0.5mm 1mm; border-bottom: 0.8pt solid #000; text-align: center; font-size: 12pt !important; font-weight: 700; font-style: italic; }
 .ca-final-body { padding-top: 3mm; }
 .ca-foot { margin-top: auto; padding-top: 1.5mm; text-align: left; font-size: 9pt !important; }
+.ca-fit-outer { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 100%; }
+.ca-fit-col { display: flex; flex-direction: column; }
 @media screen { .ca-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
 @media print {
   .ca-box, .ca-lab, .ca-qc, .ca-tbl tr { break-inside: avoid; page-break-inside: avoid; }
-  /* ขนาดคงที่ 297mm ใช้แค่โชว์หน้าจอ ตอนพิมพ์ต้องปล่อยสูงตามเนื้อหาจริง ไม่งั้น Chrome
-     ที่เปิด Headers and footers (กินพื้นที่หัว-ท้ายกระดาษ) จะดันกล่องที่ตรึง 297mm ล้นไปหน้า 2 */
-  .ca-page { height: auto; min-height: 0; overflow: visible; }
 }
 `;
 
@@ -84,6 +84,7 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
   const columns = Array.from({ length: CHEM_REPORT_SAMPLES_PER_SHEET }, (_, index) => lab.samples[index]);
   return (
     <section className="ca-page">
+      <FitToBox className="ca-fit-outer" contentClassName="ca-fit-col">
       <div className="ca-head">
         <div className="ca-brand">
           <img className="ca-logo" src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
@@ -153,6 +154,7 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
       </div>
 
       <div className="ca-foot">F-CHM-01-01 Rev 04 : 24/03/65</div>
+      </FitToBox>
     </section>
   );
 }
