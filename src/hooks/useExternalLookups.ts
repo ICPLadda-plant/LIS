@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from '@/lib/api';
 import { buildOverrideMap, normalizeCommonName } from '@/lib/commonNameOverride';
 import type { CommonNameOverrideRow } from '@/lib/commonNameOverride';
+import { productionDateFromLotNo } from '@/lib/coaLot';
 import {
   appendMfDateNote,
   mergeMfItemRows,
@@ -78,6 +79,8 @@ function positionalValues(row: Record<string, unknown>): unknown[] {
 
 function positionalBatch(row: Record<string, unknown>): string {
   const values = positionalValues(row);
+  const fgBatch = values.find((value) => /^FG\d{6}(?:-|$)/i.test(String(value ?? '').trim()));
+  if (fgBatch) return String(fgBatch).trim();
   const productName = pickString(row, ['prod_descript', 'product_name', 'item_name', 'trade_name', 'name', 'description']);
   const productIndex = productName ? values.findIndex((value) => String(value ?? '').trim() === productName) : -1;
   const dateIndex = values.findIndex((value, index) => index > productIndex && /^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]|$)/.test(String(value ?? '').trim()));
@@ -108,6 +111,12 @@ export function productionDateAfterBatch(row: Record<string, unknown>, batchNo: 
   return null;
 }
 
+export function productionDateForMfRow(row: Record<string, unknown>, batchNo: string): string | null {
+  return productionDateFromLotNo(batchNo)
+    || normalizeDate(pickString(row, ['productionDate', 'production_date', 'mfg_date', 'manufacture_date']))
+    || productionDateAfterBatch(row, batchNo);
+}
+
 function normalizeDate(value: string): string | null {
   return normalizeMfDate(value);
 }
@@ -129,9 +138,7 @@ function normalizeLotOptions(payload: unknown, source: string, cnMap: Map<string
       const commonName = normalizeCommonName(rawCommonName, cnMap);
       const sampleName = [productName, packsize, commonName].filter(Boolean).join(' · ');
       const batchNo = batchNumber(row);
-      const rowProductionDate = normalizeDate(
-        pickString(row, ['productionDate', 'production_date', 'mfg_date', 'manufacture_date']),
-      ) ?? productionDateAfterBatch(row, batchNo);
+      const rowProductionDate = productionDateForMfRow(row, batchNo);
       const mfBefore = normalizeDate(pickString(row, ['MF_Before']));
       const mfLasted = normalizeDate(pickString(row, ['MF_Lasted'])) ?? rowProductionDate;
       const itemNo = pickString(row, ['item_no', 'itemNo', 'code', 'short_dm1_code']);
