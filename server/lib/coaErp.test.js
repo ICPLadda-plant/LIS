@@ -601,6 +601,27 @@ test('FG request uses the production date from matching inventory Batch', () => 
   assert.equal(result.sample.productionDate, '2026-10-20');
 });
 
+test('ERP COA request keeps the requested Batch but uses inventory registering date', () => {
+  const source = {
+    status: 'requested',
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{
+      itemSeq: 10000, sampleId: 'FC-NATE-15', sampleName: 'นาเต้',
+      commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', batchNo: '26S-ANF1.5+24D3.76-458',
+    }],
+    externalCoaRequest: { itemNo: 'FC-NATE-15', shipmentDate: '2026-11-26' },
+  };
+  const result = sampleFromSources(source, [{
+    item_no: 'FC-NATE-15', lot_no: 'FG261128-006',
+    registering_date: '2026-11-28T00:00:00.000Z', stock_qty: 4365,
+  }], [], {
+    itemNo: 'FC-NATE-15', batchNo: '26S-ANF1.5+24D3.76-458', productionDate: '2026-11-26',
+  });
+
+  assert.equal(result.sample.batchNo, '26S-ANF1.5+24D3.76-458');
+  assert.equal(result.sample.productionDate, '2026-11-28');
+});
+
 test('finished-good COA request can use the matching bulk production batch and date by common name', () => {
   const source = {
     sampleSnapshots: [{ sampleName: 'กะรัต 35', commonName: 'CYPERMETHRIN 35% W/V EC' }],

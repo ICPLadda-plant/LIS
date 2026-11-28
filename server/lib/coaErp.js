@@ -1091,11 +1091,15 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const petitionStockProductionDate = petitionStock
     ? lotSnapshot(lotFromRow(petitionStock), productionDateFromRow(petitionStock)).productionDate
     : '';
+  const requestedInventoryProductionDate = source?.status === 'requested' && source?.externalCoaRequest
+    ? erpStockProductionDate
+    : '';
   const erpProductionDate = strictLotDescriptionDate
     ? lotDescriptionErpLot?.productionDate || ''
     : erpRequestLot
-      ? erpRequestProductionDate || erpStockProductionDate || normalizeIsoDate(mfDate)
-      : authoritativeErpLot?.productionDate
+      ? requestedInventoryProductionDate || erpRequestProductionDate || normalizeIsoDate(mfDate)
+      : requestedInventoryProductionDate
+        || authoritativeErpLot?.productionDate
         || requestedFgInventoryDate
         || erpRequestProductionDate
         || petitionStockProductionDate
