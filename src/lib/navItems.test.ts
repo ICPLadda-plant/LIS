@@ -39,6 +39,7 @@ describe("NAV_ITEMS", () => {
       ),
     ).toBe(true);
     expect(PAGE_ITEMS.some((item) => item.path === "/coa/:id")).toBe(true);
+    expect(PAGE_ITEMS.some((item) => item.path === "/coa/trend" && item.label === "เทรนด์ COA")).toBe(true);
   });
 
   it("includes Full spec in the main nav", () => {

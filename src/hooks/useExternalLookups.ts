@@ -69,12 +69,15 @@ function pickString(row: Record<string, unknown>, keys: string[]): string {
   return '';
 }
 
+function positionalValues(row: Record<string, unknown>): unknown[] {
+  if (Array.isArray(row.values)) return row.values;
+  return Object.keys(row).every((key) => /^\d+$/.test(key))
+    ? Object.keys(row).sort((a, b) => Number(a) - Number(b)).map((key) => row[key])
+    : [];
+}
+
 function positionalBatch(row: Record<string, unknown>): string {
-  const values = Array.isArray(row.values)
-    ? row.values
-    : Object.keys(row).every((key) => /^\d+$/.test(key))
-      ? Object.keys(row).sort((a, b) => Number(a) - Number(b)).map((key) => row[key])
-      : [];
+  const values = positionalValues(row);
   const productName = pickString(row, ['prod_descript', 'product_name', 'item_name', 'trade_name', 'name', 'description']);
   const productIndex = productName ? values.findIndex((value) => String(value ?? '').trim() === productName) : -1;
   const dateIndex = values.findIndex((value, index) => index > productIndex && /^\d{4}[-/]\d{1,2}[-/]\d{1,2}(?:[T\s]|$)/.test(String(value ?? '').trim()));
@@ -84,6 +87,25 @@ function positionalBatch(row: Record<string, unknown>): string {
   if (!candidate || candidateIndex >= dateIndex || /^MF[A-Z0-9-]+$/i.test(candidate)) return '';
   if (/^\d+(?:\.\d+)?$/.test(candidate) && !/^0\d{2,}$/.test(candidate)) return '';
   return candidate;
+}
+
+export function batchNumber(row: Record<string, unknown>): string {
+  return pickString(row, [
+    'batch_no', 'batchNo', 'batch', 'Batch', 'BATCH', 'batch_number', 'batchNumber',
+    'lot_no', 'lotNo', 'lot', 'LOT_NO',
+  ]) || positionalBatch(row) || pickString(row, ['prod_order_no', 'prodOrderNo', 'mf_no', 'mfNo']);
+}
+
+export function productionDateAfterBatch(row: Record<string, unknown>, batchNo: string): string | null {
+  if (!batchNo) return null;
+  const values = positionalValues(row);
+  const batchIndex = values.findIndex((value) => String(value ?? '').trim() === batchNo);
+  if (batchIndex < 0) return null;
+  for (const value of values.slice(batchIndex + 1)) {
+    const date = normalizeDate(String(value ?? '').trim());
+    if (date) return date;
+  }
+  return null;
 }
 
 function normalizeDate(value: string): string | null {
@@ -106,20 +128,10 @@ function normalizeLotOptions(payload: unknown, source: string, cnMap: Map<string
       const rawCommonName = pickString(row, ['common_name', 'commonName', 'active_ingredient']);
       const commonName = normalizeCommonName(rawCommonName, cnMap);
       const sampleName = [productName, packsize, commonName].filter(Boolean).join(' · ');
-      const batchNo = pickString(row, [
-        'batch_no',
-        'batchNo',
-        'batch',
-        'batch_number',
-        'batchNumber',
-        'lot_no',
-        'lotNo',
-        'lot',
-        'LOT_NO',
-      ]) || positionalBatch(row);
+      const batchNo = batchNumber(row);
       const rowProductionDate = normalizeDate(
-        pickString(row, ['productionDate', 'production_date', 'mfg_date', 'manufacture_date', 'create_date']),
-      );
+        pickString(row, ['productionDate', 'production_date', 'mfg_date', 'manufacture_date']),
+      ) ?? productionDateAfterBatch(row, batchNo);
       const mfBefore = normalizeDate(pickString(row, ['MF_Before']));
       const mfLasted = normalizeDate(pickString(row, ['MF_Lasted'])) ?? rowProductionDate;
       const itemNo = pickString(row, ['item_no', 'itemNo', 'code', 'short_dm1_code']);
@@ -135,7 +147,7 @@ function normalizeLotOptions(payload: unknown, source: string, cnMap: Map<string
         sampleName,
         batchNo,
         itemNo,
-        productionDate: mfLasted,
+        productionDate: rowProductionDate,
         MF_Before: mfBefore,
         MF_Lasted: mfLasted,
         packageUnit: packsize,

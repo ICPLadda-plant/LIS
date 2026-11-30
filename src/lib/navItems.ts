@@ -72,5 +72,6 @@ export const PAGE_ITEMS: NavItem[] = [
   { icon: FlaskConical, label: "Lab Testing Detail", path: "/lab-testing/:id" },
   { icon: Monitor, label: "Lab Queue TV", path: "/queue/lab" },
   { icon: Monitor, label: "QC Queue TV", path: "/queue/qc" },
+  { icon: FileBarChart, label: "เทรนด์ COA", path: "/coa/trend" },
   { icon: FileCheck2, label: "รายละเอียด COA", path: "/coa/:id" },
 ];
