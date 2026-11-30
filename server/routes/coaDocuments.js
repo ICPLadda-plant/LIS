@@ -583,7 +583,6 @@ function externalCoaRowsToDocuments(payload) {
 function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petitions = [], labRequests = []) {
   const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
   const mfRows = Array.isArray(references.mfRows) ? references.mfRows : [];
-  if (!stockRows.length && !mfRows.length) return documents;
 
   return documents.map((source) => {
     const samples = source.sampleSnapshots || [];
@@ -591,6 +590,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
     return {
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
+        if (sample.batchNo && sample.productionDate) return [sample];
         const sampleSource = { ...source, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (
@@ -734,7 +734,6 @@ async function fetchExternalCoaDocuments() {
         throw error;
       }
       externalCoaDocumentsCache = externalCoaRowsToDocuments(payload);
-      await persistExternalCoaDocuments(externalCoaDocumentsCache);
       return externalCoaDocumentsCache;
     } catch (error) {
       lastError = error;
@@ -1134,6 +1133,7 @@ router.get('/', async (req, res) => {
       console.warn('[coa-documents] Density sync failed:', error.message);
       return externalRowsWithCurrentBatch;
     });
+    if (enrichedExternalRows.length) await persistExternalCoaDocuments(enrichedExternalRows);
     const linkedExternalRequests = externalRows.length
       ? (await CoaDocument.find({
           'externalCoaRequest.saleOrderNo': { $in: externalRows.map((row) => row.externalCoaRequest.saleOrderNo) },

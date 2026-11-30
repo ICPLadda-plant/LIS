@@ -635,6 +635,40 @@ test('ERP enrichment uses the exact MF item formulation before pairing trade nam
   assert.equal(enriched.sampleSnapshots[0].batchNo, '26S-ANF1.5+24D3.76-B-115');
 });
 
+test('ERP enrichment keeps Batch and production date from LIS when Stock and MF are unavailable', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-LIS-PERSISTED', Line: 10000, ItemNo: 'ITEM-A', TradeName: 'Trade A',
+    CommonName: 'PRODUCT A', ShipmentDate: '2026-11-30', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [], mfRows: [],
+  }, [{
+    updatedAt: '2026-11-30',
+    items: [{ itemNo: 'ITEM-A', commonName: 'PRODUCT A', batchNo: 'BATCH-001', productionDate: '2026-11-29' }],
+  }]);
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, 'BATCH-001');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-29');
+});
+
+test('persisted ERP Batch rows stay stable when enrichment runs again', () => {
+  const source = {
+    status: 'requested', selectedItemSeqs: [10000], externalCoaRequest: { itemNo: 'ITEM-A' },
+    sampleSnapshots: [
+      { itemSeq: 10000, sampleId: 'ITEM-A', batchNo: 'BATCH-001', productionDate: '2026-11-29' },
+      { itemSeq: 10000, sampleId: 'ITEM-A', batchNo: 'BATCH-002', productionDate: '2026-11-29' },
+    ],
+  };
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {}, [{
+    items: [
+      { itemNo: 'ITEM-A', batchNo: 'BATCH-001', productionDate: '2026-11-29' },
+      { itemNo: 'ITEM-A', batchNo: 'BATCH-002', productionDate: '2026-11-29' },
+    ],
+  }]);
+
+  assert.deepEqual(enriched.sampleSnapshots, source.sampleSnapshots);
+});
+
 test('ERP request list never shows an MF date without its Batch', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MISSING-BATCH', Line: 10000, ItemNo: 'ITEM-A',
