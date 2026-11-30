@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { isLabAwaitingSgConfirmation, isWaterFormulationItem, readSgReading } = require('./sgConfirmation');
+const { isForcedWwReportingItem, isLabAwaitingSgConfirmation, isWaterFormulationItem, readSgReading } = require('./sgConfirmation');
 
 const waterItem = { seq: 1, sampleName: 'ไซเปอร์', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: '26S-CYP-001', sendToLab: true, sendToQc: true };
 const petition = (overrides = {}) => ({ status: 'sampleSent', submittedBy: { department: 'LDI' }, items: [waterItem], ...overrides });
@@ -10,6 +10,13 @@ test('water formulation detection mirrors the frontend', () => {
   assert.equal(isWaterFormulationItem({ commonName: 'THIAMETHOXAM 25% WG' }), false);
   assert.equal(isWaterFormulationItem({ commonName: 'ABAMECTIN 1.8% W/V' }), false);
   assert.equal(isWaterFormulationItem({ commonName: 'X', formulation: 'w/v' }), true);
+});
+
+test('forces %w/w reporting for SAND-named products and the ANILOFOS+2,4-D BE combo', () => {
+  assert.equal(isForcedWwReportingItem({ commonName: 'BROMADIOLONE 0.005% W/W SAND GRANULE' }), true);
+  assert.equal(isForcedWwReportingItem({ commonName: 'ANILOFOS 27.84% + 2,4-D BE 66.55%' }), true);
+  assert.equal(isForcedWwReportingItem({ commonName: 'CYPERMETHRIN 25% W/V EC' }), false);
+  assert.equal(isWaterFormulationItem({ commonName: 'ANILOFOS 27.84% + 2,4-D BE 66.55%', formulation: 'W/V' }), false);
 });
 
 test('Lab does not wait for the ถพ. confirmation of water samples', () => {
