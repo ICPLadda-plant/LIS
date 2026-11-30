@@ -168,6 +168,20 @@ export function isControlSampleLabel(label: string) {
   return CONTROL_LABELS.has(label.trim());
 }
 
+// เกณฑ์ต่ำสุด-สูงสุดของ Control sample ตามชื่อยา (ไม่สน % / สูตร)
+const CONTROL_RANGES: Record<string, [string, string]> = {
+  acetochlor: ['49.51', '52.60'], ametryn: ['42.58', '46.27'], anilofos: ['30.41', '33.33'],
+  bifenthrin: ['10.89', '11.34'], bromadiolone: ['0.24692', '0.27363'], butachlor: ['53.71', '60.90'],
+  cartaphcl: ['3.62', '4.51'], cypermethrin: ['10.81', '13.09'], fenobucarb: ['49.51', '52.60'],
+  fipronil: ['4.68', '5.08'], glufosinateammonium: ['14.32', '14.82'], glyphosate: ['28.92', '32.39'],
+  omethoate: ['46.46', '50.85'], oxadiazon: ['25.60', '27.53'], propanil: ['34.10', '35.83'],
+};
+
+/** "ACETOCHLOR 50% EC" / "acetochlor" → ['49.51', '52.60'] */
+export function controlRangeFor(name: string): [string, string] | undefined {
+  return CONTROL_RANGES[name.split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, '')];
+}
+
 export function calculatedAiFieldKind(label: string): keyof AiCalculationResult | null {
   const normalized = label.trim().toLowerCase();
   if (/^%?ai(?:\s*[-—:]|$)|%ai\s*(result|ผลลัพธ์)/i.test(normalized)) return 'ai';

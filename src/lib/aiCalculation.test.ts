@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
+import { calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
+
+describe('controlRangeFor', () => {
+  it('matches by substance name only, ignoring % and formulation', () => {
+    expect(controlRangeFor('ACETOCHLOR 50% EC')).toEqual(['49.51', '52.60']);
+    expect(controlRangeFor('bromadiolone')).toEqual(['0.24692', '0.27363']);
+    expect(controlRangeFor('Cartap HCl 4% GR')).toEqual(['3.62', '4.51']);
+    expect(controlRangeFor('GLUFOSINATE AMMONIUM 15% SL')).toEqual(['14.32', '14.82']);
+    expect(controlRangeFor('PACLOBUTRAZOL 25% SC')).toBeUndefined();
+  });
+});
 
 describe('calculateAi', () => {
   it('calculates separate averages, sample RSD and AI using density', () => {
