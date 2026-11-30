@@ -769,6 +769,18 @@ test('enrichExternalCoaDocumentsWithHistory fills every sale-order line independ
   ]);
 });
 
+test('production petition lookup includes every item in a grouped sale order', () => {
+  const [source] = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-MULTI-PRODUCTION', Line: 10000, ItemNo: 'ITEM-A', CommonName: 'PRODUCT A', remark: 'COA' },
+    { SaleOrderNo: 'SO-MULTI-PRODUCTION', Line: 20000, ItemNo: 'RSPH-BML0_005-RD', CommonName: 'BROMADIOLONE 0.005% W/W (PUBLIC HEALTH)', remark: 'COA' },
+  ]);
+  const clauses = router.productionPetitionMatchClausesForExternalRows([source]);
+
+  assert.equal(clauses.length, 4);
+  assert.match(String(clauses[2]['items.itemNo']), /RSPH-BML0_005-RD/);
+  assert.match(String(clauses[3]['items.commonName']), /BROMADIOLONE/);
+});
+
 test('externalCoaRowsToDocuments reads the production date from ERP Lot No.', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26040022',

@@ -684,6 +684,13 @@ function enrichExternalCoaDocumentsWithHistory(documents, historyDocuments) {
   });
 }
 
+function productionPetitionMatchClausesForExternalRows(rows) {
+  return rows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => [
+    sample.sampleId ? { 'items.itemNo': exactTrimmedRegex(sample.sampleId) } : null,
+    sample.commonName ? { 'items.commonName': commonNameRegex(sample.commonName) } : null,
+  ].filter(Boolean)));
+}
+
 async function enrichExternalCoaDocumentsWithDensity(documents) {
   if (mongoose.connection.readyState !== 1) return documents;
   const batches = [...new Set(documents.flatMap((doc) => (
@@ -1081,13 +1088,7 @@ router.get('/', async (req, res) => {
       erpReferencesPromise,
       shouldFetchExternal ? ExternalCoaRequestDismissal.find({}).select({ externalRequestId: 1 }).lean() : Promise.resolve([]),
     ]);
-    const productionPetitionMatchClauses = externalRows.flatMap((row) => {
-      const sample = row.sampleSnapshots?.[0] || {};
-      return [
-        sample.sampleId ? { 'items.itemNo': exactTrimmedRegex(sample.sampleId) } : null,
-        sample.commonName ? { 'items.commonName': commonNameRegex(sample.commonName) } : null,
-      ].filter(Boolean);
-    });
+    const productionPetitionMatchClauses = productionPetitionMatchClausesForExternalRows(externalRows);
     const productionPetitions = productionPetitionMatchClauses.length
       ? await Petition.find({
         status: { $ne: 'rejected' },
@@ -1096,7 +1097,7 @@ router.get('/', async (req, res) => {
       : [];
     const dismissedExternalIds = new Set(dismissedExternalRows.map((row) => row.externalRequestId));
     const externalItemNos = [...new Set(externalRows
-      .map((row) => row.externalCoaRequest?.itemNo)
+      .flatMap((row) => (row.sampleSnapshots || []).map((sample) => sample.sampleId))
       .filter(Boolean))];
     const productionLabRequests = productionPetitions.length
       ? await labRequestsForPetitionIds(productionPetitions.map((petition) => petition._id))
@@ -1920,6 +1921,7 @@ module.exports.externalCoaRowsToDocuments = externalCoaRowsToDocuments;
 module.exports.enrichExternalCoaDocumentsWithErpLots = enrichExternalCoaDocumentsWithErpLots;
 module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaDocuments;
 module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocumentsWithHistory;
+module.exports.productionPetitionMatchClausesForExternalRows = productionPetitionMatchClausesForExternalRows;
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;
 module.exports.sortCoaRows = sortCoaRows;
 module.exports.fetchExternalCoaDocuments = fetchExternalCoaDocuments;
