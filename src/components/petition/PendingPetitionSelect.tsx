@@ -23,7 +23,9 @@ function batchInfo(p: Petition, key: string): string {
 
 /** Dropdown เลือกงานที่รอรับ ใช้คู่กับช่องพิมพ์เลขและการสแกน QR ใน popup รับงาน */
 export default function PendingPetitionSelect({ petitions, onPick, placeholder, side }: Props) {
-  const newestFirst = [...petitions].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
+  // งานที่ยังไม่ถูกสแกนส่ง (กำลังส่งตัวอย่าง) ยังไม่ขึ้นใน Dropdown ของทั้ง Lab และ QC
+  const scanned = petitions.filter((p) => p.status !== 'deliveringQC' || !!p.sampleSentAt);
+  const newestFirst = [...scanned].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
   const options = newestFirst.flatMap((p) => {
     const labels = side ? pendingSideLabels(p, side) : [];
     if (!labels.length) return [{ key: p._id, value: p.petitionNo, title: p.petitionNo, info: batchInfo(p, '') }];

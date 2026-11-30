@@ -314,6 +314,21 @@ router.get('/', async (req, res) => {
     }
     // ค่าเริ่มต้นซ่อนคำร้องเฉพาะ Admin; admin ขอดูแยกด้วย ?adminOnly=true
     const viewerAdmin = await viewerIsAdmin(req);
+    // ?cancelled=true (admin เท่านั้น) → รายการที่ถูกยกเลิก (ลบแบบซ่อน) พร้อมเหตุผลและผู้ยกเลิก
+    if (req.query.cancelled === 'true') {
+      if (!viewerAdmin) return res.status(403).json({ error: { message: 'เฉพาะ Admin' } });
+      const cq = { deletedAt: { $ne: null }, 'cancellation.reason': { $exists: true } };
+      if (search) {
+        const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+        cq.$or = [{ petitionNo: rx }, { 'productionWorkflow.requestNo': rx }, { 'submittedBy.name': rx }, { 'items.batchNo': rx }, { 'items.sampleName': rx }, { 'cancellation.by': rx }];
+      }
+      const opts = { withDeleted: true };
+      const [rows, cTotal] = await Promise.all([
+        Petition.find(cq).setOptions(opts).sort({ deletedAt: -1 }).skip((page - 1) * limit).limit(limit),
+        Petition.countDocuments(cq).setOptions(opts),
+      ]);
+      return res.json({ items: rows.map((d) => d.toObject()), total: cTotal, page, limit });
+    }
     Object.assign(q, req.query.adminOnly === 'true' && viewerAdmin ? { adminOnly: true } : NOT_ADMIN_ONLY);
     if (andConditions.length === 1) Object.assign(q, andConditions[0]);
     else if (andConditions.length > 1) q.$and = andConditions;

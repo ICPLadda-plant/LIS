@@ -147,6 +147,8 @@ interface PetitionListParams {
   submitterDepartment?: string;
   /** เฉพาะคำร้อง PACLOBUTRAZOL ที่เห็นเฉพาะ Admin (server ซ่อนจากคนอื่นเสมอ) */
   adminOnly?: boolean;
+  /** เฉพาะ Admin: รายการที่ถูกยกเลิก */
+  cancelled?: boolean;
 }
 interface PetitionListResponse {
   items: Petition[];
@@ -187,6 +189,7 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     if (params.submitterGroup) sp.set('submitterGroup', params.submitterGroup);
     if (params.submitterDepartment) sp.set('submitterDepartment', params.submitterDepartment);
     if (params.adminOnly) sp.set('adminOnly', 'true');
+    if (params.cancelled) sp.set('cancelled', 'true');
     return sp.toString();
   })();
 

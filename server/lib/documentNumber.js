@@ -74,6 +74,8 @@ async function nextDocumentNumber(docType, Model, numField) {
   const scanPrefix = buildScanPrefix(cfg, now);
   const last = await Model.findOne({ [numField]: new RegExp(`^${escapeRegex(scanPrefix)}`) })
     .sort({ [numField]: -1 })
+    // นับเลขของเอกสารที่ถูกยกเลิก/ลบแบบซ่อนด้วย เลขที่ยกเลิกแล้วจะได้ไม่ถูกออกซ้ำ
+    .setOptions({ withDeleted: true })
     .lean();
   const nextSeq = last ? Number(last[numField].slice(scanPrefix.length)) + 1 : 1;
   return `${scanPrefix}${String(nextSeq).padStart(cfg.seqPadding, '0')}`;

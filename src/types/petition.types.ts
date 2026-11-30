@@ -272,6 +272,9 @@ interface PetitionBase {
   assignedMachines?: PetitionAssignedMachine[];
   prodOrderNos?: string[];
   productionWorkflow?: ProductionWorkflow;
+  deletedAt?: string | null;
+  deletedBy?: string;
+  cancellation?: { reason?: string; by?: string; at?: string };
   sampleSentAt?: string | null;
   receivedAt?: string | null;
   receivedBy?: string;
