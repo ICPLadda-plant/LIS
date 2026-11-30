@@ -149,7 +149,7 @@ function AiSectionHeading({ section, compact = false }: { section: AiSectionMeta
             {section.step}
           </span>
         )}
-        <h4 className={cn(compact ? 'text-sm' : 'text-base', 'font-semibold text-foreground')}>{section.title}</h4>
+        <h4 className={cn(compact ? 'text-sm' : 'text-lg', 'font-semibold text-foreground')}>{section.title}</h4>
       </div>
       {section.hint && <p className="text-sm text-muted-foreground">{section.hint}</p>}
     </div>
