@@ -398,7 +398,7 @@ function TestField({
 
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-20">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-10">
         <label className="text-sm font-medium text-foreground">
           {field.label}
           {field.unit && <span className="text-muted-foreground font-normal ml-1">({field.unit})</span>}
@@ -1837,7 +1837,7 @@ export default function LabTestingDetailPage() {
                                 }
                                 return (
                                   <div key={unit.key} className={cn(aiGridClass(unit.field.label), 'space-y-1')}>
-                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-20">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-10">
                                       <label className="text-sm font-medium text-foreground" htmlFor={`std-no-${unit.key}`}>{unit.field.label}</label>
                                     </div>
                                     <input
