@@ -24,6 +24,8 @@ const qcTestResultSchema = new mongoose.Schema(
     remarkAt:      { type: Date },
     enteredBy:     { name: String, email: String },
     enteredAt:     { type: Date },
+    // เวลาที่ช่องค่าประจำวัน (r / Mid-level / CCS / Area Inj / Control) ถูกกรอกหรือถูกเติมให้ครั้งล่าสุด
+    calibStamps:   { type: [{ _id: false, label: String, at: Date, auto: Boolean }], default: undefined },
     updatedBy:     { name: String, email: String },
     updatedAt:     { type: Date },
   },

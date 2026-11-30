@@ -308,6 +308,18 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
 });
 
 // GET /api/qc-results/daily-calibration
+const CALIB_BASE_LABELS = ["ค่า correlation coefficient ( r ) ที่ได้", "mid-level standard conc. (mg/ml)", "ccs conc. (mg/ml)", "area inj.1", "area inj.2", "area inj.3", "control sample", "control ช่วงต่ำสุด", "control ช่วงสูงสุด"];
+const isCalibLabel = (label) => CALIB_BASE_LABELS.includes(String(label).split("::", 1)[0].trim().toLowerCase());
+const bkkDayStart = () => {
+  const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
+  return new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
+};
+// ค่าประจำวันที่กรอก/เติมก่อนวันนี้ (เวลาไทย) ถือว่าเก่า; ผลเก่าที่ไม่มี stamp ใช้เวลา enteredAt แทน
+const isStaleCalib = (doc, label, dayStart) => {
+  const stamp = (doc.calibStamps || []).find((s) => s.label === label);
+  const at = stamp?.at ?? doc.enteredAt;
+  return !at || new Date(at) < dayStart;
+};
 // ค่า r / Mid-level Standard / CCS Conc. ที่กรอกไว้แล้วในวันนี้ (เวลาไทย) — ครั้งแรกของวันต้องกรอกเอง
 // คืน { [label]: { any, bySubstance: { [สาร]: ค่า } } } โดยเลือกค่าแรกของวัน (ผลที่เริ่มกรอกวันนี้ เรียงเก่าสุดก่อน)
 router.get("/daily-calibration", async (req, res) => {
@@ -332,6 +344,7 @@ router.get("/daily-calibration", async (req, res) => {
       for (const [key, raw] of Object.entries(flattenLegacyDottedValues(doc.values) || {})) {
         const value = String(raw ?? "").trim();
         if (!value) continue;
+        if (isCalibLabel(key) && isStaleCalib(doc, key, dayStart)) continue;
         const [base, substance = ""] = key.split("::");
         const label = LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
         if (!label) continue;
@@ -371,9 +384,19 @@ router.get("/by-petitions", async (req, res) => {
 router.get("/:petitionId", async (req, res) => {
   try {
     const results = await QCTestResult.find({ petitionId: req.params.petitionId }).lean();
+    const petition = await Petition.findById(req.params.petitionId).select("status").lean().catch(() => null);
+    const open = petition && !["approved", "rejected"].includes(petition.status);
+    const dayStart = bkkDayStart();
+    // คำร้องที่ยังไม่ปิด: ซ่อนค่าประจำวันที่เป็นของวันก่อน ๆ เพื่อให้หน้าเว็บเติมค่าของวันนี้แทน (หรือเว้นว่างให้กรอก)
+    const freshValues = (result) => {
+      const values = flattenLegacyDottedValues(result.values) || {};
+      if (!open) return values;
+      for (const key of Object.keys(values)) if (isCalibLabel(key) && isStaleCalib(result, key, dayStart)) delete values[key];
+      return values;
+    };
     res.json(results.map((result) => ({
       ...result,
-      values: flattenLegacyDottedValues(result.values),
+      values: freshValues(result),
       valuesPhase2: flattenLegacyDottedValues(result.valuesPhase2),
     })));
   } catch (err) {
@@ -448,6 +471,10 @@ router.put("/", serializePetitionWrite(async (req, res) => {
     };
     if (!isAutoFill) baseSet.updatedBy = enteredBy;
     if (newRound) Object.assign(baseSet, { values: {}, valuesPhase2: {}, entries: [], remark: '' });
+    if (phaseNum === 1 && isCalibLabel(fieldLabel)) {
+      const prior = newRound ? [] : (existing?.calibStamps || []);
+      baseSet.calibStamps = [...prior.filter((s) => s.label !== fieldLabel).map((s) => ({ label: s.label, at: s.at, auto: s.auto })), { label: fieldLabel, at: now, auto: isAutoFill }];
+    } else if (newRound) baseSet.calibStamps = [];
     if (!isAutoFill && (isNew || newRound || !existing?.enteredBy)) {
       baseSet.enteredBy = enteredBy;
       baseSet.enteredAt = now;
