@@ -47,7 +47,12 @@ function findEntries(name: string): PesticideTestMethodEntry[] {
   const contained = keysByLength.find((k) => k.length >= 5 && key.includes(k));
   if (contained) return byName.get(contained) ?? [];
   const alias = aliasesByLength.find((a) => key.includes(a));
-  return alias ? byName.get(ALIASES[alias]) ?? [] : [];
+  if (alias) return byName.get(ALIASES[alias]) ?? [];
+  // พิมพ์ชื่อไม่ครบ (prefix) เช่น "anilo" ให้เจอทั้ง anilophos และ anilofos
+  const prefixKey = keysByLength.find((k) => k.startsWith(key));
+  if (prefixKey) return byName.get(prefixKey) ?? [];
+  const prefixAlias = aliasesByLength.find((a) => a.startsWith(key));
+  return prefixAlias ? byName.get(ALIASES[prefixAlias]) ?? [] : [];
 }
 
 /** วิธีทดสอบตาม FM-QP-07-01-002 ของสารที่ระบุ หรือ "" ถ้าไม่พบในเอกสาร */
