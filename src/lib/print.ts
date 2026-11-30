@@ -103,6 +103,8 @@ type ServerPrintOptions = {
   printerConfigId?: string;
   department?: string;
   paperSize?: PaperSize;
+  /** true เฉพาะเอกสารที่ layout จริงเป็นแนวนอน เช่น LabCalculationForm; ใช้แก้ @page fallback ตอนพิมพ์จากเครื่องนี้ */
+  orientation?: "portrait" | "landscape";
 };
 
 export function localPrintPageCss(docType: PrintDocType, paperSize?: PaperSize): string {
@@ -116,7 +118,20 @@ export function localPrintPageCss(docType: PrintDocType, paperSize?: PaperSize):
   return "@page { size: A4; margin: 0; } html, body { margin: 0; padding: 0; background: #fff; }";
 }
 
-function localPrintDocument(title: string, html: string, docType: PrintDocType, paperSize?: PaperSize): string {
+/** เอกสารที่ layout จริงเป็นแนวนอน (เช่น LabCalculationForm) ต้องบอก orientation ตรงนี้ด้วย
+ * เพราะ @page ก้อนนี้ถูกวาง "ท้ายสุด" ใน DOM เพื่อกัน @page ที่หลุดมาจาก collectDocumentCss()
+ * แปลว่ามันจะ cascade ทับ @page landscape ของตัวเอกสารเองถ้าไม่ส่ง orientation มาตรงนี้ */
+export function localPrintPageCssWithOrientation(
+  docType: PrintDocType,
+  paperSize: PaperSize | undefined,
+  orientation: "portrait" | "landscape" | undefined,
+): string {
+  const base = localPrintPageCss(docType, paperSize);
+  if (orientation !== "landscape") return base;
+  return base.replace("@page { size: A4;", "@page { size: A4 landscape;");
+}
+
+function localPrintDocument(title: string, html: string, docType: PrintDocType, paperSize?: PaperSize, orientation?: "portrait" | "landscape"): string {
   return `<!DOCTYPE html>
 <html lang="th">
   <head>
@@ -129,12 +144,12 @@ function localPrintDocument(title: string, html: string, docType: PrintDocType, 
   <!-- @page ย้ายมาไว้ท้ายสุด: html มาจาก collectDocumentCss() ที่ดูด <style> ของ "ทุก" component
        ที่ mount อยู่บนหน้าเว็บ (เช่น LabCalculationForm ซึ่งมี @page { size: A4 landscape } ของตัวเอง)
        ถ้า @page ของเราอยู่ก่อน html ตัว @page ที่หลุดมาจะ cascade ทับ ทำให้พิมพ์ผิดเป็นแนวนอน/หลายหน้า -->
-  <style>${localPrintPageCss(docType, paperSize)}</style>
+  <style>${localPrintPageCssWithOrientation(docType, paperSize, orientation)}</style>
   </body>
 </html>`;
 }
 
-function openLocalPrintWindow(title: string, html: string, docType: PrintDocType, paperSize?: PaperSize): void {
+function openLocalPrintWindow(title: string, html: string, docType: PrintDocType, paperSize?: PaperSize, orientation?: "portrait" | "landscape"): void {
   const iframe = document.createElement("iframe");
   iframe.title = title;
   iframe.style.position = "fixed";
@@ -181,7 +196,7 @@ function openLocalPrintWindow(title: string, html: string, docType: PrintDocType
     throw new Error("เตรียมเอกสารสำหรับพิมพ์จากเครื่องนี้ไม่สำเร็จ");
   }
   doc.open();
-  doc.write(localPrintDocument(title, html, docType, paperSize));
+  doc.write(localPrintDocument(title, html, docType, paperSize, orientation));
   doc.close();
 }
 
@@ -192,7 +207,7 @@ export async function printDocument(
 ): Promise<PrintResult> {
   const html = documentHtml(docType, el, opts?.css);
   if ((opts?.outputMode ?? getPrintOutputModeForDocType(docType)) === "local") {
-    openLocalPrintWindow(docType, html, docType, opts?.paperSize);
+    openLocalPrintWindow(docType, html, docType, opts?.paperSize, opts?.orientation);
     return { printer: "เครื่องนี้", copies: opts?.copies ?? 1 };
   }
   return api.printDocument({
@@ -211,7 +226,7 @@ export async function printRawHtmlDocument(
   opts?: ServerPrintOptions,
 ): Promise<PrintResult> {
   if ((opts?.outputMode ?? getPrintOutputModeForDocType(docType)) === "local") {
-    openLocalPrintWindow(docType, html, docType, opts?.paperSize);
+    openLocalPrintWindow(docType, html, docType, opts?.paperSize, opts?.orientation);
     return { printer: "เครื่องนี้", copies: opts?.copies ?? 1 };
   }
   return api.printDocument({
