@@ -1837,7 +1837,9 @@ export default function LabTestingDetailPage() {
                                 }
                                 return (
                                   <div key={unit.key} className={cn(aiGridClass(unit.field.label), 'space-y-1')}>
-                                    <label className="text-sm font-medium text-foreground" htmlFor={`std-no-${unit.key}`}>{unit.field.label}</label>
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-20">
+                                      <label className="text-sm font-medium text-foreground" htmlFor={`std-no-${unit.key}`}>{unit.field.label}</label>
+                                    </div>
                                     <input
                                       id={`std-no-${unit.key}`}
                                       list={`std-no-list-${unit.key}`}
