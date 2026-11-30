@@ -88,7 +88,9 @@ test('GET / filters assigned petitions by current assignee before pagination', a
     assert.equal(res.statusCode, 200);
     assert.deepEqual(findQuery.$or, [
       { 'assignedTo.employeeId': 'E123' },
+      { 'substanceAssignments.employeeId': 'E123' },
       { 'assignedTo.name': 'Analyst A' },
+      { 'substanceAssignments.name': 'Analyst A' },
     ]);
     assert.deepEqual(findQuery.status, { $in: ['sampleSent', 'pendingReview', 'inProgress'] });
   } finally {

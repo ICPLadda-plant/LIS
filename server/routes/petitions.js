@@ -288,7 +288,11 @@ router.get('/', async (req, res) => {
     if (submitterDepartment) andConditions.push({ 'submittedBy.department': productionLineQueryRegex(submitterDepartment) });
     const assigneeConditions = [];
     if (assignedToEmployeeId) assigneeConditions.push({ 'assignedTo.employeeId': assignedToEmployeeId });
-    assignedToNames.forEach((name) => assigneeConditions.push({ 'assignedTo.name': name }));
+    if (assignedToEmployeeId) assigneeConditions.push({ 'substanceAssignments.employeeId': assignedToEmployeeId });
+    assignedToNames.forEach((name) => {
+      assigneeConditions.push({ 'assignedTo.name': name });
+      assigneeConditions.push({ 'substanceAssignments.name': name });
+    });
     if (assigneeConditions.length > 1) {
       andConditions.push({
         $or: assigneeConditions,
@@ -1676,6 +1680,7 @@ async function normalizeAssignedMachines(machines) {
 // assign ได้ก่อน Lab รับตัวอย่าง; ผู้รับงานเลือกเครื่องตอนกด "เริ่มงาน" (POST /:id/accept)
 async function applyLabAssignment(doc, assignee, machines, { actor, note, claimed = false }) {
   const prevStatus = doc.status;
+  doc.substanceAssignments = [];
   const now = new Date();
   const current = doc.assignedTo?.employeeId ? doc.assignedTo : null;
   const { recheckRound, recheckPreviousAssignee } = await recheckAssignmentContext(doc);
@@ -1708,6 +1713,69 @@ async function applyLabAssignment(doc, assignee, machines, { actor, note, claime
     actor: actor || 'system',
     note: `${note}${machineNote}`,
     metadata: { assignee: doc.assignedTo, machines: doc.assignedMachines, claimed, previousAssignee: previousAssignee || undefined, recheckRound: recheckRound || undefined },
+  });
+  return doc;
+}
+
+// ผู้ใช้เป็นผู้รับงานหลัก หรือรับสารบางตัวของคำร้องนี้
+function isPetitionAssignee(doc, employeeId, name) {
+  const match = (a) => a && ((employeeId && employeeId === a.employeeId) || (name && String(name).trim() === a.name));
+  return Boolean(match(doc.assignedTo) || (doc.substanceAssignments || []).some(match));
+}
+
+// มอบหมายสารบางตัว (groupKeys) ให้ผู้รับงานคนหนึ่ง — คนอื่นยังถือสารที่เหลือของตัวเอง
+async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor }) {
+  const keys = [...new Set(groupKeys.map((k) => String(k)))];
+  const all = [...new Set([...allGroupKeys, ...keys].map((k) => String(k)))];
+  const now = new Date();
+  const toEntry = (a, groupKey, assignedAt, assignedBy) => ({
+    groupKey,
+    employeeId: String(a.employeeId).trim(),
+    name: String(a.name).trim(),
+    department: a.department ? String(a.department).trim() : undefined,
+    position: a.position ? String(a.position).trim() : undefined,
+    assignedAt,
+    assignedBy,
+  });
+  let entries = (doc.substanceAssignments || []).map((e) => ({ ...(e.toObject?.() ?? e) }));
+  // งานที่เคยมอบหมายทั้งใบ = ผู้รับหลักถือทุกสาร
+  if (entries.length === 0 && doc.assignedTo?.employeeId) {
+    const cur = doc.assignedTo;
+    entries = all.map((k) => toEntry(cur, k, cur.assignedAt || now, cur.assignedBy));
+  }
+  const moved = entries.filter((e) => keys.includes(e.groupKey) && e.employeeId !== String(assignee.employeeId).trim());
+  if (moved.length && doc.assignedTo?.acceptedAt) {
+    throw new Error(`${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายสารไปให้คนอื่นไม่ได้`);
+  }
+  entries = entries.filter((e) => !keys.includes(e.groupKey));
+  keys.forEach((k) => entries.push(toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)));
+  const holders = new Set(entries.map((e) => e.employeeId));
+  const prevStatus = doc.status;
+  const primaryId = doc.assignedTo?.employeeId;
+  if (holders.size === 1 && all.every((k) => entries.some((e) => e.groupKey === k))) {
+    doc.substanceAssignments = [];
+    if (primaryId !== [...holders][0]) {
+      doc.assignedTo = { ...toEntry(assignee, '', now, actor ? String(actor).trim() : undefined) };
+      delete doc.assignedTo.groupKey;
+    }
+  } else {
+    doc.substanceAssignments = entries;
+    if (!primaryId || !holders.has(primaryId)) {
+      const first = entries[0];
+      doc.assignedTo = { employeeId: first.employeeId, name: first.name, department: first.department, position: first.position, assignedAt: now, assignedBy: first.assignedBy };
+    }
+  }
+  doc.markModified('assignedTo');
+  refreshLabExpected(doc);
+  if (doc.status === 'pendingReview') doc.status = 'inProgress';
+  await doc.save();
+  logAudit(doc, {
+    event: 'assigned',
+    fromStatus: prevStatus,
+    toStatus: doc.status,
+    actor: actor || 'system',
+    note: `มอบหมายสารบางส่วนให้ ${String(assignee.name).trim()} (${keys.length} สาร)`,
+    metadata: { assignee: { employeeId: assignee.employeeId, name: assignee.name }, groupKeys: keys, substanceAssignments: doc.substanceAssignments },
   });
   return doc;
 }
@@ -1760,10 +1828,18 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     // เลขตัวอย่างเลือกตอนสแกนรับ — assign ก่อนได้
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
-    await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
-      actor: user.name || user.email,
-      note: `มอบหมายให้ ${String(name).trim()}`,
-    });
+    const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
+    if (groupKeys.length > 0) {
+      const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
+      await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
+        actor: user.name || user.email,
+      });
+    } else {
+      await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
+        actor: user.name || user.email,
+        note: `มอบหมายให้ ${String(name).trim()}`,
+      });
+    }
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
@@ -1785,7 +1861,31 @@ router.delete('/:id/assign', serializePetitionWrite(async (req, res) => {
       return res.status(409).json({ error: { message: `${assignee.name} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้` } });
     }
     const actor = user.name || user.email;
+    // ระบุ employeeId = คืนเฉพาะสารของคนนั้น (คนอื่นที่เหลือยังถือสารของตัวเอง)
+    const onlyEmployeeId = String(req.query.employeeId || '').trim();
+    const remaining = onlyEmployeeId
+      ? (doc.substanceAssignments || []).filter((e) => e.employeeId !== onlyEmployeeId)
+      : [];
+    if (onlyEmployeeId && remaining.length > 0) {
+      doc.substanceAssignments = remaining;
+      if (assignee.employeeId === onlyEmployeeId) {
+        const first = remaining[0];
+        doc.assignedTo = { employeeId: first.employeeId, name: first.name, department: first.department, position: first.position, assignedAt: new Date(), assignedBy: actor };
+        doc.markModified('assignedTo');
+      }
+      await doc.save();
+      logAudit(doc, {
+        event: 'unassigned',
+        fromStatus: doc.status,
+        toStatus: doc.status,
+        actor,
+        note: `คืนสารของ ${onlyEmployeeId} กลับไปรอมอบหมาย`,
+        metadata: { side: 'lab', employeeId: onlyEmployeeId },
+      });
+      return res.json(doc);
+    }
     doc.assignedTo = undefined;
+    doc.substanceAssignments = [];
     doc.assignedMachines = [];
     await doc.save();
     logAudit(doc, {
@@ -1864,8 +1964,7 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
     }
     const name = user.name || user.email;
     const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
-    const isAssignee = (employeeId && employeeId === assignee.employeeId)
-      || (name && String(name).trim() === assignee.name);
+    const isAssignee = isPetitionAssignee(doc, employeeId, name);
     if (!isAssignee && !isLabAssignHead(user)) {
       return res.status(403).json({ error: { message: `งานนี้มอบหมายให้ ${assignee.name}` } });
     }
@@ -1907,8 +2006,7 @@ router.put('/:id/machines', serializePetitionWrite(async (req, res) => {
     if (!Array.isArray(req.body?.machines) || req.body.machines.length === 0) return badRequest(res, 'กรุณาเลือกเครื่อง');
     const name = user.name || user.email;
     const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
-    const isAssignee = (employeeId && employeeId === assignee.employeeId)
-      || (name && String(name).trim() === assignee.name);
+    const isAssignee = isPetitionAssignee(doc, employeeId, name);
     if (!isAssignee && !isLabAssignHead(user)) {
       return res.status(403).json({ error: { message: `งานนี้มอบหมายให้ ${assignee.name}` } });
     }
