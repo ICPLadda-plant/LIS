@@ -213,6 +213,32 @@ test('POST /:id/accept saves the machines chosen by the person starting work', a
   }
 });
 
+test('POST /:id/lab-receive/reset clears assignee, Lab receipt and sample numbers', async () => {
+  const originalFindOne = Petition.findOne;
+  const doc = new Petition({
+    petitionNo: 'P-2609-0002',
+    status: 'inProgress',
+    sampleSentAt: new Date(),
+    receivedAt: new Date(),
+    labReceivedAt: new Date(),
+    labReceivedBy: 'Lab Head',
+    assignedTo: { employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
+    items: [{ seq: 1, sendToLab: true, sampleId: '3450' }],
+  });
+  doc.save = async () => doc;
+  try {
+    Petition.findOne = async () => doc;
+    const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/lab-receive/reset', 'post', { params: { id: 'P-2609-0002' }, headers }));
+    assert.equal(res.statusCode, 200);
+    assert.equal(doc.assignedTo, undefined);
+    assert.equal(doc.labReceivedAt, undefined);
+    assert.equal(doc.status, 'sampleSent');
+    assert.ok(!doc.items[0].sampleId);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('PATCH /:id/assign is read-only for non-head Lab staff', async () => {
   const res = await withLabUser(ANALYST, undefined, (headers) => invoke('/:id/assign', 'patch', {
     params: { id: 'P-2609-0001' },

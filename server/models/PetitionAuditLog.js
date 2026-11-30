@@ -17,6 +17,7 @@ const PetitionAuditLogSchema = new mongoose.Schema(
         'accepted',        // เจ้าหน้าที่ Lab กดรับงานที่หัวหน้า assign
         'machinesChanged', // เปลี่ยนเครื่องระหว่างวิเคราะห์
         'unassigned',      // หัวหน้า Lab ดึงงานที่ยังไม่เริ่มกลับไปรอมอบหมาย
+        'labReceiveReset', // หัวหน้า Lab ยกเลิกการรับตัวอย่างที่รับผิด (กลับเป็นยังไม่รับ/ไม่ assign)
         'resultEntered',   // QC ใส่ค่าพารามิเตอร์ครั้งแรก
         'resultUpdated',   // QC แก้ค่าพารามิเตอร์
         'recheck',         // ผู้ใช้งานขอให้ QC Head และผู้ส่งคำขอตรวจสอบซ้ำ
