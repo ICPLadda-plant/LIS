@@ -237,7 +237,7 @@ function exactTrimmedRegex(value) {
 }
 
 function commonNameRegex(value) {
-  const tokens = String(value || '').trim().split(/\s+/).filter(Boolean);
+  const tokens = String(value || '').match(/[A-Za-z]+|\d+(?:\.\d+)?|[\u0E00-\u0E7F]+/g) || [];
   return new RegExp(tokens.map(escapeRegex).join('.*'), 'i');
 }
 

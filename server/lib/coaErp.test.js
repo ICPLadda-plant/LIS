@@ -497,6 +497,23 @@ test('request Batch keeps its matching request production date instead of an unr
   assert.equal(result.sample.productionDate, '2026-06-16');
 });
 
+test('finds production Batch when ERP and petition common-name punctuation differs', () => {
+  const match = findBestRequestItem([{
+    _id: 'petition-format', updatedAt: '2026-11-24',
+    items: [{
+      itemNo: 'RS-CMX64-WP', sampleName: 'CYMOXANIL MANCOZEB',
+      commonName: 'CYMOXANIL+MANCOZEB 8%+64% WP',
+      batchNo: '26S-CMX64-091', productionDate: '2026-11-24',
+    }],
+  }], {
+    externalCoaRequest: { itemNo: 'F-SYNOL-1000X12', shipmentDate: '2026-11-25' },
+    sampleSnapshots: [{ commonName: 'CYMOXANIL + MANCOZEB 8% + 64% WP', sampleName: 'ไซโนลิน' }],
+  });
+
+  assert.equal(match.item.batchNo, '26S-CMX64-091');
+  assert.equal(match.item.productionDate, '2026-11-24');
+});
+
 test('label withdrawal production date overrides the ERP MF create date', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [10000],

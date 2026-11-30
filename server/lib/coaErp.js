@@ -608,7 +608,8 @@ function labRequestBatch(labRequests, petition, item) {
 
 function findBestRequestItem(petitions, source, labRequests = []) {
   const sourceItemNo = itemCode(source?.externalCoaRequest?.itemNo || source?.sampleSnapshots?.[0]?.sampleId);
-  const sourceCommonName = normalizeText(source?.sampleSnapshots?.[0]?.commonName);
+  const sourceCommonNameValue = text(source?.sampleSnapshots?.[0]?.commonName);
+  const sourceCommonName = normalizeText(sourceCommonNameValue);
   const sourceSampleName = normalizeText(source?.sampleSnapshots?.[0]?.sampleName);
   if (!sourceItemNo && !sourceCommonName && !sourceSampleName) return null;
   const targetDate = normalizeIsoDate(
@@ -620,8 +621,10 @@ function findBestRequestItem(petitions, source, labRequests = []) {
   for (const petition of petitions || []) {
     for (const item of petition.items || []) {
       const itemNoMatch = Boolean(sourceItemNo) && itemCode(item.itemNo) === sourceItemNo;
-      const commonNameMatch = Boolean(sourceCommonName)
-        && normalizeText(item.commonName) === sourceCommonName;
+      const commonNameMatch = Boolean(sourceCommonName) && (
+        normalizeText(item.commonName) === sourceCommonName
+        || legacyProductMatchScore(sourceCommonNameValue, item.commonName) >= 0.75
+      );
       const nameMatch = commonNameMatch && Boolean(sourceSampleName)
         && normalizeText(item.sampleName) === sourceSampleName;
       if (!itemNoMatch && !commonNameMatch) continue;
@@ -667,7 +670,8 @@ function findBestCoaHistorySample(coas, source) {
   const sourceSample = source?.sampleSnapshots?.[0] || {};
   const sourceItemNo = itemCode(source?.externalCoaRequest?.itemNo || sourceSample.sampleId);
   const sourceSampleName = normalizeText(sourceSample.sampleName);
-  const sourceCommonName = normalizeText(sourceSample.commonName);
+  const sourceCommonNameValue = text(sourceSample.commonName);
+  const sourceCommonName = normalizeText(sourceCommonNameValue);
   const targetDate = normalizeIsoDate(
     source?.externalCoaRequest?.shipmentDate || source?.externalCoaRequest?.saleOrderDate,
   );
@@ -681,7 +685,8 @@ function findBestCoaHistorySample(coas, source) {
       const itemNoMatch = Boolean(sourceItemNo) && itemCode(sample.sampleId) === sourceItemNo;
       const nameMatch = Boolean(sourceSampleName && sourceCommonName)
         && normalizeText(sample.sampleName) === sourceSampleName
-        && normalizeText(sample.commonName) === sourceCommonName;
+        && (normalizeText(sample.commonName) === sourceCommonName
+          || legacyProductMatchScore(sourceCommonNameValue, sample.commonName) >= 0.75);
       if (!itemNoMatch && !nameMatch) continue;
       const productionDate = normalizeIsoDate(sample.productionDate)
         || lotSnapshot(sample.lotNo || sample.batchNo).productionDate;
