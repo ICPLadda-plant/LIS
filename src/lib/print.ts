@@ -1,4 +1,5 @@
 import { api } from "@/lib/api";
+import { solveFitScale } from "@/lib/printFit";
 import {
   getPrintFontFamilyForDocType,
   getPrintFontSizeForDocType,
@@ -37,6 +38,31 @@ export function collectDocumentCss(): string {
 // index.css ซ่อนทุกอย่างยกเว้น .doc-page ตอน @media print (ใช้ตอนสั่งพิมพ์ทั้งหน้าเว็บ)
 // iframe พิมพ์มีแค่เอกสารที่ serialize มาแล้ว จึงต้องปลดการซ่อน ไม่งั้นได้กระดาษเปล่า
 export const PRINT_UNHIDE_CSS = "@media print { body *, .doc-page, .doc-page * { visibility: visible; } }";
+
+// FitToBox วัด scale ตอนอยู่ใน preview dialog (ซ้อนอยู่ใน scale wrapper ของ ScaledPreview เอง) ค่าที่ได้
+// ไม่ตรงกับตอนพิมพ์จริง ถ้า scale ผิด (เช่นน้อยกว่า 1 ทั้งที่เนื้อหาพอดีอยู่แล้ว) เนื้อหาจะกว้างเกินกรอบ
+// แล้วชน Chromium print bug: overflow:hidden ไม่ clip ลูกที่มี transform ตอนพิมพ์ — ได้หน้ากระดาษล้น/เพี้ยนเป็นแนวนอน
+// แก้โดยวัดใหม่ในเอกสารที่กำลังจะพิมพ์จริง (เลย์เอาต์จริง ฟอนต์จริง ขนาดกระดาษจริง) ก่อนเปิก print dialog
+function refitPrintBoxes(doc: Document): void {
+  const boxes = doc.querySelectorAll<HTMLElement>("[data-fit-box]");
+  boxes.forEach((box) => {
+    const content = box.querySelector<HTMLElement>("[data-fit-content]");
+    if (!content) return;
+    const scale = solveFitScale({
+      boxHeight: box.clientHeight,
+      measureHeight: (candidate) => {
+        content.style.width = `${100 / candidate}%`;
+        content.style.minHeight = "0";
+        content.style.transform = "none";
+        return content.scrollHeight;
+      },
+    });
+    const inversePercent = `${100 / scale}%`;
+    content.style.width = inversePercent;
+    content.style.minHeight = inversePercent;
+    content.style.transform = scale < 1 ? `scale(${scale})` : "none";
+  });
+}
 
 function printBaseCss(docType: PrintDocType): string {
   const fontFamily = getPrintFontFamilyForDocType(docType);
@@ -98,9 +124,13 @@ function localPrintDocument(title: string, html: string, docType: PrintDocType, 
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>${title}</title>
     <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@400;600;700&display=swap" rel="stylesheet">
-    <style>${localPrintPageCss(docType, paperSize)}</style>
   </head>
-  <body>${html}</body>
+  <body>${html}
+  <!-- @page ย้ายมาไว้ท้ายสุด: html มาจาก collectDocumentCss() ที่ดูด <style> ของ "ทุก" component
+       ที่ mount อยู่บนหน้าเว็บ (เช่น LabCalculationForm ซึ่งมี @page { size: A4 landscape } ของตัวเอง)
+       ถ้า @page ของเราอยู่ก่อน html ตัว @page ที่หลุดมาจะ cascade ทับ ทำให้พิมพ์ผิดเป็นแนวนอน/หลายหน้า -->
+  <style>${localPrintPageCss(docType, paperSize)}</style>
+  </body>
 </html>`;
 }
 
@@ -137,6 +167,7 @@ function openLocalPrintWindow(title: string, html: string, docType: PrintDocType
     const fontTimeout = new Promise((resolve) => window.setTimeout(resolve, 3000));
     void Promise.race([fontsReady, fontTimeout]).then(() => {
       window.setTimeout(() => {
+        refitPrintBoxes(printWindow.document);
         printWindow.print();
         window.setTimeout(cleanup, 60_000);
       }, 50);
