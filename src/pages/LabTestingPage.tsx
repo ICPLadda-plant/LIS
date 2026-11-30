@@ -255,6 +255,24 @@ export default function LabTestingPage() {
   }
 
   const [returnedMap, setReturnedMap] = useState<Record<string, boolean>>({});
+  // หัวหน้า Lab ย้ายงานที่รับผิดกลับเป็นยังไม่รับ/ไม่ assign (ยังไม่ส่งผล)
+  const canResetReceive = (p: Petition) => isFullAccess && labWorkReceived(p) && !p.labCompletedAt;
+  async function resetReceive(p: Petition) {
+    if (acceptingId || !window.confirm(`ยกเลิกการรับ ${p.petitionNo}? งานจะกลับเป็นยังไม่รับตัวอย่าง และไม่ assign`)) return;
+    setAcceptingId(p._id);
+    try {
+      await api.post<Petition>(`/petitions/${p._id}/lab-receive/reset`, {});
+      toast.success(`ย้าย ${p.petitionNo} กลับเป็นยังไม่รับแล้ว`);
+      refresh();
+      refreshAwaiting();
+      if (isAdmin) refreshAdminOnly();
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || 'ยกเลิกการรับไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setAcceptingId(null);
+    }
+  }
+
   const flaggablePetitionIds = petitions
     .filter((p) => !!labReceivedAt(p))
     .map((p) => p._id);
@@ -490,6 +508,19 @@ export default function LabTestingPage() {
           </Button>
         ) : labWorkReceived(p) ? (
           <div className="flex justify-end gap-2">
+            {canResetReceive(p) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={acceptingId === p._id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void resetReceive(p);
+                }}
+              >
+                ยกเลิกการรับ
+              </Button>
+            )}
             {canChangeMachines(p) && (
               <Button
                 size="sm"
