@@ -415,6 +415,7 @@ export default function PetitionAssignPage() {
         <LabScanAcceptModal
           open={scanOpen}
           pendingPetitions={awaitingReceive}
+          editSampleNumbers={canManage}
           onClose={() => setScanOpen(false)}
           onAccepted={() => {
             setScanOpen(false);
