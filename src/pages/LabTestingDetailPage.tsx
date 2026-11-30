@@ -1844,6 +1844,7 @@ export default function LabTestingDetailPage() {
                                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-10">
                                       <label className="text-sm font-medium text-foreground" htmlFor={`std-no-${unit.key}`}>{unit.field.label}</label>
                                     </div>
+                                    <p className="text-xs text-muted-foreground h-4 leading-4 truncate">{'\u00A0'}</p>
                                     <input
                                       id={`std-no-${unit.key}`}
                                       list={`std-no-list-${unit.key}`}
