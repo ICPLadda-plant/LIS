@@ -149,7 +149,7 @@ function AiSectionHeading({ section, compact = false }: { section: AiSectionMeta
             {section.step}
           </span>
         )}
-        <h4 className={cn(compact ? 'text-sm' : 'text-lg', 'font-semibold text-foreground')}>{section.title}</h4>
+        <h4 className={cn(compact ? 'text-sm' : 'text-2xl', 'font-semibold text-foreground')}>{section.title}</h4>
       </div>
       {section.hint && <p className="text-sm text-muted-foreground">{section.hint}</p>}
     </div>
@@ -1597,7 +1597,7 @@ export default function LabTestingDetailPage() {
           return (
             <Card key={item.seq} className="overflow-hidden">
               <CardHeader className="bg-muted pb-3">
-                <CardTitle className="text-base flex items-center gap-2 flex-wrap">
+                <CardTitle className="text-[28px] font-bold text-primary flex items-center gap-2 flex-wrap">
                   <span>รายการที่ {item.seq}: {item.commonName || item.sampleName || '-'}</span>
                   {multiSlip && (
                     <Badge variant={isSlipSaved(item) ? 'green-soft' : 'gray-soft'} className="font-normal">
