@@ -612,6 +612,20 @@ test('ERP enrichment keeps the inventory date when production requests provide m
   ]);
 });
 
+test('ERP request list never shows an MF date without its Batch', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-MISSING-BATCH', Line: 10000, ItemNo: 'ITEM-A',
+    TradeName: 'Trade A', CommonName: 'COMMON A', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [],
+    mfRows: [{ item_no: 'ITEM-A', prod_order_no: 'MF26110001', create_date: '2026-11-01' }],
+  });
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
+});
+
 test('externalCoaRowsToDocuments applies the confirmed Lot Description Batch and production date', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',

@@ -609,15 +609,25 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           : requestBatches.length
             ? requestBatches
             : [resolved];
-        const requestedInventoryDate = source.status === EXTERNAL_COA_STATUS && sourceData.stockCandidates.length
+        const requestedItemNo = manualText(sample.sampleId).toUpperCase();
+        const requestedInventoryDate = source.status === EXTERNAL_COA_STATUS
+          && sourceData.stockCandidates.some((candidate) => (
+            manualText(candidate.itemNo).toUpperCase() === requestedItemNo
+            && candidate.productionDate === resolved.productionDate
+          ))
           ? resolved.productionDate
           : '';
-        return batches.map((batch) => ({
-          ...sample,
-          lotNo: batch.lotNo || sample.lotNo,
-          batchNo: batch.batchNo || sample.batchNo,
-          productionDate: requestedInventoryDate || confirmedLabelDate || batch.productionDate || sample.productionDate,
-        }));
+        return batches.map((batch) => {
+          const batchNo = batch.batchNo || sample.batchNo;
+          return {
+            ...sample,
+            lotNo: batch.lotNo || sample.lotNo,
+            batchNo,
+            productionDate: batchNo
+              ? requestedInventoryDate || confirmedLabelDate || batch.productionDate || sample.productionDate
+              : undefined,
+          };
+        });
       }),
     };
   });
@@ -1030,18 +1040,28 @@ router.get('/', async (req, res) => {
           return { stockRows: [], mfRows: [] };
         })
       : Promise.resolve({ stockRows: [], mfRows: [] });
-    const [documents, requestedRows, externalRows, erpReferences, productionPetitions, dismissedExternalRows] = await Promise.all([
+    const [documents, requestedRows, externalRows, erpReferences, dismissedExternalRows] = await Promise.all([
       CoaDocument.find(filter).sort({ updatedAt: -1 }).lean(),
       shouldIncludeRequestedRows(req.query)
         ? requestedCoaRows({ petitionNo: req.query.petitionNo })
         : Promise.resolve([]),
       externalPromise,
       erpReferencesPromise,
-      shouldFetchExternal
-        ? Petition.find({ status: { $ne: 'rejected' } }).sort({ updatedAt: -1 }).limit(500).lean()
-        : Promise.resolve([]),
       shouldFetchExternal ? ExternalCoaRequestDismissal.find({}).select({ externalRequestId: 1 }).lean() : Promise.resolve([]),
     ]);
+    const productionPetitionMatchClauses = externalRows.flatMap((row) => {
+      const sample = row.sampleSnapshots?.[0] || {};
+      return [
+        sample.sampleId ? { 'items.itemNo': exactTrimmedRegex(sample.sampleId) } : null,
+        sample.commonName ? { 'items.commonName': commonNameRegex(sample.commonName) } : null,
+      ].filter(Boolean);
+    });
+    const productionPetitions = productionPetitionMatchClauses.length
+      ? await Petition.find({
+        status: { $ne: 'rejected' },
+        $or: productionPetitionMatchClauses,
+      }).sort({ updatedAt: -1 }).lean()
+      : [];
     const dismissedExternalIds = new Set(dismissedExternalRows.map((row) => row.externalRequestId));
     const externalItemNos = [...new Set(externalRows
       .map((row) => row.externalCoaRequest?.itemNo)
