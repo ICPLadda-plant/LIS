@@ -3,6 +3,7 @@ import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import type { LabReportPage } from "@/lib/labReport";
 import { calculateAi, calculateCcs, ccsDifference, formatCalculatedAi, CONTROL_HIGH_LABEL, CONTROL_LOW_LABEL, CONTROL_SAMPLE_LABEL } from "@/lib/aiCalculation";
 import { isGrWpSpCommonName } from "@/lib/coaFormulation";
+import { isForcedWwReportingItem } from "@/lib/sgConfirmation";
 import { PBZ_PRINT_CSS, PaclobutrazolPrintSheet, paclobutrazolValues } from "./PaclobutrazolPrintSheet";
 import { MCZ_PRINT_CSS, MancozebPrintSheet, mancozebValues } from "./MancozebPrintSheet";
 import { calculatePaclobutrazol, pbzFixed } from "@/lib/paclobutrazolFields";
@@ -199,7 +200,10 @@ export default function LabCalculationForm({ page, variant = "default", standard
   };
   const controlRange = control.low && control.high ? `${control.low} - ${control.high}` : control.low || control.high;
   const testedDate = name(page.sample.testedDate);
-  const isWW = isGrWpSpCommonName(page.sample.name) || /\bW\s*\/\s*W\b|premix/i.test(page.sample.name ?? "");
+  const isWW =
+    isGrWpSpCommonName(page.sample.name) ||
+    /\bW\s*\/\s*W\b|premix/i.test(page.sample.name ?? "") ||
+    isForcedWwReportingItem({ commonName: page.sample.fullName ?? page.sample.name });
   const isBroma = /BROMADIOLONE/i.test(page.sample.name ?? "");
   const fmtResult = isBroma ? (value: string) => value : fmtResultDecimal;
   const controlRangeText = isBroma ? controlRange : [control.low, control.high].filter(Boolean).map(fmtResultDecimal).join(" - ");

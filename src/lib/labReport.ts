@@ -20,6 +20,7 @@ export interface LabReportPage {
   customer: { name: string; company: string; department: string; email: string; phone: string };
   sample: {
     name: string;
+    fullName?: string;
     batchNo: string;
     productionDate: string;
     submissionNo: string;
@@ -209,6 +210,7 @@ export function buildLabReportPages(
       },
       sample: {
         name: item.commonName || item.sampleName || "",
+        fullName: item.commonName || item.sampleName || "",
         batchNo: item.batchNo || item.lotNo || "",
         productionDate: buddhistDate(item.productionDate) || "",
         submissionNo: itemSubmissionNoText(petition, item, "lab") || lr?.labRequestNo || petition.petitionNo,
