@@ -73,7 +73,7 @@ export default function LabTestingPage() {
   const [dept, setDept] = useState<PetitionDept | ''>('');
   const [sendDate, setSendDate] = useState('');
   const [page, setPage] = useState(1);
-  const [tab, setTab] = useState<'active' | 'done'>('active');
+  const [tab, setTab] = useState<'active' | 'others' | 'done'>('active');
   useEffect(() => { setPage(1); }, [search, dept, tab]);
   const [labParameters, setLabParameters] = useState<Awaited<ReturnType<typeof api.getParameters>>>([]);
   const [parametersLoaded, setParametersLoaded] = useState(false);
@@ -230,7 +230,17 @@ export default function LabTestingPage() {
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
   const doneCount = allPetitions.filter((p) => !!p.labCompletedAt).length;
-  const petitions = allPetitions.filter((p) => (tab === "done") === !!p.labCompletedAt);
+  const isLabHead = normalizeRoles(user).includes('lab-head');
+  const isMine = (p: Petition) => isAssignedTo(p.assignedTo, user);
+  const activePetitions = allPetitions.filter((p) => !p.labCompletedAt);
+  const mineCount = activePetitions.filter(isMine).length;
+  const othersCount = activePetitions.length - mineCount;
+  const petitions = allPetitions.filter((p) => {
+    if (tab === 'done') return !!p.labCompletedAt;
+    if (p.labCompletedAt) return false;
+    if (!isLabHead) return true;
+    return tab === 'others' ? !isMine(p) : isMine(p);
+  });
 
   const [abnormalMap, setAbnormalMap] = useState<Record<string, boolean>>({});
   // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
@@ -634,9 +644,16 @@ export default function LabTestingPage() {
           </DialogContent>
         </Dialog>
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'active' | 'done')}>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'active' | 'others' | 'done')}>
           <TabsList>
-            <TabsTrigger value="active">ดำเนินการ ({allPetitions.length - doneCount})</TabsTrigger>
+            {isLabHead ? (
+              <>
+                <TabsTrigger value="active">ดำเนินการของฉัน ({mineCount})</TabsTrigger>
+                <TabsTrigger value="others">ดำเนินการของคนอื่น ({othersCount})</TabsTrigger>
+              </>
+            ) : (
+              <TabsTrigger value="active">ดำเนินการ ({activePetitions.length})</TabsTrigger>
+            )}
             <TabsTrigger value="done">เสร็จแล้ว ({doneCount})</TabsTrigger>
           </TabsList>
         </Tabs>
