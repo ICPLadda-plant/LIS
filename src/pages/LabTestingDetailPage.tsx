@@ -429,7 +429,7 @@ function TestField({
           <AlertCircle className="h-3 w-3 text-red-400" />
         )}
       </div>
-      <p className="text-xs text-muted-foreground min-h-4 leading-4">
+      <p className="text-xs text-muted-foreground h-4 leading-4 truncate" title={saveInfo?.state === 'saved' && saveInfo.savedBy ? `กรอกโดย ${saveInfo.savedBy} เมื่อ ${formatTime(saveInfo.savedAt)}` : undefined}>
         {saveInfo?.state === 'saved' && saveInfo.savedBy
           ? `กรอกโดย ${saveInfo.savedBy} เมื่อ ${formatTime(saveInfo.savedAt)}`
           : '\u00A0'}
