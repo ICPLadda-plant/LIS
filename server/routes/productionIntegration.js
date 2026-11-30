@@ -7,6 +7,7 @@ const LabRequest = require('../models/LabRequest');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { resolveEmployeeActor } = require('../lib/employeeResolver');
 const { softDeletePetitionTree } = require('../lib/petitionSoftDelete');
+const { assignMissingSampleLabelNumbers } = require('../lib/sampleLabelNumber');
 const {
   applyItemNotes,
   buildEditedItems,
@@ -159,6 +160,9 @@ router.put('/petitions/:petitionNo', async (req, res) => {
         return res.status(400).json({ error: { message: 'ต้องเลือกส่งวิเคราะห์อย่างน้อย 1 ช่อง (QC หรือ Lab)' } });
       }
       update = { items, routeTargets: routeTargetsForItems(items) };
+      // เปลี่ยนฝั่ง (เช่น QC → LAB) ต้องออกเลขป้ายของฝั่งใหม่ (L/P) ให้ ไม่ใช้เลขคำร้องเดิม
+      const labelNumbers = await assignMissingSampleLabelNumbers({ ...petition.toObject(), ...update });
+      if (labelNumbers) update.sampleLabelNumbers = labelNumbers;
       const sampledName = String(req.body?.sampledBy?.name || '').trim();
       if (sampledName) {
         const employeeId = String(req.body?.sampledBy?.employeeId || '').trim();
