@@ -35,6 +35,8 @@ interface Props {
   /** แผนกเจ้าของเอกสาร (เช่น ผลิต 2) ใช้เลือกเครื่องพิมพ์แทนแผนกของผู้ใช้ที่ล็อกอิน */
   department?: string | null;
   css?: string;
+  /** true เฉพาะเอกสารที่ layout จริงเป็นแนวนอน เช่น ใบคำนวณผลวิเคราะห์ (LabCalculationForm) */
+  orientation?: "portrait" | "landscape";
   children: React.ReactNode;
   onPrinted?: (meta: { copies: number; outputMode: PrintOutputMode }) => void;
   autoPrint?: boolean;
@@ -269,6 +271,7 @@ export default function PrintPreviewDialog({
   title,
   department,
   css,
+  orientation,
   children,
   onPrinted,
   autoPrint,
@@ -353,6 +356,7 @@ export default function PrintPreviewDialog({
         printerConfigId: mode === "server" ? cfg?.id : undefined,
         department: userDepartment,
         paperSize,
+        orientation,
       });
       onPrinted?.({ copies, outputMode: mode });
       if (mode === "local") {
@@ -366,7 +370,7 @@ export default function PrintPreviewDialog({
     } finally {
       setPrinting(false);
     }
-  }, [cfg?.id, copies, css, docType, onOpenChange, onPrinted, outputMode, paperSize, serverPrinters.length, userDepartment]);
+  }, [cfg?.id, copies, css, docType, onOpenChange, onPrinted, orientation, outputMode, paperSize, serverPrinters.length, userDepartment]);
 
   useEffect(() => {
     if (!open) {

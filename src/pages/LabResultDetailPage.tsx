@@ -245,7 +245,7 @@ export default function LabResultDetailPage() {
       {chemReportPrintable && <PrintPreviewDialog open={chemReportOpen} onOpenChange={setChemReportOpen} docType="coa" title="ใบรายงานผลการวิเคราะห์" css={CHEM_ANALYSIS_REPORT_CSS}>
         <ChemAnalysisReportTemplate sheets={chemSheets} />
       </PrintPreviewDialog>}
-      {calcPages.length > 0 && <PrintPreviewDialog open={calcVariant !== null} onOpenChange={(open) => { if (!open) setCalcVariant(null); }} docType="coa" title="ใบคำนวณผลวิเคราะห์" css={LAB_CALCULATION_CSS}>
+      {calcPages.length > 0 && <PrintPreviewDialog open={calcVariant !== null} onOpenChange={(open) => { if (!open) setCalcVariant(null); }} docType="coa" title="ใบคำนวณผลวิเคราะห์" css={LAB_CALCULATION_CSS} orientation="landscape">
         {calcPages.map((page, i) => (
           <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} variant={calcVariant ?? "default"} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
         ))}
