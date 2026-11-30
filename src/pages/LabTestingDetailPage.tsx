@@ -398,7 +398,7 @@ function TestField({
 
   return (
     <div className="space-y-1">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-11">
         <label className="text-sm font-medium text-foreground">
           {field.label}
           {field.unit && <span className="text-muted-foreground font-normal ml-1">({field.unit})</span>}
