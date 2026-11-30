@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
-import { isLabAwaitingSgConfirmation, isWaterFormulationItem, itemNeedsSgConfirmation } from "./sgConfirmation";
+import { isForcedWwReportingItem, isLabAwaitingSgConfirmation, isWaterFormulationItem, itemNeedsSgConfirmation } from "./sgConfirmation";
 import { isVisibleInAssignQueue } from "./petitionQueueVisibility";
 import { labTrackStatusBadge } from "./receiveStatus";
 
@@ -26,6 +26,21 @@ describe("sgConfirmation", () => {
     // W/V ในชื่อสามัญเป็นหน่วยความเข้มข้น ไม่ใช่สูตร
     expect(isWaterFormulationItem({ commonName: "ABAMECTIN 1.8% W/V" })).toBe(false);
     expect(isWaterFormulationItem({ commonName: "ANY", formulation: "W/V" })).toBe(true);
+  });
+
+  it("forces %w/w reporting for SAND-named products and the ANILOFOS+2,4-D BE combo, even if marked as water", () => {
+    expect(isForcedWwReportingItem({ commonName: "BROMADIOLONE 0.005% W/W SAND GRANULE" })).toBe(true);
+    expect(isForcedWwReportingItem({ commonName: "ANILOFOS 27.84% + 2,4-D BE 66.55%" })).toBe(true);
+    expect(isForcedWwReportingItem({ commonName: "2,4-D BE 66.55% + ANILOFOS 27.84%" })).toBe(true);
+    expect(isForcedWwReportingItem({ commonName: "CYPERMETHRIN 25% W/V EC" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "ANILOFOS 27.84% + 2,4-D BE 66.55%", formulation: "W/V" })).toBe(false);
+  });
+
+  it("forces %w/w reporting for products with a standalone GR token (formulation code), but not words merely containing GR", () => {
+    expect(isForcedWwReportingItem({ commonName: "FIPRONIL 0.3% GR" })).toBe(true);
+    expect(isForcedWwReportingItem({ commonName: "CARBOFURAN 3% GR" })).toBe(true);
+    expect(isForcedWwReportingItem({ commonName: "GRAMOXONE 20% SL" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "FIPRONIL 0.3% GR", formulation: "W/V" })).toBe(false);
   });
 
   it("needs confirmation only for water samples sent to both QC and Lab", () => {

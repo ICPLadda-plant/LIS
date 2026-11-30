@@ -122,6 +122,21 @@ describe("LabCalculationForm", () => {
     expect(liquid.container.querySelector('[data-field="report"]')).not.toHaveClass("brom-form-line--highlight");
   });
 
+  it("reports %W/W for the ANILOFOS+2,4-D BE combo even on the split substance page", () => {
+    const base = page([row("Density", "1"), row("% AI", "27.84")]);
+    const { container } = render(
+      <LabCalculationForm
+        page={{
+          ...base,
+          sample: { ...base.sample, name: "ANILOFOS 27.84%", fullName: "ANILOFOS 27.84% + 2,4-D BE 66.55%" },
+        }}
+      />,
+    );
+    expect(field(container, "density")).toBe("-");
+    expect(container.querySelector('[data-field="report"]')?.nextSibling?.textContent).toBe("%W/W");
+    expect(container.querySelector('[data-field="report"]')).toHaveClass("brom-form-line--highlight");
+  });
+
   it.each(["FIPRONIL 0.3% GR", "FIPRONIL Premix", "FIPRONIL 0.3% W/W"])(
     "omits Density and highlights a W/W report for %s",
     (sampleName) => {

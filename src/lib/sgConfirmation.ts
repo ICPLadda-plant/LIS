@@ -20,9 +20,23 @@ type SgPetition = Pick<Petition, "submittedBy" | "routeTargets"> & {
   assignedTo?: unknown;
 };
 
+/**
+ * ยาที่ไม่มีค่า ถพ. (Density) ให้รายงานผลเป็น %w/w เสมอ (ใช้ ถพ. default = 1.00)
+ * แม้จะมีการตั้งค่าพารามิเตอร์ ถพ. ไว้ก็ตาม: ชื่อยาที่มีคำว่า "SAND" หรือ "GR" และสูตรผสม
+ * ANILOFOS 27.84% + 2,4-D BE 66.55% (ไม่มี Density ให้)
+ */
+export function isForcedWwReportingItem(item: Pick<SgItem, "commonName"> | null | undefined): boolean {
+  const name = String(item?.commonName ?? "").toUpperCase();
+  if (!name) return false;
+  if (/(^|[^A-Z0-9])SAND([^A-Z0-9]|$)/.test(name)) return true;
+  if (/(^|[^A-Z0-9])GR([^A-Z0-9]|$)/.test(name)) return true;
+  return name.includes("ANILOFOS 27.84") && name.includes("2,4-D BE 66.55");
+}
+
 /** ตัวอย่างกลุ่มน้ำ (ULV, EC, EW, SC, SL, ME, ZC, W/V) จาก formulation หรือ commonName */
 export function isWaterFormulationItem(item: Pick<SgItem, "commonName" | "formulation"> | null | undefined): boolean {
   if (!item) return false;
+  if (isForcedWwReportingItem(item)) return false;
   const formulation = String(item.formulation ?? "").trim();
   if (formulation) {
     const byFormulation = getClassification(formulation);

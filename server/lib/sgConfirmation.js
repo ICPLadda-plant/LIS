@@ -39,8 +39,18 @@ function formulationCodeFromCommonName(value) {
   return '';
 }
 
+// ยาที่ไม่มีค่า ถพ. (Density) ให้รายงานผลเป็น %w/w เสมอ (mirror ของ src/lib/sgConfirmation.ts)
+function isForcedWwReportingItem(item) {
+  const name = String(item?.commonName ?? '').toUpperCase();
+  if (!name) return false;
+  if (/(^|[^A-Z0-9])SAND([^A-Z0-9]|$)/.test(name)) return true;
+  if (/(^|[^A-Z0-9])GR([^A-Z0-9]|$)/.test(name)) return true;
+  return name.includes('ANILOFOS 27.84') && name.includes('2,4-D BE 66.55');
+}
+
 function isWaterFormulationItem(item) {
   if (!item) return false;
+  if (isForcedWwReportingItem(item)) return false;
   const formulation = String(item.formulation ?? '').trim().toUpperCase().replace(/[\s_-]/g, '');
   if (formulation && CLASSIFICATION_GROUPS[formulation]) return CLASSIFICATION_GROUPS[formulation] === 'water';
   return CLASSIFICATION_GROUPS[formulationCodeFromCommonName(item.commonName)] === 'water';
@@ -111,6 +121,7 @@ module.exports = {
   SG_VALUE_LABEL,
   SG_TEMP_LABEL,
   isWaterFormulationItem,
+  isForcedWwReportingItem,
   itemNeedsSgConfirmation,
   itemAwaitingSgConfirmation,
   isLabAwaitingSgConfirmation,

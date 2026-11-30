@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
+import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react';
 import { deletePetition } from '@/hooks/usePetition';
 import { formatSendDayKey, isVisibleInAssignQueue, petitionSendDayKey, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import LabScanAcceptModal from '@/components/petition/LabScanAcceptModal';
@@ -21,6 +21,14 @@ import {
 } from '@/types/petition.types';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from '@/components/ui/dialog';
 import {
   Select,
   SelectContent,
@@ -270,6 +278,43 @@ export default function LabTestingPage() {
   const sampleNosFor = (p: SendDayPetition) =>
     [...new Set(labItemsFor(p).map((item) => (item as { sampleId?: string }).sampleId?.trim()).filter(Boolean).map((id) => formatLabSampleNo(p, id)))];
 
+  // แก้เลขที่ตัวอย่างย้อนหลัง เผื่อ Lab Head ใส่ผิดตอนรับตัวอย่าง (เฉพาะ admin/lab-head)
+  const [editTarget, setEditTarget] = useState<SendDayPetition | null>(null);
+  const [editValues, setEditValues] = useState<Record<number, string>>({});
+  const [editSaving, setEditSaving] = useState(false);
+  const openSampleNoEdit = (p: SendDayPetition) => {
+    setEditValues(Object.fromEntries(labItemsFor(p).map((item) => [item.seq, item.sampleId ?? ''])));
+    setEditTarget(p);
+  };
+  async function saveSampleNoEdit() {
+    if (!editTarget || editSaving) return;
+    setEditSaving(true);
+    try {
+      await api.patch(`/petitions/${editTarget._id}/lab-sample-numbers`, {
+        sampleNumbers: Object.entries(editValues).map(([itemSeq, sampleId]) => ({ itemSeq: Number(itemSeq), sampleId: sampleId.trim() })),
+      });
+      toast.success('แก้เลขที่ตัวอย่างแล้ว');
+      setEditTarget(null);
+      refresh();
+      if (isAdmin) refreshAdminOnly();
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || 'แก้เลขที่ตัวอย่างไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setEditSaving(false);
+    }
+  }
+  const sampleNoEditButton = (p: SendDayPetition) =>
+    isFullAccess && labItemsFor(p).some((item) => item.sampleId?.trim()) ? (
+      <button
+        type="button"
+        className="text-muted-foreground hover:text-primary shrink-0"
+        aria-label="แก้เลขที่ตัวอย่าง"
+        onClick={(e) => { e.stopPropagation(); openSampleNoEdit(p); }}
+      >
+        <Pencil className="h-3.5 w-3.5" />
+      </button>
+    ) : null;
+
   const petitionHeading = (p: SendDayPetition) => {
     const sampleNos = sampleNosFor(p);
     return (
@@ -283,6 +328,7 @@ export default function LabTestingPage() {
         ) : (
           <span className="whitespace-nowrap font-semibold text-primary">{p.petitionNo}</span>
         )}
+        {sampleNoEditButton(p)}
         <UrgentBadge petition={p} />
         {returnedMap[p._id] && (
           <RotateCcw className="h-4 w-4 text-orange-500 shrink-0" aria-label="ส่งกลับมาบันทึกผลใหม่" />
@@ -313,6 +359,7 @@ export default function LabTestingPage() {
                   ))
                   : '-'}
               </div>
+              {sampleNoEditButton(p)}
               <UrgentBadge petition={p} />
               {returnedMap[p._id] && (
                 <RotateCcw className="h-4 w-4 text-orange-500 shrink-0" aria-label="ส่งกลับมาบันทึกผลใหม่" />
@@ -529,6 +576,32 @@ export default function LabTestingPage() {
             onClose={() => setChangeTarget(null)}
           />
         )}
+
+        <Dialog open={!!editTarget} onOpenChange={(open) => { if (!open) setEditTarget(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>แก้เลขที่ตัวอย่าง{editTarget ? ` — ${editTarget.petitionNo}` : ''}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3">
+              {editTarget && labItemsFor(editTarget).map((item) => (
+                <div key={item.seq} className="space-y-1">
+                  <label className="text-sm text-muted-foreground">{item.commonName || `รายการ #${item.seq}`}</label>
+                  <Input
+                    value={editValues[item.seq] ?? ''}
+                    onChange={(e) => setEditValues((v) => ({ ...v, [item.seq]: e.target.value }))}
+                    placeholder="เช่น 3604"
+                  />
+                </div>
+              ))}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setEditTarget(null)} disabled={editSaving}>ยกเลิก</Button>
+              <Button type="button" onClick={() => void saveSampleNoEdit()} disabled={editSaving}>
+                {editSaving ? 'กำลังบันทึก...' : 'บันทึก'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <Tabs value={tab} onValueChange={(v) => setTab(v as 'active' | 'done')}>
           <TabsList>

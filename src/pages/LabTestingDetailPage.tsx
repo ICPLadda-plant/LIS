@@ -58,7 +58,7 @@ import { createResultAutosaveQueue, currentSampleResults, pendingAdditionalSampl
 import { useItemGroupMembership } from '@/hooks/useItemGroupMembership';
 import { isResearchAndDevelopmentPetition, mergeQcLabDuplicateItems, shouldSendItemToLab, shouldSendItemToQc } from '@/lib/petitionRouting';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
-import { isWaterFormulationItem } from '@/lib/sgConfirmation';
+import { isForcedWwReportingItem, isWaterFormulationItem } from '@/lib/sgConfirmation';
 import {
   type Petition,
   type AdditionalSampleRequest,
@@ -796,6 +796,8 @@ export default function LabTestingDetailPage() {
       const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
       // ตัวอย่างที่ไม่มีพารามิเตอร์ ถพ. → Lab กรอกได้ทันที โดยใช้ ถพ. = 1.00
       // ยกเว้นยาน้ำ: ต้องใช้ค่า ถพ. จริงเสมอ ห้ามใช้ค่า default
+      // ยาที่ไม่มีค่า ถพ. (เช่นชื่อมีคำว่า SAND หรือสูตร ANILOFOS+2,4-D BE) ใช้ ถพ. default ได้เสมอ
+      if (isForcedWwReportingItem(item)) return false;
       if (!hasSpecificGravityParam(matched) && !isWaterFormulationItem(item)) return false;
       // %AI คำนวณจากค่า ถพ. → ถ้ายังไม่มีค่า ถพ. ที่บันทึกไว้ของรายการนี้ ห้ามกรอกผล
       const needsAiDensity = matched.some((param) => param.scope === 'lab' &&
@@ -1666,7 +1668,8 @@ export default function LabTestingDetailPage() {
                       // matched parameter's live values for the same item, keyed by parameterId.
                       const densityEntries = matchedParams.flatMap((p) => (p._id && p._id !== param._id ? entriesByKey[resultKey(item.seq, p._id)] ?? [] : []));
                       // ยาน้ำต้องมีค่า ถพ. จริงก่อนคำนวณ %AI (ไม่ใช้ค่า default 1.00)
-                      const hasSgParam = hasSpecificGravityParam(matchedParams) || isWaterFormulationItem(item);
+                                      // ยาที่ไม่มี Density (ชื่อมีคำว่า SAND หรือสูตร ANILOFOS+2,4-D BE) บังคับใช้ ถพ. default = 1.00 (รายงานเป็น %w/w)
+                                      const hasSgParam = !isForcedWwReportingItem(item) && (hasSpecificGravityParam(matchedParams) || isWaterFormulationItem(item));
                       const condCtx: ConditionContext = {
                         sameParam: phaseValues[k] ?? {},
                         otherParams: (() => {
@@ -2111,7 +2114,7 @@ export default function LabTestingDetailPage() {
                                   <div className="space-y-4">
                                   {aiSubstances.map((substance, si) => (
                                     <section key={substance.key} className="space-y-3 rounded-lg border border-border p-3" aria-label={`ชุด %AI สารที่ ${si + 1}: ${substance.name}`}>
-                                      <h4 className="text-sm font-semibold text-foreground">
+                                      <h4 className="-m-3 mb-0 rounded-t-lg bg-accent px-3 py-2 text-base font-bold text-foreground">
                                         สารที่ {si + 1}: {substance.name}
                                       </h4>
                                       {(() => {

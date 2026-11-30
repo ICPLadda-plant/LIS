@@ -11,14 +11,23 @@ const PER_SUBSTANCE_LABELS = new Set<string>([STANDARD_NO_LABEL, CORRELATION_LAB
 
 export type AiSubstance = { key: string; name: string; raw: string };
 
+// ยาผสม ANILOFOS + 2,4-D BE: ให้ ANILOFOS เป็นสารที่ 1 เสมอ ไม่ว่าในชื่อยาจะเขียนสลับกันแบบไหน
+function applySubstanceOrderOverrides(substances: AiSubstance[]): AiSubstance[] {
+  if (substances.length !== 2) return substances;
+  const anilofosIdx = substances.findIndex((s) => s.key.includes("anilofos"));
+  const twoFourDIdx = substances.findIndex((s) => s.key.includes("2,4-d"));
+  if (anilofosIdx === 1 && twoFourDIdx === 0) return [substances[1], substances[0]];
+  return substances;
+}
+
 // ยาผสม (ชื่อสามัญมี "+") ต้องกรอกชุด %AI แยกต่อสาร; ยาเดี่ยวคืน [] และใช้ชุดเดียวเหมือนเดิม
 export function aiSubstancesForItem(commonName: string | undefined): AiSubstance[] {
   const substances = parseSubstances(commonName ?? "");
   if (substances.length < 2) return [];
-  return substances.map((raw) => {
+  return applySubstanceOrderOverrides(substances.map((raw) => {
     const name = extractSubstanceName(raw) || raw;
     return { key: matchSubstanceKey(name), name, raw };
-  });
+  }));
 }
 
 // ช่องในชุด %AI ที่ต้องมีต่อสาร: Area Inj / % Sample / ค่าเฉลี่ย / RSD / Control
