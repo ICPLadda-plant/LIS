@@ -230,7 +230,7 @@ export default function LabTestingPage() {
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
   const doneCount = allPetitions.filter((p) => !!p.labCompletedAt).length;
-  const isLabHead = normalizeRoles(user).includes('lab-head');
+  const isLabHead = isFullAccess;
   const isMine = (p: Petition) => isAssignedTo(p.assignedTo, user);
   const activePetitions = allPetitions.filter((p) => !p.labCompletedAt);
   const mineCount = activePetitions.filter(isMine).length;
