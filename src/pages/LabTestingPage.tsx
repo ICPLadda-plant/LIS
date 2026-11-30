@@ -198,8 +198,7 @@ export default function LabTestingPage() {
       refresh();
       if (isAdmin) refreshAdminOnly();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(msg || 'เริ่มงานไม่สำเร็จ กรุณาลองใหม่');
+      toast.error((err as Error)?.message || 'เริ่มงานไม่สำเร็จ กรุณาลองใหม่');
     } finally {
       setAcceptingId(null);
     }
@@ -241,8 +240,7 @@ export default function LabTestingPage() {
       refresh();
       if (isAdmin) refreshAdminOnly();
     } catch (err: unknown) {
-      const msg = (err as { response?: { data?: { message?: string } } })?.response?.data?.message;
-      toast.error(msg || 'เปลี่ยนเครื่องไม่สำเร็จ กรุณาลองใหม่');
+      toast.error((err as Error)?.message || 'เปลี่ยนเครื่องไม่สำเร็จ กรุณาลองใหม่');
     } finally {
       setAcceptingId(null);
     }
