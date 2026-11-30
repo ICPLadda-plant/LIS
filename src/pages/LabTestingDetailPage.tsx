@@ -1562,24 +1562,6 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Each Lab item */}
-        {labItems.length > 1 && (
-          <div className="flex flex-wrap gap-2" role="tablist">
-            {labItems.map((item) => (
-              <Button
-                key={item.seq}
-                type="button"
-                role="tab"
-                size="lg"
-                className="h-12 px-5 text-base font-semibold"
-                variant={item.seq === (activeItemSeq ?? labItems[0].seq) ? 'default' : 'outline'}
-                onClick={() => setActiveItemSeq(item.seq)}
-              >
-                {/^\d+$/.test(item.sampleId || '') ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, '0')}` : item.sampleId || `รายการที่ ${item.seq}`}
-                {multiSlip && <span className="ml-1 text-xs opacity-80">· {slipOf(item)}{isSlipSaved(item) ? ' ✓' : ''}</span>}
-              </Button>
-            ))}
-          </div>
-        )}
         {labItems.map((item) => {
           if (labItems.length > 1 && item.seq !== (activeItemSeq ?? labItems[0].seq)) return null;
           const matchedParams = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
@@ -1620,6 +1602,24 @@ export default function LabTestingDetailPage() {
                     </Badge>
                   )}
                 </CardTitle>
+                {labItems.length > 1 && (
+                  <div className="mt-3 flex flex-wrap gap-2" role="tablist">
+                    {labItems.map((item) => (
+                      <Button
+                        key={item.seq}
+                        type="button"
+                        role="tab"
+                        size="lg"
+                        className="h-12 px-5 text-base font-semibold"
+                        variant={item.seq === (activeItemSeq ?? labItems[0].seq) ? 'default' : 'outline'}
+                        onClick={() => setActiveItemSeq(item.seq)}
+                      >
+                        {/^\d+$/.test(item.sampleId || '') ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, '0')}` : item.sampleId || `รายการที่ ${item.seq}`}
+                        {multiSlip && <span className="ml-1 text-xs opacity-80">· {slipOf(item)}{isSlipSaved(item) ? ' ✓' : ''}</span>}
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 {item.testItems && (
                   <p className="text-xs text-muted-foreground mt-1">รายการทดสอบ: {item.testItems}</p>
                 )}
