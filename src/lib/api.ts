@@ -1113,8 +1113,10 @@ export const api = {
   getEligibleCoaPetitions: () => request<{ items: EligibleCoaPetition[] }>("/coa-documents/eligible-petitions"),
   createErpManualCoaDocument: (body: ManualCoaInput) =>
     request<CoaDocument>("/coa-documents/erp-manual", { method: "POST", body: JSON.stringify(body) }),
-  getErpCoaAutofill: (externalRequestId: string) =>
-    request<CoaErpAutofill>(`/coa-documents/erp-autofill/${encodeURIComponent(externalRequestId)}`),
+  getErpCoaAutofill: (externalRequestId: string, itemSeq?: number) => {
+    const query = Number.isFinite(itemSeq) ? `?itemSeq=${encodeURIComponent(String(itemSeq))}` : "";
+    return request<CoaErpAutofill>(`/coa-documents/erp-autofill/${encodeURIComponent(externalRequestId)}${query}`);
+  },
   getCoaLabAiByBatch: (params: { batchNo: string; commonName: string; sampleName?: string }) => {
     const query = new URLSearchParams({ batchNo: params.batchNo, commonName: params.commonName });
     if (params.sampleName) query.set("sampleName", params.sampleName);
@@ -1155,6 +1157,8 @@ export const api = {
     request<CoaDocument>(`/coa-documents/${id}/cancel`, { method: "POST", body: JSON.stringify(body) }),
   deleteCoaDocument: (id: string, body: { _user?: unknown }) =>
     request<{ ok: true }>(`/coa-documents/${id}`, { method: "DELETE", body: JSON.stringify(body) }),
+  dismissExternalCoaRequest: (id: string, body: { _user?: unknown }) =>
+    request<{ ok: true }>(`/coa-documents/external-request/${encodeURIComponent(id)}`, { method: "DELETE", body: JSON.stringify(body) }),
   recordCoaPrintEvent: (id: string, body: { event: string; copies: number; outputMode: string; _user?: unknown }) =>
     request<CoaDocument>(`/coa-documents/${id}/print-event`, { method: "POST", body: JSON.stringify(body) }),
 

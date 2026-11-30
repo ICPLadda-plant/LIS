@@ -1802,6 +1802,49 @@ router.delete('/:id/assign', serializePetitionWrite(async (req, res) => {
   }
 }));
 
+// POST /api/petitions/:id/lab-receive/reset → หัวหน้า Lab ย้ายงานที่รับผิดกลับเป็นยังไม่รับ/ไม่ assign (ยังไม่ส่งผล)
+router.post('/:id/lab-receive/reset', serializePetitionWrite(async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่ยกเลิกการรับได้' } });
+    const doc = await Petition.findOne(petitionQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (doc.labCompletedAt || doc.labApprovedAt || ['success', 'approved', 'rejected'].includes(doc.status)) {
+      return res.status(409).json({ error: { message: 'ส่งผลวิเคราะห์แล้ว ย้ายกลับไปยังไม่รับไม่ได้' } });
+    }
+    const previousAssignee = doc.assignedTo;
+    doc.set('assignedTo', undefined);
+    doc.markModified('assignedTo');
+    doc.assignedMachines = [];
+    doc.labReceivedAt = undefined;
+    doc.labReceivedBy = undefined;
+    doc.labExpected = null;
+    // ถ้า Lab เป็นฝ่ายแรกที่รับ ให้ถอยสถานะกลับเป็นยังไม่รับด้วย
+    if (!doc.qcReceivedAt) {
+      doc.receivedAt = undefined;
+      doc.receivedBy = undefined;
+      if (['inProgress', 'pendingReview'].includes(doc.status) && doc.sampleSentAt) doc.status = 'sampleSent';
+    }
+    if (Array.isArray(doc.labelReceipts)) doc.labelReceipts = doc.labelReceipts.filter((receipt) => receipt.side !== 'lab');
+    for (const item of labItems(doc)) item.sampleId = undefined;
+    doc.markModified('items');
+    refreshLabExpected(doc);
+    await doc.save();
+    logAudit(doc, {
+      event: 'labReceiveReset',
+      fromStatus: doc.status,
+      toStatus: doc.status,
+      actor: user.name || user.email,
+      note: 'ยกเลิกการรับตัวอย่าง Lab (ย้ายกลับไปยังไม่รับ/ไม่ assign)',
+      metadata: { side: 'lab', previousAssignee },
+    });
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
 // POST /api/petitions/:id/accept { machines } → เจ้าหน้าที่ที่ถูก assign กดเริ่มงาน + เลือกเครื่อง (เริ่มนับเวลาวิเคราะห์)
 router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
   try {

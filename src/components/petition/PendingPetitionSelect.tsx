@@ -1,4 +1,7 @@
+import { useState } from 'react';
 import type { Petition } from '@/types/petition.types';
+import { bangkokDayKey, petitionSendDayKey } from '@/lib/petitionQueueVisibility';
+import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { pendingSideLabels } from '@/lib/labelReceipt';
 import type { SampleLabelSide } from '@/lib/petitionSampler';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -26,15 +29,32 @@ export default function PendingPetitionSelect({ petitions, onPick, placeholder, 
   // งานที่ยังไม่ถูกสแกนส่ง (กำลังส่งตัวอย่าง) ยังไม่ขึ้นใน Dropdown ของทั้ง Lab และ QC
   const scanned = petitions.filter((p) => p.status !== 'deliveringQC' || !!p.sampleSentAt);
   const newestFirst = [...scanned].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
-  const options = newestFirst.flatMap((p) => {
+  // มาก่อนกำหนด = วันที่ส่งเกินพรุ่งนี้ (ยาที่มาถึงก่อนวันส่ง) แยกไว้อีก tab
+  const tomorrowKey = bangkokDayKey(new Date(Date.now() + 24 * 60 * 60 * 1000));
+  const isEarly = (p: Petition) => (petitionSendDayKey(p) ?? '') > tomorrowKey;
+  const allOptions = newestFirst.flatMap((p) => {
     const labels = side ? pendingSideLabels(p, side) : [];
-    if (!labels.length) return [{ key: p._id, value: p.petitionNo, title: p.petitionNo, info: batchInfo(p, '') }];
-    return labels.map((label) => ({ key: p._id + ':' + label.label, value: label.label, title: label.label, info: batchInfo(p, label.key) }));
+    const early = isEarly(p);
+    if (!labels.length) return [{ key: p._id, value: p.petitionNo, title: p.petitionNo, info: batchInfo(p, ''), early }];
+    return labels.map((label) => ({ key: p._id + ':' + label.label, value: label.label, title: label.label, info: batchInfo(p, label.key), early }));
   });
+  const dueCount = allOptions.filter((o) => !o.early).length;
+  const earlyCount = allOptions.length - dueCount;
+  const [chosenTab, setChosenTab] = useState<'due' | 'early' | null>(null);
+  const tab = chosenTab ?? (dueCount === 0 && earlyCount > 0 ? 'early' : 'due');
+  const options = allOptions.filter((o) => (tab === 'early') === o.early);
   const empty = options.length === 0;
   const text = placeholder ?? (side ? 'เลือกเลขนำส่งที่รอรับ' : 'เลือกคำร้องที่รอรับ');
   return (
     <div className="space-y-1">
+      {earlyCount > 0 && (
+        <Tabs value={tab} onValueChange={(v) => setChosenTab(v as 'due' | 'early')}>
+          <TabsList className="grid w-full grid-cols-2">
+            <TabsTrigger value="due">ถึงกำหนดพรุ่งนี้ ({dueCount})</TabsTrigger>
+            <TabsTrigger value="early">มาก่อนกำหนด ({earlyCount})</TabsTrigger>
+          </TabsList>
+        </Tabs>
+      )}
       <Select
         value=""
         disabled={empty}

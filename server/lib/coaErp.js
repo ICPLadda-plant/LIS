@@ -45,6 +45,16 @@ function isExcludedResultSubmitter(value) {
   return normalizeText(value).replace(/\s+/g, '').includes(EXCLUDED_RESULT_SUBMITTER);
 }
 
+function isExcludedQcResult(result) {
+  return [result?.enteredBy, result?.updatedBy, result?.remarkBy]
+    .flatMap((actor) => [actor?.name, actor?.email, typeof actor === 'string' ? actor : ''])
+    .some(isExcludedResultSubmitter);
+}
+
+function isAfterDryingLegacyResult(row) {
+  return /หลังอบ|after\s*dry/i.test(text(row?.note));
+}
+
 function rowsFromPayload(payload) {
   if (Array.isArray(payload)) return payload.filter((row) => row && typeof row === 'object');
   if (!payload || typeof payload !== 'object') return [];
@@ -94,6 +104,17 @@ function positionalDateFromRow(row) {
   return rowValues(row).map((value) => text(value)).find(isDateValue) || '';
 }
 
+function positionalDateAfterBatch(row) {
+  const values = rowValues(row);
+  const batchNo = batchFromRow(row);
+  const batchIndex = batchNo
+    ? values.findIndex((value) => normalizeBatch(value) === normalizeBatch(batchNo))
+    : -1;
+  return batchIndex < 0
+    ? ''
+    : text(values.slice(batchIndex + 1).find(isDateValue));
+}
+
 function positionalBatchFromRow(row) {
   const values = rowValues(row);
   if (!values.length) return '';
@@ -134,11 +155,18 @@ function itemCodeFromRow(row) {
 }
 
 function productionDateFromRow(row, fallback = '') {
-  const explicit = pick(row, [
-    'create_date', 'createDate', 'production_date', 'productionDate',
-    'mfg_date', 'manufacture_date', 'registering_date', 'registeringDate',
+  const actualProductionDate = pick(row, [
+    'production_date', 'productionDate',
+    'mfg_date', 'manufacture_date',
   ]);
-  const productionDate = normalizeIsoDate(explicit || positionalDateFromRow(row) || fallback);
+  const batchProductionDate = positionalDateAfterBatch(row);
+  const createdDate = pick(row, ['create_date', 'createDate']);
+  const registeringDate = pick(row, ['registering_date', 'registeringDate']);
+  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
+  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && createdDate && productionDate) {
+    productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
+      .toISOString().slice(0, 10);
+  }
   // ponytail: LIS production data is modern; widen this if pre-2000 records are imported intentionally.
   return productionDate && Number(productionDate.slice(0, 4)) >= 2000 ? productionDate : '';
 }
@@ -157,23 +185,24 @@ function bestMfProductionDate(rows, targetDate, requestedBatch = '') {
       productionDate,
       productionTime,
       exactBatch: Boolean(normalizedRequestedBatch && normalizeBatch(batchNo) === normalizedRequestedBatch),
-      dateBucket: hasTarget && productionTime > targetTime ? 1 : 0,
       dateDistance: hasTarget ? Math.abs(targetTime - productionTime) : -productionTime,
     };
   }).filter((candidate) => candidate.productionDate && Number.isFinite(candidate.productionTime));
 
-  candidates.sort((left, right) => Number(right.exactBatch) - Number(left.exactBatch)
-    || left.dateBucket - right.dateBucket
+  const selectable = candidates.some((candidate) => candidate.row?.__mfClosed)
+    ? candidates.filter((candidate) => candidate.row?.__mfClosed)
+    : candidates;
+  selectable.sort((left, right) => Number(right.exactBatch) - Number(left.exactBatch)
     || left.dateDistance - right.dateDistance
     || right.productionDate.localeCompare(left.productionDate)
     || left.index - right.index);
-  return candidates[0] || null;
+  return selectable[0] || null;
 }
 
 function suffixDatedLotFromRow(row) {
   const keys = [
-    'lot_no', 'lotNo', 'LotNo', 'Lot No.', 'Lot No', 'lot', 'Lot',
     'Lot Description', 'LotDescription', 'lot_description', 'lotDescription',
+    'lot_no', 'lotNo', 'LotNo', 'Lot No.', 'Lot No', 'lot', 'Lot',
   ];
   for (const key of keys) {
     const value = text(row?.[key]);
@@ -182,10 +211,18 @@ function suffixDatedLotFromRow(row) {
   return '';
 }
 
+function lotDescriptionFromRow(row) {
+  for (const key of ['Lot Description', 'LotDescription', 'lot_description', 'lotDescription']) {
+    const value = text(row?.[key]);
+    if (/([0-3]\d)([01]\d)(\d{2})$/.test(value) && lotDate(value)) return value;
+  }
+  return '';
+}
+
 function lotFromRow(row) {
   return suffixDatedLotFromRow(row) || pick(row, [
-    'lot_no', 'lotNo', 'LotNo', 'Lot No.', 'Lot No', 'lot', 'Lot',
     'Lot Description', 'LotDescription', 'lot_description', 'lotDescription',
+    'lot_no', 'lotNo', 'LotNo', 'Lot No.', 'Lot No', 'lot', 'Lot',
     'batch_no', 'batchNo', 'BatchNo', 'Batch No.', 'Batch No',
   ]) || batchFromRow(row);
 }
@@ -197,7 +234,20 @@ function rowMatchesItem(row, normalizedItemNo) {
 }
 
 function normalizeIsoDate(value) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime())
+      ? ''
+      : new Date(value.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  }
   const source = text(value);
+  const zonedIso = source.match(/^(\d{4})-(\d{2})-(\d{2})T.*(?:Z|[+-]\d{2}:?\d{2})$/i);
+  if (zonedIso) {
+    const parsed = new Date(source);
+    if (!Number.isNaN(parsed.getTime())) {
+      // ERP timestamps are UTC instants; labels use Thailand's calendar date (UTC+7).
+      return new Date(parsed.getTime() + 7 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    }
+  }
   const iso = source.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})/);
   if (iso) return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`;
   const dmy = source.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})/);
@@ -211,12 +261,12 @@ function normalizeIsoDate(value) {
     }
     return '';
   }
-  const parsed = new Date(source);
-  return Number.isNaN(parsed.getTime()) ? '' : parsed.toISOString().slice(0, 10);
+  return '';
 }
 
 function lotDate(lotNo) {
   const value = text(lotNo);
+  if (/^FG\d{6}(?:-|$)/i.test(value)) return '';
   const fgDate = value.match(/^(?:[A-Z]{2})?(\d{2})(\d{2})(\d{2})(?:-|$)/i);
   if (fgDate) {
     const year = 2000 + Number(fgDate[1]);
@@ -227,7 +277,7 @@ function lotDate(lotNo) {
       return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     }
   }
-  const labeledDate = value.match(/([0-3]\d)([01]\d)(\d{2})$/);
+  const labeledDate = value.match(/(?:^|\D)([0-3]\d)([01]\d)(\d{2})$/);
   if (labeledDate) {
     const day = Number(labeledDate[1]);
     const month = Number(labeledDate[2]);
@@ -558,7 +608,8 @@ function labRequestBatch(labRequests, petition, item) {
 
 function findBestRequestItem(petitions, source, labRequests = []) {
   const sourceItemNo = itemCode(source?.externalCoaRequest?.itemNo || source?.sampleSnapshots?.[0]?.sampleId);
-  const sourceCommonName = normalizeText(source?.sampleSnapshots?.[0]?.commonName);
+  const sourceCommonNameValue = text(source?.sampleSnapshots?.[0]?.commonName);
+  const sourceCommonName = normalizeText(sourceCommonNameValue);
   const sourceSampleName = normalizeText(source?.sampleSnapshots?.[0]?.sampleName);
   if (!sourceItemNo && !sourceCommonName && !sourceSampleName) return null;
   const targetDate = normalizeIsoDate(
@@ -570,24 +621,25 @@ function findBestRequestItem(petitions, source, labRequests = []) {
   for (const petition of petitions || []) {
     for (const item of petition.items || []) {
       const itemNoMatch = Boolean(sourceItemNo) && itemCode(item.itemNo) === sourceItemNo;
-      const commonNameMatch = Boolean(sourceCommonName)
-        && normalizeText(item.commonName) === sourceCommonName;
+      const commonNameMatch = Boolean(sourceCommonName) && (
+        normalizeText(item.commonName) === sourceCommonName
+        || legacyProductMatchScore(sourceCommonNameValue, item.commonName) >= 0.75
+      );
       const nameMatch = commonNameMatch && Boolean(sourceSampleName)
         && normalizeText(item.sampleName) === sourceSampleName;
       if (!itemNoMatch && !commonNameMatch) continue;
       const batchNo = text(item.batchNo || item.lotNo || labRequestBatch(labRequests, petition, item));
       if (!batchNo) continue;
       const productionDate = normalizeIsoDate(item.productionDate)
-        || lotSnapshot(item.lotNo || item.batchNo).productionDate;
+        || lotSnapshot(item.lotNo).productionDate;
       const productionTime = productionDate ? Date.parse(`${productionDate}T00:00:00.000Z`) : Number.NaN;
       const hasTargetAndProduction = Number.isFinite(targetTime) && Number.isFinite(productionTime);
       candidates.push({
         petition,
-        item: item.batchNo || item.lotNo ? item : { ...item, batchNo },
+        item: { ...(item.batchNo || item.lotNo ? item : { ...item, batchNo }), productionDate },
         identityTier: itemNoMatch ? 3 : nameMatch ? 2 : 1,
         identityScore: Number(Boolean(sourceCommonName) && normalizeText(item.commonName) === sourceCommonName) * 2
           + Number(Boolean(sourceSampleName) && normalizeText(item.sampleName) === sourceSampleName),
-        dateBucket: hasTargetAndProduction ? (productionTime <= targetTime ? 0 : 1) : 2,
         dateDistance: hasTargetAndProduction
           ? Math.abs(targetTime - productionTime)
           : (Number.isFinite(productionTime) ? -productionTime : Number.POSITIVE_INFINITY),
@@ -597,17 +649,31 @@ function findBestRequestItem(petitions, source, labRequests = []) {
 
   candidates.sort((left, right) => right.identityTier - left.identityTier
     || right.identityScore - left.identityScore
-    || left.dateBucket - right.dateBucket
     || left.dateDistance - right.dateDistance
     || String(right.petition.updatedAt || '').localeCompare(String(left.petition.updatedAt || '')));
-  return candidates[0] || null;
+  const best = candidates[0];
+  if (!best) return null;
+  const bestProductionDate = normalizeIsoDate(best.item.productionDate)
+    || lotSnapshot(best.item.lotNo).productionDate;
+  const items = candidates
+    .filter((candidate) => candidate.petition === best.petition
+      && candidate.identityTier === best.identityTier
+      && candidate.identityScore === best.identityScore
+      && (normalizeIsoDate(candidate.item.productionDate)
+        || lotSnapshot(candidate.item.lotNo).productionDate) === bestProductionDate)
+    .map((candidate) => candidate.item)
+    .filter((item, index, rows) => rows.findIndex((row) => text(row.batchNo || row.lotNo) === text(item.batchNo || item.lotNo)) === index);
+  return { ...best, items };
 }
 
 function findBestCoaHistorySample(coas, source) {
   const sourceSample = source?.sampleSnapshots?.[0] || {};
+  const sourceSaleOrderNo = text(source?.externalCoaRequest?.saleOrderNo).toUpperCase();
+  const sourceLine = Number(source?.externalCoaRequest?.line || sourceSample.itemSeq);
   const sourceItemNo = itemCode(source?.externalCoaRequest?.itemNo || sourceSample.sampleId);
   const sourceSampleName = normalizeText(sourceSample.sampleName);
-  const sourceCommonName = normalizeText(sourceSample.commonName);
+  const sourceCommonNameValue = text(sourceSample.commonName);
+  const sourceCommonName = normalizeText(sourceCommonNameValue);
   const targetDate = normalizeIsoDate(
     source?.externalCoaRequest?.shipmentDate || source?.externalCoaRequest?.saleOrderDate,
   );
@@ -618,11 +684,15 @@ function findBestCoaHistorySample(coas, source) {
     for (const sample of coa.sampleSnapshots || []) {
       const batchNo = text(sample.batchNo || sample.lotNo);
       if (!batchNo) continue;
+      const saleOrderMatch = Boolean(sourceSaleOrderNo)
+        && text(coa?.externalCoaRequest?.saleOrderNo).toUpperCase() === sourceSaleOrderNo
+        && (!Number.isFinite(sourceLine) || Number(sample.itemSeq) === sourceLine);
       const itemNoMatch = Boolean(sourceItemNo) && itemCode(sample.sampleId) === sourceItemNo;
       const nameMatch = Boolean(sourceSampleName && sourceCommonName)
         && normalizeText(sample.sampleName) === sourceSampleName
-        && normalizeText(sample.commonName) === sourceCommonName;
-      if (!itemNoMatch && !nameMatch) continue;
+        && (normalizeText(sample.commonName) === sourceCommonName
+          || legacyProductMatchScore(sourceCommonNameValue, sample.commonName) >= 0.75);
+      if (!saleOrderMatch && !itemNoMatch && !nameMatch) continue;
       const productionDate = normalizeIsoDate(sample.productionDate)
         || lotSnapshot(sample.lotNo || sample.batchNo).productionDate;
       const productionTime = productionDate ? Date.parse(`${productionDate}T00:00:00.000Z`) : Number.NaN;
@@ -630,15 +700,13 @@ function findBestCoaHistorySample(coas, source) {
       candidates.push({
         coa,
         sample,
-        identityTier: itemNoMatch ? 2 : 1,
-        dateBucket: hasDates ? (productionTime <= targetTime ? 0 : 1) : 2,
+        identityTier: saleOrderMatch ? 3 : itemNoMatch ? 2 : 1,
         dateDistance: hasDates ? Math.abs(targetTime - productionTime) : Number.POSITIVE_INFINITY,
       });
     }
   }
 
   candidates.sort((left, right) => right.identityTier - left.identityTier
-    || left.dateBucket - right.dateBucket
     || left.dateDistance - right.dateDistance
     || String(right.coa.updatedAt || '').localeCompare(String(left.coa.updatedAt || '')));
   return candidates[0] || null;
@@ -650,6 +718,7 @@ function cleanLegacyBatch(value) {
 
 function legacyIdentityText(value) {
   return text(value).toUpperCase()
+    .replace(/\bTRIFLOXYSTRONIN\b/g, 'TRIFLOXYSTROBIN')
     .replace(/\bBENSOATE\b/g, 'BENZOATE')
     .replace(/\bANILOPHOS\b/g, 'ANILOFOS')
     .replace(/\bHYDROCHLORIDE\b/g, 'HCL')
@@ -763,7 +832,9 @@ function findBestLegacyLabResult(rows, source, sample = {}) {
     source?.externalCoaRequest?.shipmentDate || source?.externalCoaRequest?.saleOrderDate,
   );
   const targetTime = targetDate ? Date.parse(`${targetDate}T00:00:00.000Z`) : Number.NaN;
-  let candidates = (rows || []).filter((row) => !isExcludedResultSubmitter(row?.customer_name)).map((row) => {
+  let candidates = (rows || []).filter((row) => (
+    !isExcludedResultSubmitter(row?.customer_name) && !isAfterDryingLegacyResult(row)
+  )).map((row) => {
     const score = legacyProductMatchScore(commonName, row?.sample_name);
     const productionDate = normalizeIsoDate(row?.production_date);
     const productionTime = productionDate ? Date.parse(`${productionDate}T00:00:00.000Z`) : Number.NaN;
@@ -877,15 +948,15 @@ function averagedLegacyResult(entries) {
   if (!entries.length) return '';
   if (entries.length === 1 || entries.some((entry) => entry.numeric === null)) return entries[0].raw;
   const average = entries.reduce((sum, entry) => sum + entry.numeric, 0) / entries.length;
-  const maxDecimals = Math.max(...entries.map((entry) => entry.decimals));
-  const precision = Math.min(10, maxDecimals + Math.ceil(Math.log10(entries.length)));
-  const formatted = average.toFixed(precision).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+  const formatted = (Math.round(average * 100 + 1e-9) / 100).toFixed(2);
   const suffix = entries.map((entry) => entry.suffix).find(Boolean) || '%';
   return `${formatted}${suffix ? ` ${suffix}` : ''}`;
 }
 
 function resultRowsFromLegacyLabs(rows, commonName) {
-  const eligibleRows = (rows || []).filter((row) => !isExcludedResultSubmitter(row?.customer_name));
+  const eligibleRows = (rows || []).filter((row) => (
+    !isExcludedResultSubmitter(row?.customer_name) && !isAfterDryingLegacyResult(row)
+  ));
   const testGroups = new Map();
   const densityReadings = [];
   for (const row of eligibleRows) {
@@ -917,7 +988,10 @@ function resultRowsFromLegacyLabs(rows, commonName) {
     if (!value) return '';
     return groups.length > 1 ? `${text(entries[0].test?.test_name)}: ${value}` : value;
   }).filter(Boolean).join(' / ');
-  const result = joinGroups((entries) => averagedLegacyResult(entries.map((entry) => entry.value)));
+  const result = groups
+    .map((entries) => averagedLegacyResult(entries.map((entry) => entry.value)))
+    .filter(Boolean)
+    .join(' + ');
   const criteria = joinGroups((entries) => text(entries.find((entry) => text(entry.test?.criteria))?.test?.criteria));
   const method = joinGroups((entries) => text(entries.find((entry) => text(entry.test?.method))?.test?.method));
   const valueCount = groups.reduce((sum, entries) => sum + entries.length, 0);
@@ -959,6 +1033,7 @@ function mergeResultRows(primaryRows, fallbackRows) {
 }
 
 function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
+  const strictLotDescriptionDate = source?.strictLotDescriptionDate === true;
   const itemNo = text(source?.externalCoaRequest?.itemNo || source?.sampleSnapshots?.[0]?.sampleId);
   const commonName = text(source?.sampleSnapshots?.[0]?.commonName);
   const normalizedItemNo = itemCode(itemNo);
@@ -997,8 +1072,8 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const mf = mfBatchRows.find((row) => (
     requestedBatch && normalizeBatch(batchFromRow(row)) === normalizeBatch(requestedBatch)
   )) || mfBatchRows[0];
-  const erpRequestProductionDate = normalizeIsoDate(petitionItem?.productionDate)
-    || normalizeIsoDate(sourceSample.productionDate)
+  const erpRequestProductionDate = normalizeIsoDate(sourceSample.productionDate)
+    || normalizeIsoDate(petitionItem?.productionDate)
     || lotSnapshot(requestedLot || requestedBatch).productionDate;
   const mfBatch = batchFromRow(mf);
   const mfDate = mfDateMatch?.productionDate || productionDateFromRow(mf);
@@ -1007,11 +1082,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     return (requestedLot && normalizeBatch(snapshot.lotNo) === normalizeBatch(requestedLot))
       || (requestedBatch && normalizeBatch(snapshot.batchNo) === normalizeBatch(requestedBatch));
   });
-  const datedStock = stockCandidates.find((row) => {
-    if (!suffixDatedLotFromRow(row)) return false;
-    const productionDate = lotSnapshot(lotFromRow(row), productionDateFromRow(row)).productionDate;
-    return !targetDate || productionDate <= targetDate;
-  }) || stockCandidates.find((row) => suffixDatedLotFromRow(row));
+  const datedStock = stockCandidates.find((row) => suffixDatedLotFromRow(row));
   const newestFgStock = stockCandidates.find((row) => isFgLotDescription(lotFromRow(row)));
   const stock = matchingStock || datedStock || newestFgStock || stockCandidates[0];
   const newestFgLot = newestFgStock
@@ -1020,9 +1091,20 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const matchingStockLot = matchingStock
     ? lotSnapshot(lotFromRow(matchingStock), productionDateFromRow(matchingStock))
     : null;
-  const authoritativeErpLot = stock && suffixDatedLotFromRow(stock)
+  const requestedFgInventoryDate = /^FG/i.test(requestedBatch)
+    ? matchingStockLot?.productionDate || ''
+    : '';
+  const lotDescriptionCandidates = stockCandidates.map((row) => {
+    const description = lotDescriptionFromRow(row);
+    return description ? lotSnapshot(description) : null;
+  }).filter(Boolean);
+  const lotDescriptionErpLot = lotDescriptionCandidates.find((snapshot) => (
+    requestedBatch && normalizeBatch(snapshot.batchNo) === normalizeBatch(requestedBatch)
+  )) || lotDescriptionCandidates[0] || null;
+  const stockErpLot = stock && suffixDatedLotFromRow(stock)
     ? lotSnapshot(lotFromRow(stock), productionDateFromRow(stock))
     : null;
+  const authoritativeErpLot = strictLotDescriptionDate ? lotDescriptionErpLot || stockErpLot : stockErpLot;
   const erpStockProductionDate = stock
     ? lotSnapshot(lotFromRow(stock), productionDateFromRow(stock)).productionDate
     : '';
@@ -1032,14 +1114,21 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const petitionStockProductionDate = petitionStock
     ? lotSnapshot(lotFromRow(petitionStock), productionDateFromRow(petitionStock)).productionDate
     : '';
-  const erpProductionDate = erpRequestLot
-    ? erpRequestProductionDate || erpStockProductionDate || normalizeIsoDate(mfDate)
-    : petitionStockProductionDate
-      || authoritativeErpLot?.productionDate
-      || erpRequestProductionDate
-      || matchingStockLot?.productionDate
-      || normalizeIsoDate(mfDate)
-      || erpStockProductionDate;
+  const requestedInventoryProductionDate = source?.status === 'requested' && source?.externalCoaRequest
+    ? erpStockProductionDate
+    : '';
+  const erpProductionDate = strictLotDescriptionDate
+    ? lotDescriptionErpLot?.productionDate || ''
+    : erpRequestLot
+      ? requestedInventoryProductionDate || erpRequestProductionDate || normalizeIsoDate(mfDate)
+      : requestedInventoryProductionDate
+        || authoritativeErpLot?.productionDate
+        || requestedFgInventoryDate
+        || erpRequestProductionDate
+        || petitionStockProductionDate
+        || normalizeIsoDate(mfDate)
+        || matchingStockLot?.productionDate
+        || erpStockProductionDate;
   const sourceLot = sourceBatch ? lotSnapshot(requestedLot || sourceBatch) : null;
   const requestedBatchLot = requestedBatch ? lotSnapshot(requestedBatch) : null;
   const requestedLotSnapshot = requestedLot ? lotSnapshot(requestedLot) : null;
@@ -1100,9 +1189,10 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
 }
 
 function resultRowsFromQc(qcResults, commonName, options = {}) {
-  const physical = qcResults.map(physicalFromQc).find((entry) => entry.raw);
-  const ai = options.includeAi === false ? null : aiFromQcResults(qcResults, commonName);
-  const density = averagedDensity(qcResults.flatMap(densityReadingsFromQc));
+  const eligibleResults = (qcResults || []).filter((result) => !isExcludedQcResult(result));
+  const physical = eligibleResults.map(physicalFromQc).find((entry) => entry.raw);
+  const ai = options.includeAi === false ? null : aiFromQcResults(eligibleResults, commonName);
+  const density = averagedDensity(eligibleResults.flatMap(densityReadingsFromQc));
   const rows = [];
   if (physical?.raw) rows.push({
     testItem: 'Appearance', criteria: physical.english || physical.raw, result: 'Conform', method: 'Visual', unit: '',
@@ -1113,7 +1203,7 @@ function resultRowsFromQc(qcResults, commonName, options = {}) {
   if (density) rows.push({
     testItem: 'Density at 30°C (g/cm³)', criteria: '-', result: density, unit: 'g/cm³', method: 'DMA 501',
   });
-  const analysisDate = qcResults
+  const analysisDate = eligibleResults
     .map((entry) => normalizeIsoDate(entry.updatedAt || entry.enteredAt))
     .filter(Boolean)
     .sort()
@@ -1149,7 +1239,8 @@ async function fetchErpReferences() {
     fetchJson(STOCK_URL),
   ]);
   return {
-    mfRows: mfResults.flatMap(rowsFromPayload),
+    mfRows: mfResults.flatMap((payload, index) => rowsFromPayload(payload)
+      .map((row) => ({ ...row, __mfClosed: index === 1 }))),
     stockRows: rowsFromPayload(stockPayload),
   };
 }
