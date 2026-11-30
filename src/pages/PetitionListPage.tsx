@@ -772,6 +772,7 @@ export default function PetitionListPage({
     searchParams.get('request_no') ??
     '';
   const page = Math.max(1, Number(searchParams.get('page')) || 1);
+  const showCancelled = canViewAll && searchParams.get('cancelled') === '1';
 
   const highlightIds = (searchParams.get('highlight') ?? '')
     .split(',')
@@ -799,8 +800,9 @@ export default function PetitionListPage({
       search: search || undefined,
       submitterGroup: isProductionViewer ? ('production' as const) : undefined,
       submitterDepartment: productionLine || undefined,
+      cancelled: showCancelled || undefined,
     }),
-    [page, status, search, serverPaged, isProductionViewer, productionLine],
+    [page, status, search, serverPaged, isProductionViewer, productionLine, showCancelled],
   );
   const { data, loading, error, refresh } = usePetitionList(params);
   const summaryParams = useMemo(
@@ -972,7 +974,7 @@ export default function PetitionListPage({
     setSearchParams(new URLSearchParams(), { replace: false });
   }
 
-  const hasFilters = !!status || !!search || !!productionLine;
+  const hasFilters = !!status || !!search || !!productionLine || showCancelled;
   const emptyTitle = hasFilters
     ? 'ไม่พบคำร้องตามเงื่อนไขที่ค้นหา'
     : canViewAll
@@ -1246,6 +1248,15 @@ export default function PetitionListPage({
             }
             right={
               <>
+                {canViewAll && (
+                  <Button
+                    type="button"
+                    variant={showCancelled ? 'primary' : 'primary-outline'}
+                    onClick={() => updateParams({ cancelled: showCancelled ? undefined : '1', status: undefined, page: undefined })}
+                  >
+                    {showCancelled ? 'กำลังแสดงรายการที่ยกเลิก' : 'แสดงรายการที่ยกเลิก'}
+                  </Button>
+                )}
                 {hasFilters && (
                   <Button type="button" variant="ghost" onClick={clearFilters}>
                     <X className="h-4 w-4" />
@@ -1284,7 +1295,26 @@ export default function PetitionListPage({
                 <p className="mt-1 text-xs text-muted-foreground">ลองเปลี่ยนตัวกรองหรือค้นหาด้วยคำอื่น</p>
               </div>
             ) : (
-              listItems.map((petition) => {
+              showCancelled ? listItems.map((petition) => (
+                <div key={petition._id} className="rounded-xl border border-red-200 bg-red-50/50 p-4 text-sm">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-foreground">{petition.petitionNo}</span>
+                    <Badge variant="outline" className="border-red-300 text-red-700">ยกเลิก</Badge>
+                    {petition.productionWorkflow?.requestNo && (
+                      <span className="text-muted-foreground">คำขอ {petition.productionWorkflow.requestNo}</span>
+                    )}
+                  </div>
+                  <p className="mt-2 text-foreground">เหตุผล: {petition.cancellation?.reason || '-'}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    ยกเลิกโดย {petition.cancellation?.by || petition.deletedBy || '-'}
+                    {petition.cancellation?.at ? ' เมื่อ ' + new Date(petition.cancellation.at).toLocaleString('th-TH') : ''}
+                    {petition.submittedBy?.name ? ' · ผู้ยื่น ' + petition.submittedBy.name : ''}
+                  </p>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {(petition.items ?? []).map((it) => [it.sampleName, it.batchNo].filter(Boolean).join(' / ')).join(', ')}
+                  </p>
+                </div>
+              )) : listItems.map((petition) => {
                 const isHighlighted = highlightSet.has(petition._id);
                 return renderPetitionCard(
                   petition,
