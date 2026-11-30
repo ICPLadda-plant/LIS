@@ -128,12 +128,12 @@ const AI_FIELD_ORDER = [
 ] as const;
 
 const AI_FIELD_SECTIONS = [
-  { step: 1, title: 'ข้อมูล Standard', hint: 'เลือก Standard และตรวจค่า r', labels: [STANDARD_NO_LABEL, CORRELATION_LABEL], className: 'border-border border-l-4 border-l-sky-400 bg-card shadow-sm' },
-  { step: 2, title: 'Area Injection', hint: 'กรอกค่าจากการฉีด 3 ครั้ง', labels: ['Area Inj.1', 'Area Inj.2', 'Area Inj.3', 'Area Average', 'Area %RSD'], className: 'border-border border-l-4 border-l-amber-400 bg-card shadow-sm' },
-  { step: 3, title: 'การตรวจสอบ CCS', hint: 'ระบบคำนวณ % Difference อัตโนมัติ', labels: [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL], className: 'border-border border-l-4 border-l-violet-400 bg-card shadow-sm' },
-  { step: 4, title: 'Control Sample', hint: 'ระบุค่าที่วัดได้และช่วงยอมรับ', labels: [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL], className: 'border-border border-l-4 border-l-rose-400 bg-card shadow-sm' },
-  { step: 5, title: 'ผลตัวอย่าง', hint: 'กรอกผลซ้ำ 3 ครั้ง', labels: ['% Sample 1', '% Sample 2', '% Sample 3', '% Sample Average', '% Sample %RSD'], className: 'border-border border-l-4 border-l-emerald-400 bg-card shadow-sm' },
-  { step: 6, title: 'ผลวิเคราะห์', hint: 'ผลลัพธ์ที่ระบบคำนวณ', labels: ['%AI'], className: 'border-border border-l-4 border-l-teal-400 bg-card shadow-sm' },
+  { step: 1, title: 'ข้อมูล Standard', hint: 'เลือก Standard และตรวจค่า r', labels: [STANDARD_NO_LABEL, CORRELATION_LABEL], className: 'border-border border-l-4 border-l-primary bg-card shadow-sm' },
+  { step: 2, title: 'Area Injection', hint: 'กรอกค่าจากการฉีด 3 ครั้ง', labels: ['Area Inj.1', 'Area Inj.2', 'Area Inj.3', 'Area Average', 'Area %RSD'], className: 'border-border border-l-4 border-l-primary bg-card shadow-sm' },
+  { step: 3, title: 'การตรวจสอบ CCS', hint: 'ระบบคำนวณ % Difference อัตโนมัติ', labels: [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL], className: 'border-border border-l-4 border-l-primary bg-card shadow-sm' },
+  { step: 4, title: 'Control Sample', hint: 'ระบุค่าที่วัดได้และช่วงยอมรับ', labels: [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL], className: 'border-border border-l-4 border-l-primary bg-card shadow-sm' },
+  { step: 5, title: 'ผลตัวอย่าง', hint: 'กรอกผลซ้ำ 3 ครั้ง', labels: ['% Sample 1', '% Sample 2', '% Sample 3', '% Sample Average', '% Sample %RSD'], className: 'border-border border-l-4 border-l-primary bg-card shadow-sm' },
+  { step: 6, title: 'ผลวิเคราะห์', hint: 'ผลลัพธ์ที่ระบบคำนวณ', labels: ['%AI'], className: 'border-border border-l-4 border-l-primary bg-card shadow-sm' },
 ] as const;
 
 const AI_FIELD_GRID_CLASS = 'grid grid-cols-1 gap-4 sm:grid-cols-6 xl:max-w-4xl [&_label]:text-base [&_input]:text-base [&_[role=combobox]]:text-base';
@@ -1569,8 +1569,8 @@ export default function LabTestingDetailPage() {
                 key={item.seq}
                 type="button"
                 role="tab"
-                size="sm"
-                className="h-11 md:h-9"
+                size="lg"
+                className="h-12 px-5 text-base font-semibold"
                 variant={item.seq === (activeItemSeq ?? labItems[0].seq) ? 'default' : 'outline'}
                 onClick={() => setActiveItemSeq(item.seq)}
               >
@@ -1996,7 +1996,7 @@ export default function LabTestingDetailPage() {
                                       mobileInlineNav={!hasActionBar}
                                     />
                                     {mczAiFields.length > 0 && (
-                                      <section className="space-y-3 rounded-lg border border-border border-l-4 border-l-teal-400 bg-card p-3 shadow-sm">
+                                      <section className="space-y-3 rounded-lg border border-border border-l-4 border-l-primary bg-card p-3 shadow-sm">
                                         <AiSectionHeading section={AI_FIELD_SECTIONS[5]} />
                                         <div className={AI_FIELD_GRID_CLASS}>{mczAiFields.map(renderField)}</div>
                                       </section>
@@ -2055,7 +2055,7 @@ export default function LabTestingDetailPage() {
                                       }}
                                     />
                                     {pbzAiFields.length > 0 && (
-                                      <section className="space-y-3 rounded-lg border border-border border-l-4 border-l-teal-400 bg-card p-3 shadow-sm">
+                                      <section className="space-y-3 rounded-lg border border-border border-l-4 border-l-primary bg-card p-3 shadow-sm">
                                         <AiSectionHeading section={AI_FIELD_SECTIONS[5]} />
                                         <div className={AI_FIELD_GRID_CLASS}>{pbzAiFields.map(renderField)}</div>
                                       </section>
