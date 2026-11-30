@@ -1921,7 +1921,7 @@ export default function LabTestingDetailPage() {
                                     conditionalPending={isOutputMode ? false : (!!unit.field.conditionalMode && !resolved)}
                                     resolvedStandardText={isOutputMode ? undefined : resolvedStandardText}
                                     outputResult={outputResult}
-                                    headerMeta={ccsFieldKind === 'result' ? <span className="text-xs text-muted-foreground">เกณฑ์ ≤ 10%</span> :
+headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-xs text-muted-foreground">เกณฑ์ ≤ 10%</span> :
                                       labelToleranceInfo?.criteriaText ? (
                                         <span className="text-xs text-muted-foreground whitespace-pre-line">
                                           {labelToleranceInfo.criteriaText}

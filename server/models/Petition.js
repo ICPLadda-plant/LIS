@@ -241,6 +241,19 @@ const PetitionSchema = new mongoose.Schema(
     // คำร้อง PACLOBUTRAZOL เฉพาะ Admin: เห็น/รับงานได้เฉพาะ role admin และไม่ปนกับรายการคำร้องปกติ
     adminOnly: { type: Boolean, default: false, index: true },
     assignedTo: PetitionAssigneeSchema,
+    // มอบหมายแยกตามสาร (groupKey) — ใช้เมื่อคำร้องเดียวมีสารหลายตัวที่ให้คนละคน; assignedTo ยังเป็นผู้รับงานหลัก
+    substanceAssignments: {
+      type: [new mongoose.Schema({
+        groupKey: { type: String, required: true },
+        employeeId: { type: String, required: true },
+        name: { type: String, required: true },
+        department: String,
+        position: String,
+        assignedAt: { type: Date, default: Date.now },
+        assignedBy: String,
+      }, { _id: false })],
+      default: [],
+    },
     assignedMachines: { type: [PetitionAssignedMachineSchema], default: [] },
     // เวลาที่คาดว่าจะได้รับผล Lab — บันทึกตอนกด "เริ่มงาน" / เปลี่ยนเครื่อง / Re-check
     // { startedAt, at, minutes, estimated, basis: [{ code, name, minutes, source: 'standard'|'default', ... }] }

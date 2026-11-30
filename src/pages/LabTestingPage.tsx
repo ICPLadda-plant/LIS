@@ -44,7 +44,8 @@ import StatusStepBadge from '@/components/lis/StatusStepBadge';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { isLabWorkAccepted, labReceivedAt, labReceivedBy, labTrackStatusBadge, labWorkReceived } from '@/lib/receiveStatus';
 import { normalizeRoles } from '@/lib/roles';
-import { assigneeNamesForUser, isAssignedTo } from '@/lib/assignment';
+import { assigneeNamesForUser } from '@/lib/assignment';
+import { isPetitionAssignee } from '@/lib/substanceAssignment';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 import { isLabAwaitingSgConfirmation } from '@/lib/sgConfirmation';
@@ -177,7 +178,7 @@ export default function LabTestingPage() {
   // หัวหน้า assign แล้ว เจ้าหน้าที่ต้องกดรับงานก่อน จึงเริ่มนับเวลาวิเคราะห์
   const needsAccept = (p: Petition) =>
     labWorkReceived(p) && !!p.assignedTo && !isLabWorkAccepted(p)
-    && (isFullAccess || isAssignedTo(p.assignedTo, user));
+    && (isFullAccess || isPetitionAssignee(p, user));
 
   // ผู้กดเริ่มงานเป็นคนเลือกเครื่องที่ใช้ (หัวหน้า assign แค่ผู้รับงาน)
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -225,13 +226,13 @@ export default function LabTestingPage() {
     .filter((p) => hasAssignableLabParameter(p, labParameters, groupMembership))
     .filter((p) => labItemsFor(p).length > 0)
     .filter((p) => !sendDate || (p.sendDayKey ?? petitionSendDayKey(p)) === sendDate)
-    .filter((p) => isFullAccess || isAssignedTo(p.assignedTo, user))
+    .filter((p) => isFullAccess || isPetitionAssignee(p, user))
     // ช่วงมอบหมายอิสระ งานที่ยังไม่รับตัวอย่างไปอยู่ในกล่อง "รอรับตัวอย่าง" แล้ว
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
   const doneCount = allPetitions.filter((p) => !!p.labCompletedAt).length;
   const isLabHead = isFullAccess;
-  const isMine = (p: Petition) => isAssignedTo(p.assignedTo, user);
+  const isMine = (p: Petition) => isPetitionAssignee(p, user);
   const activePetitions = allPetitions.filter((p) => !p.labCompletedAt);
   const mineCount = activePetitions.filter(isMine).length;
   const othersCount = activePetitions.length - mineCount;
@@ -246,7 +247,7 @@ export default function LabTestingPage() {
   // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
   const canChangeMachines = (p: Petition) =>
     isLabWorkAccepted(p) && !p.labCompletedAt && labWorkReceived(p)
-    && (isFullAccess || isAssignedTo(p.assignedTo, user));
+    && (isFullAccess || isPetitionAssignee(p, user));
 
   async function changeMachines(p: Petition, machines: PetitionAssignedMachine[]) {
     if (acceptingId) return;
