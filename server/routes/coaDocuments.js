@@ -8,6 +8,7 @@ const QCTestResult = require('../models/QCTestResult');
 const ResultDensity = require('../models/ResultDensity');
 const LegacyLabResult = require('../models/LegacyLabResult');
 const ExternalCoaRequestDismissal = require('../models/ExternalCoaRequestDismissal');
+const ExternalCoaRequestCache = require('../models/ExternalCoaRequestCache');
 const Parameter = require('../models/Parameter');
 const User = require('../models/User');
 const Role = require('../models/Role');
@@ -60,6 +61,7 @@ const COA_REQUESTS_WEBHOOK_URL = process.env.COA_REQUESTS_WEBHOOK_URL || DEFAULT
 const COA_REQUESTS_WEBHOOK_TIMEOUT_MS = Number(process.env.COA_REQUESTS_WEBHOOK_TIMEOUT_MS || 8000);
 const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
+const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 // ponytail: ERP COA webhook has no label production date; remove this correction when ERP exposes that field.
 const EXTERNAL_LABEL_PRODUCTION_DATES = new Map([
   ['SO26100219:10000', '2026-11-26'],
@@ -714,6 +716,7 @@ async function fetchExternalCoaDocuments() {
         throw error;
       }
       externalCoaDocumentsCache = externalCoaRowsToDocuments(payload);
+      await persistExternalCoaDocuments(externalCoaDocumentsCache);
       return externalCoaDocumentsCache;
     } catch (error) {
       lastError = error;
@@ -722,7 +725,31 @@ async function fetchExternalCoaDocuments() {
     }
   }
   if (externalCoaDocumentsCache !== null) return externalCoaDocumentsCache;
+  const persisted = await loadPersistedExternalCoaDocuments();
+  if (persisted.length) {
+    externalCoaDocumentsCache = persisted;
+    return persisted;
+  }
   throw lastError;
+}
+
+async function persistExternalCoaDocuments(documents, model = ExternalCoaRequestCache, connected = mongoose.connection.readyState === 1) {
+  if (!connected) return;
+  await model.updateOne(
+    { key: EXTERNAL_COA_CACHE_KEY },
+    { $set: { documents } },
+    { upsert: true },
+  ).catch((error) => console.warn('[coa-documents] external request cache write failed:', error.message));
+}
+
+async function loadPersistedExternalCoaDocuments(model = ExternalCoaRequestCache, connected = mongoose.connection.readyState === 1) {
+  if (!connected) return [];
+  const cache = await model.findOne({ key: EXTERNAL_COA_CACHE_KEY }).lean()
+    .catch((error) => {
+      console.warn('[coa-documents] external request cache read failed:', error.message);
+      return null;
+    });
+  return Array.isArray(cache?.documents) ? cache.documents : [];
 }
 
 function shouldFetchExternalCoaRequests(query = {}) {
@@ -1896,4 +1923,6 @@ module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocument
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;
 module.exports.sortCoaRows = sortCoaRows;
 module.exports.fetchExternalCoaDocuments = fetchExternalCoaDocuments;
+module.exports.persistExternalCoaDocuments = persistExternalCoaDocuments;
+module.exports.loadPersistedExternalCoaDocuments = loadPersistedExternalCoaDocuments;
 module.exports.clearExternalCoaDocumentsCache = () => { externalCoaDocumentsCache = null; };

@@ -1070,6 +1070,18 @@ test('ERP request lookup keeps the latest successful rows when the webhook brief
   }
 });
 
+test('ERP request cache survives a server restart while the webhook is unavailable', async () => {
+  const documents = [{ _id: 'external-coa-request-SO-CACHED-10000', status: 'requested' }];
+  let stored;
+  const model = {
+    updateOne: async (_filter, update) => { stored = update.$set.documents; },
+    findOne: () => ({ lean: async () => ({ documents: stored }) }),
+  };
+
+  await router.persistExternalCoaDocuments(documents, model, true);
+  assert.deepEqual(await router.loadPersistedExternalCoaDocuments(model, true), documents);
+});
+
 test('approve route rejects actors who are neither QC Head nor the document creator', async () => {
   const originalFindById = CoaDocument.findById;
   const restore = stubActorLookup({
