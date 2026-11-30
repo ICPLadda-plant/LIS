@@ -6,6 +6,7 @@ const {
   densityForBatch,
   densityBatchFamily,
   findBestDensityBatch,
+  findBestCoaHistorySample,
   findBestLabItem,
   findBestLegacyLabResult,
   findLatestAiLabItems,
@@ -22,6 +23,29 @@ const {
   resultRowsFromQc,
   sampleFromSources,
 } = require('./coaErp');
+
+test('COA history matches the requested sale order and line before item history', () => {
+  const match = findBestCoaHistorySample([
+    {
+      externalCoaRequest: { saleOrderNo: 'SO-OTHER' },
+      sampleSnapshots: [{ itemSeq: 10000, sampleId: 'ITEM-A', batchNo: 'WRONG', productionDate: '2026-11-29' }],
+      updatedAt: '2026-11-29',
+    },
+    {
+      externalCoaRequest: { saleOrderNo: 'SO-REQUESTED' },
+      sampleSnapshots: [
+        { itemSeq: 10000, sampleId: 'OLD-ITEM', batchNo: 'BATCH-1', productionDate: '2026-11-20' },
+        { itemSeq: 20000, sampleId: 'ITEM-A', batchNo: 'WRONG-LINE', productionDate: '2026-11-21' },
+      ],
+      updatedAt: '2026-11-20',
+    },
+  ], {
+    externalCoaRequest: { saleOrderNo: 'so-requested', line: 10000, itemNo: 'ITEM-A' },
+    sampleSnapshots: [{ itemSeq: 10000, sampleId: 'ITEM-A' }],
+  });
+
+  assert.equal(match.sample.batchNo, 'BATCH-1');
+});
 
 test('averages every valid density reading from the same batch before autofill', () => {
   const density = densityForBatch([

@@ -657,22 +657,27 @@ function attachDensityToExternalCoaDocuments(documents, densityRows = []) {
 
 function enrichExternalCoaDocumentsWithHistory(documents, historyDocuments) {
   return documents.map((doc) => {
-    const currentSample = doc.sampleSnapshots?.[0] || {};
-    if (currentSample.batchNo || currentSample.lotNo) return doc;
-    const history = findBestCoaHistorySample(historyDocuments, doc);
-    const historyBatch = manualText(history?.sample?.batchNo || history?.sample?.lotNo);
-    if (!historyBatch || !doc.sampleSnapshots?.length) return doc;
-    const historyProductionDate = normalizeIsoDate(history?.sample?.productionDate)
-      || lotSnapshot(history?.sample?.lotNo || historyBatch).productionDate;
+    if (!doc.sampleSnapshots?.length) return doc;
     return {
       ...doc,
-      sampleSnapshots: doc.sampleSnapshots.map((sample, index) => (
-        index === 0 ? {
+      sampleSnapshots: doc.sampleSnapshots.map((sample) => {
+        if (sample.batchNo || sample.lotNo) return sample;
+        const sampleSource = {
+          ...doc,
+          externalCoaRequest: { ...doc.externalCoaRequest, line: sample.itemSeq, itemNo: sample.sampleId },
+          sampleSnapshots: [sample],
+        };
+        const history = findBestCoaHistorySample(historyDocuments, sampleSource);
+        const historyBatch = manualText(history?.sample?.batchNo || history?.sample?.lotNo);
+        if (!historyBatch) return sample;
+        const historyProductionDate = normalizeIsoDate(history?.sample?.productionDate)
+          || lotSnapshot(history?.sample?.lotNo || historyBatch).productionDate;
+        return {
           ...sample,
           batchNo: historyBatch,
           ...(historyProductionDate ? { productionDate: historyProductionDate } : {}),
-        } : sample
-      )),
+        };
+      }),
     };
   });
 }
@@ -1069,9 +1074,16 @@ router.get('/', async (req, res) => {
     const productionLabRequests = productionPetitions.length
       ? await labRequestsForPetitionIds(productionPetitions.map((petition) => petition._id))
       : [];
-    const externalCoaHistory = externalItemNos.length
+    const externalSaleOrderNos = [...new Set(externalRows
+      .map((row) => row.externalCoaRequest?.saleOrderNo)
+      .filter(Boolean))];
+    const externalHistoryClauses = [
+      externalItemNos.length ? { 'sampleSnapshots.sampleId': { $in: externalItemNos } } : null,
+      externalSaleOrderNos.length ? { 'externalCoaRequest.saleOrderNo': { $in: externalSaleOrderNos } } : null,
+    ].filter(Boolean);
+    const externalCoaHistory = externalHistoryClauses.length
       ? await CoaDocument.find({
-        'sampleSnapshots.sampleId': { $in: externalItemNos },
+        $or: externalHistoryClauses,
         status: { $nin: ['cancelled', 'superseded', 'rejected'] },
       }).sort({ updatedAt: -1 }).limit(500).lean()
       : [];
@@ -1174,6 +1186,11 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       petitionMatchClauses.push({ 'items.commonName': commonNameRegex(sourceSample.commonName) });
     }
     const coaHistoryMatchClauses = [];
+    if (source.externalCoaRequest?.saleOrderNo) {
+      coaHistoryMatchClauses.push({
+        'externalCoaRequest.saleOrderNo': exactTrimmedRegex(source.externalCoaRequest.saleOrderNo),
+      });
+    }
     if (source.externalCoaRequest?.itemNo) {
       coaHistoryMatchClauses.push({
         'sampleSnapshots.sampleId': exactTrimmedRegex(source.externalCoaRequest.itemNo),

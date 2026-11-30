@@ -668,6 +668,8 @@ function findBestRequestItem(petitions, source, labRequests = []) {
 
 function findBestCoaHistorySample(coas, source) {
   const sourceSample = source?.sampleSnapshots?.[0] || {};
+  const sourceSaleOrderNo = text(source?.externalCoaRequest?.saleOrderNo).toUpperCase();
+  const sourceLine = Number(source?.externalCoaRequest?.line || sourceSample.itemSeq);
   const sourceItemNo = itemCode(source?.externalCoaRequest?.itemNo || sourceSample.sampleId);
   const sourceSampleName = normalizeText(sourceSample.sampleName);
   const sourceCommonNameValue = text(sourceSample.commonName);
@@ -682,12 +684,15 @@ function findBestCoaHistorySample(coas, source) {
     for (const sample of coa.sampleSnapshots || []) {
       const batchNo = text(sample.batchNo || sample.lotNo);
       if (!batchNo) continue;
+      const saleOrderMatch = Boolean(sourceSaleOrderNo)
+        && text(coa?.externalCoaRequest?.saleOrderNo).toUpperCase() === sourceSaleOrderNo
+        && (!Number.isFinite(sourceLine) || Number(sample.itemSeq) === sourceLine);
       const itemNoMatch = Boolean(sourceItemNo) && itemCode(sample.sampleId) === sourceItemNo;
       const nameMatch = Boolean(sourceSampleName && sourceCommonName)
         && normalizeText(sample.sampleName) === sourceSampleName
         && (normalizeText(sample.commonName) === sourceCommonName
           || legacyProductMatchScore(sourceCommonNameValue, sample.commonName) >= 0.75);
-      if (!itemNoMatch && !nameMatch) continue;
+      if (!saleOrderMatch && !itemNoMatch && !nameMatch) continue;
       const productionDate = normalizeIsoDate(sample.productionDate)
         || lotSnapshot(sample.lotNo || sample.batchNo).productionDate;
       const productionTime = productionDate ? Date.parse(`${productionDate}T00:00:00.000Z`) : Number.NaN;
@@ -695,7 +700,7 @@ function findBestCoaHistorySample(coas, source) {
       candidates.push({
         coa,
         sample,
-        identityTier: itemNoMatch ? 2 : 1,
+        identityTier: saleOrderMatch ? 3 : itemNoMatch ? 2 : 1,
         dateDistance: hasDates ? Math.abs(targetTime - productionTime) : Number.POSITIVE_INFINITY,
       });
     }

@@ -750,6 +750,25 @@ test('enrichExternalCoaDocumentsWithHistory keeps the production date paired wit
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-09-23');
 });
 
+test('enrichExternalCoaDocumentsWithHistory fills every sale-order line independently', () => {
+  const [source] = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-MULTI-HISTORY', Line: 10000, ItemNo: 'ITEM-A', remark: 'COA' },
+    { SaleOrderNo: 'SO-MULTI-HISTORY', Line: 20000, ItemNo: 'ITEM-B', remark: 'COA' },
+  ]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithHistory([source], [{
+    externalCoaRequest: { saleOrderNo: 'SO-MULTI-HISTORY' },
+    sampleSnapshots: [
+      { itemSeq: 10000, sampleId: 'ITEM-A', batchNo: 'BATCH-A', productionDate: '2026-11-01' },
+      { itemSeq: 20000, sampleId: 'ITEM-B', batchNo: 'BATCH-B', productionDate: '2026-11-02' },
+    ],
+  }]);
+
+  assert.deepEqual(enriched.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: 'BATCH-A', productionDate: '2026-11-01' },
+    { batchNo: 'BATCH-B', productionDate: '2026-11-02' },
+  ]);
+});
+
 test('externalCoaRowsToDocuments reads the production date from ERP Lot No.', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26040022',
