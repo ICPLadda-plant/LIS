@@ -318,11 +318,11 @@ function TestField({
       )}
 
       {/* who saved */}
-      {saveInfo?.state === 'saved' && saveInfo.savedBy && (
-        <p className="text-xs text-grey-400">
-          กรอกโดย {saveInfo.savedBy} เมื่อ {formatTime(saveInfo.savedAt)}
-        </p>
-      )}
+      <p className="text-xs text-grey-400 min-h-4 leading-4">
+        {saveInfo?.state === 'saved' && saveInfo.savedBy
+          ? `กรอกโดย ${saveInfo.savedBy} เมื่อ ${formatTime(saveInfo.savedAt)}`
+          : '\u00A0'}
+      </p>
       {saveInfo?.state === 'error' && (
         <p className="text-xs text-red-400">บันทึกไม่สำเร็จ</p>
       )}

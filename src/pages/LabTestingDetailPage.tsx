@@ -405,11 +405,6 @@ function TestField({
           {field.required && !readOnly && <span className="text-red-500 ml-1">*</span>}
         </label>
         {headerMeta}
-        {saveInfo?.state === 'saved' && saveInfo.savedBy && (
-          <span className="text-xs text-muted-foreground">
-            กรอกโดย {saveInfo.savedBy} เมื่อ {formatTime(saveInfo.savedAt)}
-          </span>
-        )}
         {isAbnormal && (
           <span
             className="inline-flex items-center"
@@ -434,6 +429,11 @@ function TestField({
           <AlertCircle className="h-3 w-3 text-red-400" />
         )}
       </div>
+      <p className="text-xs text-muted-foreground min-h-4 leading-4">
+        {saveInfo?.state === 'saved' && saveInfo.savedBy
+          ? `กรอกโดย ${saveInfo.savedBy} เมื่อ ${formatTime(saveInfo.savedAt)}`
+          : '\u00A0'}
+      </p>
 
       {field.type === 'timer' ? (
         <TimerField field={field} value={value} onChange={onChange} disabled={effectivelyDisabled} startBlockedReason={timerStartBlockedReason} />
