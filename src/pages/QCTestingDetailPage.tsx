@@ -318,7 +318,7 @@ function TestField({
       )}
 
       {/* who saved */}
-      <p className="text-xs text-grey-400 min-h-4 leading-4">
+      <p className="text-xs text-grey-400 h-4 leading-4 truncate" title={saveInfo?.state === 'saved' && saveInfo.savedBy ? `กรอกโดย ${saveInfo.savedBy} เมื่อ ${formatTime(saveInfo.savedAt)}` : undefined}>
         {saveInfo?.state === 'saved' && saveInfo.savedBy
           ? `กรอกโดย ${saveInfo.savedBy} เมื่อ ${formatTime(saveInfo.savedAt)}`
           : '\u00A0'}
@@ -552,8 +552,10 @@ export default function QCTestingDetailPage() {
           savedAt: r.updatedAt ? new Date(r.updatedAt) : undefined,
           savedBy: r.updatedBy?.name || r.enteredBy?.name,
         };
-        Object.keys(r.values as object).forEach((label) => { s[k][label] = stamp; });
-        Object.keys(r.valuesPhase2 ?? {}).forEach((label) => { s2[k][label] = stamp; });
+        // ติดป้าย "กรอกโดย" เฉพาะช่องที่มีค่าจริง ช่องว่างไม่ต้องขึ้นชื่อ
+        const hasValue = (val: unknown) => val !== null && val !== undefined && String(val).trim() !== '';
+        Object.entries(r.values as Record<string, unknown>).forEach(([label, val]) => { if (hasValue(val)) s[k][label] = stamp; });
+        Object.entries((r.valuesPhase2 ?? {}) as Record<string, unknown>).forEach(([label, val]) => { if (hasValue(val)) s2[k][label] = stamp; });
       });
       setValues(v);
       setValuesPhase2(v2);
