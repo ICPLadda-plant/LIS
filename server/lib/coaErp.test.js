@@ -703,6 +703,25 @@ test('reads the batch field between the product name and production date', () =>
   assert.equal(result.mfCandidates[0].batchNo, 'FG260518-019');
 });
 
+test('reads the production date after Batch instead of the MF opening date', () => {
+  const result = sampleFromSources({
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{ sampleName: 'Trade A', commonName: 'COMMON A', batchNo: '080' }],
+    externalCoaRequest: { itemNo: 'ITEM-A' },
+  }, [], [{
+    company_source: 'ICPL',
+    item_no: 'ITEM-A',
+    prod_order_no: 'MF26110140',
+    create_date: '2026-11-12T00:00:00.000Z',
+    prod_descript: 'Trade A',
+    batch_no: '080',
+    finished_date: '2026-11-18T00:00:00.000Z',
+  }]);
+
+  assert.equal(result.sample.batchNo, '080');
+  assert.equal(result.sample.productionDate, '2026-11-18');
+});
+
 test('uses the ERP MF production date without mistaking its order number for Batch No.', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [1],

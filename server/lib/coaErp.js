@@ -104,6 +104,17 @@ function positionalDateFromRow(row) {
   return rowValues(row).map((value) => text(value)).find(isDateValue) || '';
 }
 
+function positionalDateAfterBatch(row) {
+  const values = rowValues(row);
+  const batchNo = batchFromRow(row);
+  const batchIndex = batchNo
+    ? values.findIndex((value) => normalizeBatch(value) === normalizeBatch(batchNo))
+    : -1;
+  return batchIndex < 0
+    ? ''
+    : text(values.slice(batchIndex + 1).find(isDateValue));
+}
+
 function positionalBatchFromRow(row) {
   const values = rowValues(row);
   if (!values.length) return '';
@@ -146,11 +157,13 @@ function itemCodeFromRow(row) {
 function productionDateFromRow(row, fallback = '') {
   const actualProductionDate = pick(row, [
     'production_date', 'productionDate',
-    'mfg_date', 'manufacture_date', 'registering_date', 'registeringDate',
+    'mfg_date', 'manufacture_date',
   ]);
+  const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
-  let productionDate = normalizeIsoDate(actualProductionDate || createdDate || positionalDateFromRow(row) || fallback);
-  if (row?.__mfClosed && !actualProductionDate && createdDate && productionDate) {
+  const registeringDate = pick(row, ['registering_date', 'registeringDate']);
+  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
+  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && createdDate && productionDate) {
     productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
       .toISOString().slice(0, 10);
   }
