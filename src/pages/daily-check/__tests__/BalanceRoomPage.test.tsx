@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BalanceRoomPage from "../BalanceRoomPage";
 import { currentMonthStr, monthRange } from "@/lib/balanceControlChart";
+import { todayStr } from "@/lib/chemicalRequisition";
 
 const state = vi.hoisted(() => ({
   user: { name: "Dev Administrator", id: "dev", email: "dev@example.com" },
@@ -162,6 +163,24 @@ describe("BalanceRoomPage", () => {
     expect(input).toHaveValue("99.9999");
   });
 
+  it.each([
+    ["LD-021", "scale-3"],
+    ["LD-047", "scale-4"],
+  ])("limits %s 100 g control values to four decimals", (code, scaleId) => {
+    localStorage.removeItem(`balance-control-draft:${scaleId}:100`);
+    renderPage();
+    fireEvent.click(screen.getByText(new RegExp(`^${code} -`)).closest("button")!);
+    fireEvent.click(screen.getByRole("button", { name: "ตั้งค่า 100 g" }));
+
+    const input = screen.getByLabelText("ค่าบันทึกที่ 1");
+    fireEvent.change(input, { target: { value: "99.99999" } });
+    expect(input).toHaveValue("99.9999");
+    fireEvent.blur(input);
+    expect(input).toHaveValue("99.9999");
+    expect(screen.getByLabelText("น้ำหนักตุ้ม Daily check (g)")).toHaveValue("100.0000");
+    localStorage.removeItem(`balance-control-draft:${scaleId}:100`);
+  });
+
   it("fills the selected weight with the value read from a photo", async () => {
     const { container } = renderPage();
     fireEvent.click(screen.getByRole("button", { name: "ถ่ายรูปอ่านค่าน้ำหนัก 500 กรัม ครั้งที่ 1" }));
@@ -267,6 +286,35 @@ describe("BalanceRoomPage", () => {
     expect(input.sd).toBeGreaterThan(0);
   });
 
+  it("clears only baseline values and updates the control date", async () => {
+    apiMock.getBalanceControlConfigs.mockResolvedValue([{
+      scaleId: "scale-1",
+      brand: "Sartorius",
+      model: "CPA225D",
+      weightCode: "",
+      nominal: 10,
+      mean: 10,
+      sd: 0.001,
+      baselineValues: Array(20).fill(10),
+      updatedDate: "2026-11-18",
+    }]);
+    renderPage();
+    await screen.findByText("Sartorius");
+    fireEvent.click(screen.getByRole("button", { name: "แก้ไขค่า Control" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "ล้างค่าทั้งหมด" }));
+
+    Array.from({ length: 20 }, (_, index) =>
+      expect(screen.getByLabelText(`ค่าบันทึกที่ ${index + 1}`)).toHaveValue(""),
+    );
+    expect(screen.getByLabelText("น้ำหนักตุ้ม Daily check (g)")).toHaveValue("10.00");
+    expect(screen.getByLabelText("วันที่ปรับปรุงค่า Control")).toHaveValue(todayStr());
+    expect(screen.getByLabelText("ยี่ห้อ")).toHaveValue("Sartorius");
+    expect(screen.getByLabelText("รุ่น")).toHaveValue("CPA225D");
+    ["Mean (g)", "STD (g)"].forEach((label) => expect(screen.getByLabelText(label)).toHaveValue("—"));
+    localStorage.removeItem("balance-control-draft:scale-1:10");
+  });
+
   it("shows recorded values before control limits are configured", async () => {
     apiMock.getDailyChecks.mockImplementation((params?: { from?: string }) =>
       Promise.resolve(params?.from ? [{
@@ -319,6 +367,9 @@ describe("BalanceRoomPage", () => {
     fireEvent.click(screen.getByText(/^LD-021 -/).closest("button")!);
 
     expect(await screen.findAllByRole("cell", { name: "99.9999" })).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: /Print/ }));
+    const preview = await screen.findByTestId("print-preview");
+    expect(within(preview).getAllByRole("cell", { name: "99.9999" })).toHaveLength(4);
   });
 
   it("loads the selected scale records for the current month", async () => {

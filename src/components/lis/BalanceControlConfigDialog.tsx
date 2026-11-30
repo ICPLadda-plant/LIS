@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Save } from "lucide-react";
+import { Save, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import {
@@ -14,6 +14,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api } from "@/lib/api";
+import { todayStr } from "@/lib/chemicalRequisition";
 import {
   computeLimits,
   formatControlNumber,
@@ -47,7 +48,6 @@ const toForm = (config: BalanceControlConfig, digits: number): FormState => ({
   brand: config.brand,
   model: config.model,
 });
-
 /** "" → null, ข้อความที่ไม่ใช่ตัวเลข → NaN (ให้ validate แจ้งเตือน) */
 const parseOptional = (text: string) => (text.trim() === "" ? null : Number(text));
 
@@ -71,21 +71,29 @@ export default function BalanceControlConfigDialog({
 }: BalanceControlConfigDialogProps) {
   const queryClient = useQueryClient();
   const storageKey = draftStorageKey(scale.id, config.nominal);
-  const [form, setForm] = useState<FormState>(() => toForm(config, scale.decimals));
+  const controlDecimals = config.nominal === scale.primaryCalibrationWeight
+    ? scale.weights100Decimals ?? scale.decimals
+    : scale.decimals;
+  const [form, setForm] = useState<FormState>(() => toForm(config, controlDecimals));
 
   useEffect(() => {
     if (!open) return;
     const saved = localStorage.getItem(storageKey);
     if (saved) {
       try {
-        setForm(JSON.parse(saved) as FormState);
+        const savedForm = JSON.parse(saved) as FormState;
+        setForm({
+          ...savedForm,
+          baselineValues: savedForm.baselineValues.map((value) => normalizedNumberText(value, controlDecimals)),
+          nominal: normalizedNumberText(savedForm.nominal, controlDecimals),
+        });
         return;
       } catch {
         localStorage.removeItem(storageKey);
       }
     }
-    setForm(toForm(config, scale.decimals));
-  }, [open, config, scale.decimals, storageKey]);
+    setForm(toForm(config, controlDecimals));
+  }, [open, config, controlDecimals, storageKey]);
 
   useEffect(() => {
     if (open) localStorage.setItem(storageKey, JSON.stringify(form));
@@ -119,7 +127,7 @@ export default function BalanceControlConfigDialog({
   const setField = (field: keyof FormState) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((prev) => ({ ...prev, [field]: event.target.value }));
   const normalizeField = (field: "nominal") => () =>
-    setForm((prev) => ({ ...prev, [field]: normalizedNumberText(prev[field], scale.decimals) }));
+    setForm((prev) => ({ ...prev, [field]: normalizedNumberText(prev[field], controlDecimals) }));
 
   const handleSave = () => {
     const error = validateBalanceControlInput(input);
@@ -129,16 +137,21 @@ export default function BalanceControlConfigDialog({
     }
     mutation.mutate(input);
   };
+  const handleClear = () => setForm((prev) => ({
+    ...prev,
+    baselineValues: Array(20).fill(""),
+    updatedDate: todayStr(),
+  }));
 
   const setBaselineValue = (index: number) => (event: React.ChangeEvent<HTMLInputElement>) =>
     setForm((prev) => ({
       ...prev,
-      baselineValues: prev.baselineValues.map((value, itemIndex) => itemIndex === index ? limitDecimalPlaces(event.target.value, scale.decimals) : value),
+      baselineValues: prev.baselineValues.map((value, itemIndex) => itemIndex === index ? limitDecimalPlaces(event.target.value, controlDecimals) : value),
     }));
   const normalizeBaselineValue = (index: number) => () =>
     setForm((prev) => ({
       ...prev,
-      baselineValues: prev.baselineValues.map((value, itemIndex) => itemIndex === index ? normalizedNumberText(value, scale.decimals) : value),
+      baselineValues: prev.baselineValues.map((value, itemIndex) => itemIndex === index ? normalizedNumberText(value, controlDecimals) : value),
     }));
 
   const previewItems = [
@@ -220,6 +233,10 @@ export default function BalanceControlConfigDialog({
         </div>
 
         <DialogFooter className="gap-2">
+          <Button type="button" variant="outline" className="gap-2" onClick={handleClear} disabled={mutation.isPending}>
+            <Trash2 className="h-4 w-4" />
+            ล้างค่าทั้งหมด
+          </Button>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={mutation.isPending}>
             ยกเลิก
           </Button>

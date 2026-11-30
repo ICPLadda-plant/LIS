@@ -77,6 +77,10 @@ describe('partial label receipt', () => {
     expect(isItemLabelPending(petition, petition.items[0], 'lab')).toBe(false);
     expect(isItemLabelPending(petition, petition.items[1], 'lab')).toBe(true);
   });
+
+  it('keeps the received state when a send-day card contains one received label', () => {
+    expect(hasPartialLabelReceipt({ ...petition, items: [petition.items[0]] }, 'lab')).toBe(true);
+  });
 });
 
 describe('labTrackStatusBadge', () => {
@@ -285,5 +289,15 @@ describe('qcTrackStatusSteps', () => {
       qcCompletedAt: T2,
     } as unknown as Petition;
     expect(qcTrackStatusSteps(p).every((s) => s.done)).toBe(true);
+  });
+});
+
+import { isLabWorkAccepted } from './receiveStatus';
+describe('isLabWorkAccepted', () => {
+  it('assign แล้วแต่ยังไม่กดเริ่มงาน ไม่นับ firstResultAt', () => {
+    expect(isLabWorkAccepted({ assignedTo: { employeeId: 'E1', name: 'A' } as never, firstResultAt: '2026-11-28' } as never)).toBe(false);
+  });
+  it('กดเริ่มงานแล้วนับว่ารับงาน', () => {
+    expect(isLabWorkAccepted({ assignedTo: { employeeId: 'E1', name: 'A', acceptedAt: '2026-11-28' } as never } as never)).toBe(true);
   });
 });
