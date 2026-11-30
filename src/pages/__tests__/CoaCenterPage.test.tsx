@@ -275,18 +275,11 @@ describe("CoaCenterPage", () => {
     expect(screen.getAllByText("ดำเนินการแล้ว").length).toBeGreaterThan(0);
   });
 
-  it("shows request trend with drug frequency and %AI", async () => {
+  it("links to the separate COA trend page", async () => {
     renderPage();
 
-    const trend = await screen.findByTestId("coa-request-trend");
-    expect(within(trend).getByText("Trend การขอ COA (%AI)")).toBeInTheDocument();
-    expect(within(trend).getAllByText("Common A").length).toBeGreaterThan(0);
-    expect(within(trend).getAllByText("2 ครั้ง").length).toBeGreaterThan(0);
-    expect(within(trend).getByText("GLYPHOSATE 48% SL")).toBeInTheDocument();
-    expect(within(trend).getByText("Label %AI 48%")).toBeInTheDocument();
-    expect(within(trend).getByText("Avg %AI 47.9%")).toBeInTheDocument();
-    expect(within(trend).getByRole("progressbar", { name: "Common A ขอ 2 ครั้ง" })).toHaveAttribute("aria-valuemax", "2");
-    expect(within(trend).getByRole("progressbar", { name: "GLYPHOSATE 48% SL ขอ 1 ครั้ง" })).toHaveAttribute("aria-valuenow", "1");
+    expect(await screen.findByRole("button", { name: "เทรนด์ COA" })).toBeInTheDocument();
+    expect(screen.queryByTestId("coa-request-trend")).not.toBeInTheDocument();
   });
 
   it("alerts COAs waiting for approval and COAs that need correction", async () => {

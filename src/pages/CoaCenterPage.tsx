@@ -20,7 +20,6 @@ import { DEV_MODE } from "@/config/dev";
 import { useAuth } from "@/hooks/useAuth";
 import { api } from "@/lib/api";
 import { buildCoaReportPages } from "@/lib/coaReport";
-import { buildCoaRequestTrend, formatCoaTrendPercent } from "@/lib/coaTrend";
 import { canPrintCoa, canReviewCoa } from "@/lib/coaStatus";
 import { normalizeRoles, primaryRole } from "@/lib/roles";
 import { rankSearchResults } from "@/lib/searchRanking";
@@ -939,19 +938,6 @@ export default function CoaCenterPage() {
   const openedAllYearItems = useMemo(() => (
     openAllYear ? items.filter((doc) => documentYear(doc) === openAllYear) : []
   ), [items, openAllYear]);
-  const trendScopeItems = useMemo(() => {
-    if (activeTab === "all") return openAllYear ? openedAllYearItems : items;
-    return yearItems;
-  }, [activeTab, items, openAllYear, openedAllYearItems, yearItems]);
-  const coaRequestTrend = useMemo(() => buildCoaRequestTrend(trendScopeItems), [trendScopeItems]);
-  const coaRequestTrendTotal = useMemo(() => (
-    coaRequestTrend.reduce((sum, entry) => sum + entry.requestCount, 0)
-  ), [coaRequestTrend]);
-  const coaRequestTrendMax = coaRequestTrend[0]?.requestCount || 1;
-  const coaRequestTrendScopeLabel = activeTab === "all"
-    ? (openAllYear ? `แฟ้มปี ${buddhistYear(openAllYear)}` : "ทุกปี")
-    : `ปี ${selectedYear}`;
-  const topCoaRequestTrend = coaRequestTrend[0];
   const todayCount = useMemo(() => yearItems.filter((doc) => isToday(doc.createdAt)).length, [yearItems]);
   const workflowCounts = useMemo(() => ({
     requested: yearItems.filter((doc) => workflowStageFor(doc) === "requested").length,
@@ -1092,6 +1078,10 @@ export default function CoaCenterPage() {
             )}
             actions={(
               <div className="flex flex-wrap items-center gap-2">
+                <Button type="button" variant="outline" className="gap-2" onClick={() => navigate("/coa/trend")}>
+                  <TrendingUp className="h-4 w-4" />
+                  <span>เทรนด์ COA</span>
+                </Button>
                 <Button type="button" className="gap-2 bg-primary-500 text-white hover:bg-primary-600" aria-label="เปิดแบบฟอร์มคำขอ COA" onClick={() => setManualRequestOpen(true)}>
                   <FilePlus2 className="h-4 w-4" />
                   <span>คำขอ COA</span>
@@ -1142,100 +1132,6 @@ export default function CoaCenterPage() {
               />
             </div>
           )}
-
-          <div data-testid="coa-request-trend" className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="flex items-start gap-3">
-                <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-primary-50 text-primary-500">
-                  <TrendingUp className="h-5 w-5" />
-                </span>
-                <div>
-                  <h2 className="text-base font-semibold text-foreground">Trend การขอ COA (%AI)</h2>
-                  <p className="text-sm text-muted-foreground">
-                    เก็บจาก COA ที่บันทึกใน {coaRequestTrendScopeLabel}: ความถี่ที่ขอแยกตามชื่อยา พร้อม %AI จากฉลากและผลวิเคราะห์
-                  </p>
-                </div>
-              </div>
-              <Badge variant="blue-soft">รวม {coaRequestTrendTotal} รายการยา</Badge>
-            </div>
-            {coaRequestTrend.length === 0 ? (
-              <div className="mt-4 rounded-md border border-dashed border-border bg-muted px-4 py-6 text-center text-sm text-muted-foreground">
-                ยังไม่มีข้อมูล Trend จาก COA ในช่วงนี้
-              </div>
-            ) : (
-              <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_280px]">
-                <div className="overflow-hidden rounded-lg border bg-muted/30">
-                  <div className="hidden grid-cols-[minmax(14rem,1fr)_minmax(12rem,2fr)_5rem] gap-4 border-b bg-muted px-4 py-2 text-xs font-semibold text-muted-foreground md:grid">
-                    <span>ชื่อยาและผล %AI</span>
-                    <span>ความถี่เทียบกับอันดับสูงสุด</span>
-                    <span className="text-right">สัดส่วน</span>
-                  </div>
-                  <div className="divide-y">
-                  {coaRequestTrend.map((entry, index) => (
-                    <div key={entry.key} className="grid gap-3 bg-card px-4 py-3 md:grid-cols-[minmax(14rem,1fr)_minmax(12rem,2fr)_5rem] md:items-center md:gap-4">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                          <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-50 px-1.5 text-xs text-primary-600">{index + 1}</span>
-                          <span className="truncate">{entry.commonName}</span>
-                        </div>
-                        <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
-                          <span>Label %AI {formatCoaTrendPercent(entry.labelAiPercent)}</span>
-                          <span>Avg %AI {formatCoaTrendPercent(entry.averageAiPercent, 4)}</span>
-                          {entry.latestAiResult && <span>ล่าสุด {entry.latestAiResult}</span>}
-                        </div>
-                      </div>
-                      <div className="min-w-0">
-                        <div className="mb-1.5 flex items-center justify-between text-xs md:hidden">
-                          <span className="text-muted-foreground">ความถี่</span>
-                          <span className="font-semibold text-primary">{entry.requestCount} ครั้ง</span>
-                        </div>
-                        <div
-                          role="progressbar"
-                          aria-label={`${entry.commonName} ขอ ${entry.requestCount} ครั้ง`}
-                          aria-valuemin={0}
-                          aria-valuemax={coaRequestTrendMax}
-                          aria-valuenow={entry.requestCount}
-                          className="relative h-8 overflow-hidden rounded-md bg-muted"
-                        >
-                          <div
-                            className="flex h-full min-w-10 items-center justify-end rounded-md bg-primary-500 px-2 text-xs font-bold text-primary-foreground transition-[width]"
-                            style={{ width: `${(entry.requestCount / coaRequestTrendMax) * 100}%` }}
-                          >
-                            {entry.requestCount} ครั้ง
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2 md:block md:text-right">
-                        <span className="text-xs text-muted-foreground md:hidden">สัดส่วนทั้งหมด</span>
-                        <span className="text-sm font-semibold text-foreground">{formatCoaTrendPercent(entry.sharePercent, 1)}</span>
-                      </div>
-                    </div>
-                  ))}
-                  </div>
-                </div>
-                {topCoaRequestTrend && (
-                <div className="rounded-lg border border-primary-100 bg-primary-50 p-4 text-sm text-primary-700">
-                    <div className="font-semibold">ยาที่ถูกขอมากที่สุด</div>
-                    <div className="mt-2 text-lg font-bold">{topCoaRequestTrend.commonName}</div>
-                    <dl className="mt-4 space-y-2 text-sm">
-                      <div className="flex justify-between gap-3">
-                      <dt className="text-primary-600">ความถี่ที่ขอ</dt>
-                        <dd className="font-semibold">{topCoaRequestTrend.requestCount} ครั้ง</dd>
-                      </div>
-                      <div className="flex justify-between gap-3">
-                        <dt className="text-primary-600">%AI ฉลาก</dt>
-                        <dd className="font-semibold">{formatCoaTrendPercent(topCoaRequestTrend.labelAiPercent)}</dd>
-                      </div>
-                      <div className="flex justify-between gap-3">
-                        <dt className="text-primary-600">%AI เฉลี่ย</dt>
-                        <dd className="font-semibold">{formatCoaTrendPercent(topCoaRequestTrend.averageAiPercent, 4)}</dd>
-                      </div>
-                    </dl>
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
 
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
             {activeTab !== "all" && (
