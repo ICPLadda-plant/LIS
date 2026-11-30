@@ -648,13 +648,13 @@ export default function LabTestingPage() {
           <TabsList>
             {isLabHead ? (
               <>
-                <TabsTrigger value="active">ดำเนินการของฉัน ({mineCount})</TabsTrigger>
-                <TabsTrigger value="others">ดำเนินการของคนอื่น ({othersCount})</TabsTrigger>
+                <TabsTrigger value="active" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">ดำเนินการของฉัน ({mineCount})</TabsTrigger>
+                <TabsTrigger value="others" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">ดำเนินการของคนอื่น ({othersCount})</TabsTrigger>
               </>
             ) : (
-              <TabsTrigger value="active">ดำเนินการ ({activePetitions.length})</TabsTrigger>
+              <TabsTrigger value="active" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">ดำเนินการ ({activePetitions.length})</TabsTrigger>
             )}
-            <TabsTrigger value="done">เสร็จแล้ว ({doneCount})</TabsTrigger>
+            <TabsTrigger value="done" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">เสร็จแล้ว ({doneCount})</TabsTrigger>
           </TabsList>
         </Tabs>
 
