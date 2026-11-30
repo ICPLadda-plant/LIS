@@ -61,6 +61,8 @@ import { bangkokDayKey, isSendDateReached, isVisibleInAssignQueue, petitionSendD
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DEV_MODE, synthesizeDevAssignees } from '@/config/dev';
 import { isAssignedTo } from '@/lib/assignment';
+import { groupsForEmployee, isInAssignPool, petitionAssigneeIds, unassignedGroups } from '@/lib/substanceAssignment';
+import { Checkbox } from '@/components/ui/checkbox';
 import { type MethodDoc } from '@/lib/methodRegistry';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
@@ -317,7 +319,7 @@ export default function PetitionAssignPage() {
   );
 
   // ต้องส่งตัวอย่างและจับคู่เลขตัวอย่างก่อนมอบหมาย — เครื่องมือให้ผู้รับงานเลือกตอนกด "เริ่มงาน"
-  async function assignPetition(petition: Petition, employeeId: string, claim = false): Promise<boolean> {
+  async function assignPetition(petition: Petition, employeeId: string, claim = false, groupKeys?: string[]): Promise<boolean> {
     if (!hasAssignableLabParameter(petition, labParameters, groupMembership)) {
       toast.error('คำร้องนี้ไม่มีพารามิเตอร์ Lab ที่ตรงกับตัวอย่าง');
       return false;
@@ -327,7 +329,7 @@ export default function PetitionAssignPage() {
       toast.error('กรุณาเลือกเจ้าหน้าที่');
       return false;
     }
-    if (!claim && petition.assignedTo?.employeeId === employee.employeeId) return true;
+    if (!claim && !groupKeys?.length && petition.assignedTo?.employeeId === employee.employeeId && !petition.substanceAssignments?.length) return true;
 
     setSavingId(petition._id);
     try {
@@ -340,11 +342,15 @@ export default function PetitionAssignPage() {
           name: employee.name,
           department: employee.department,
           position: employee.position,
+          // มอบหมายเฉพาะสารที่เลือก (ไม่ส่ง = ทั้งใบ)
+          ...(groupKeys?.length
+            ? { groupKeys, allGroupKeys: (groupsByPetition.get(petition._id) ?? []).map((g) => g.groupKey) }
+            : {}),
         });
       }
       toast.success(claim
         ? 'รับงาน ' + petition.petitionNo + ' แล้ว กด "เริ่มงาน" ที่หน้าการทดสอบ Lab เพื่อเลือกเครื่อง'
-        : 'Assign ' + petition.petitionNo + ' ให้ ' + employee.name + ' แล้ว');
+        : 'Assign ' + petition.petitionNo + (groupKeys?.length ? ' (บางสาร)' : '') + ' ให้ ' + employee.name + ' แล้ว');
       requestPetitionNotificationsRefresh();
       refreshPetitions();
       return true;
@@ -375,11 +381,11 @@ export default function PetitionAssignPage() {
       : null;
   }
 
-  function handleDropPetition(petitionId: string, employeeId: string) {
+  function handleDropPetition(petitionId: string, employeeId: string, groupKeys?: string[]) {
     if (savingId) return;
     const petition = allPetitions.find((p) => p._id === petitionId);
     if (!petition) return;
-    void assignPetition(petition, employeeId);
+    void assignPetition(petition, employeeId, false, groupKeys);
   }
 
   function handleClaimPetition(petitionId: string) {
@@ -389,7 +395,7 @@ export default function PetitionAssignPage() {
     void assignPetition(petition, selfEmployee?.employeeId ?? '', true);
   }
 
-  async function unassignPetition(petitionId: string) {
+  async function unassignPetition(petitionId: string, fromEmployeeId?: string) {
     const petition = allPetitions.find((p) => p._id === petitionId);
     if (!petition?.assignedTo) return;
     if (petition.assignedTo.acceptedAt) {
@@ -398,7 +404,7 @@ export default function PetitionAssignPage() {
     }
     setSavingId(petition._id);
     try {
-      await api.delete<Petition>(`/petitions/${petition._id}/assign`);
+      await api.delete<Petition>(`/petitions/${petition._id}/assign${fromEmployeeId && petition.substanceAssignments?.length ? `?employeeId=${encodeURIComponent(fromEmployeeId)}` : ''}`);
       toast.success(`ย้าย ${petition.petitionNo} กลับไปรอมอบหมายแล้ว`);
       requestPetitionNotificationsRefresh();
       refreshPetitions();
@@ -475,7 +481,7 @@ export default function PetitionAssignPage() {
                 <CardTitle className="text-base">สรุปก่อน assign</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm text-muted-foreground">
-                <p>งานรอ assign: <span className="font-medium text-foreground">{allPetitions.filter((petition) => !petition.assignedTo).length}</span></p>
+                <p>งานรอ assign: <span className="font-medium text-foreground">{allPetitions.filter((petition) => isInAssignPool(petition, groupsByPetition.get(petition._id) ?? [])).length}</span></p>
                 <p>คำร้องทั้งหมดในบอร์ด: <span className="font-medium text-foreground">{allPetitions.length}</span></p>
                 <p>มอบหมายอิสระ: <span className="font-medium text-foreground">{freeAssignActive ? 'เปิดอยู่' : 'ปิด'}</span></p>
                 <p>หลักการ assign: <span className="font-medium text-foreground">แยกผู้รับผิดชอบตามฝั่ง QC และ Lab</span></p>
@@ -490,7 +496,7 @@ export default function PetitionAssignPage() {
               </CardHeader>
               <CardContent>
                 <div className="text-2xl font-bold text-foreground">
-                  {allPetitions.filter((petition) => !petition.assignedTo).length}
+                  {allPetitions.filter((petition) => isInAssignPool(petition, groupsByPetition.get(petition._id) ?? [])).length}
                 </div>
               </CardContent>
             </Card>
@@ -593,8 +599,8 @@ interface AssignBoardProps {
   /** เจ้าหน้าที่ Lab ที่ไม่ใช่หัวหน้า: แสดงเฉพาะช่องงานของตัวเอง */
   selfEmployee?: EmployeeAssignee | null;
   canClaim: boolean;
-  onDropPetition: (petitionId: string, employeeId: string) => void;
-  onUnassignPetition: (petitionId: string) => void;
+  onDropPetition: (petitionId: string, employeeId: string, groupKeys?: string[]) => void;
+  onUnassignPetition: (petitionId: string, fromEmployeeId?: string) => void;
   onClaimPetition: (petitionId: string) => void;
   onPetitionClick: (id: string) => void;
   /** admin กดที่ตัวการ์ดเพื่อเปิดคำร้องได้ */
@@ -625,19 +631,43 @@ function AssignBoard({
   emptyPoolText,
 }: AssignBoardProps) {
   const [draggingId, setDraggingId] = useState<string | null>(null);
+  // ลากทั้งการ์ด (keys = null) หรือลากสารตัวเดียว; from = คอลัมน์ต้นทาง (null = งานรอมอบหมาย)
+  const [dragMeta, setDragMeta] = useState<{ keys: string[] | null; from: string | null }>({ keys: null, from: null });
+  const startDrag = (petition: Petition, from: string | null, keys: string[] | null = null) => {
+    setDraggingId(petition._id);
+    setDragMeta({ keys, from });
+  };
+  const endDrag = () => { setDraggingId(null); setDragMeta({ keys: null, from: null }); };
   const [overEmployee, setOverEmployee] = useState<string | null>(null);
   const [overPool, setOverPool] = useState(false);
   // มือถือ/iPad ลากยาก: แตะการ์ดแล้วเลือกคนจากรายชื่อ 2 คอลัมน์แทน
   const isTouch = useMemo(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches, []);
-  const [pickingId, setPickingId] = useState<string | null>(null);
-  const pickingPetition = pickingId ? petitions.find((p) => p._id === pickingId) : undefined;
+  const [picking, setPicking] = useState<{ id: string; from: string | null } | null>(null);
+  const [pickKeys, setPickKeys] = useState<string[]>([]);
+  const pickingPetition = picking ? petitions.find((p) => p._id === picking.id) : undefined;
+  const pickingGroups = useMemo(() => {
+    if (!pickingPetition || !picking) return [];
+    const all = groupsByPetition.get(pickingPetition._id) ?? [];
+    return picking.from ? groupsForEmployee(pickingPetition, all, picking.from) : unassignedGroups(pickingPetition, all);
+  }, [pickingPetition, picking, groupsByPetition]);
+  // เปิด popup แล้วเลือกสารที่เกี่ยวข้องไว้ทั้งหมดก่อน
+  useEffect(() => {
+    setPickKeys(pickingGroups.map((g) => g.groupKey));
+  }, [pickingGroups]);
+  const assignPicked = (petition: Petition, employeeId: string) => {
+    const all = groupsByPetition.get(petition._id) ?? [];
+    const wholeCard = pickKeys.length === pickingGroups.length && !petition.substanceAssignments?.length
+      && (picking?.from ? true : unassignedGroups(petition, all).length === all.length);
+    onDropPetition(petition._id, employeeId, wholeCard || all.length <= 1 ? undefined : pickKeys);
+    setPicking(null);
+  };
   const renderPicker = () => {
     const petition = pickingPetition;
     const sampleNos = petition
       ? (groupsByPetition.get(petition._id) ?? []).map((g) => sampleSeqLabel(g)).filter(Boolean)
       : [];
     return (
-      <Dialog open={!!petition} onOpenChange={(open) => { if (!open) setPickingId(null); }}>
+      <Dialog open={!!petition} onOpenChange={(open) => { if (!open) setPicking(null); }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>เลือกผู้รับงาน</DialogTitle>
@@ -646,40 +676,63 @@ function AssignBoard({
             </DialogDescription>
           </DialogHeader>
           {petition && (
+      <div className="space-y-3">
+      {pickingGroups.length > 1 && (
+        <div className="space-y-1.5">
+          <p className="text-xs font-medium text-foreground">เลือกสารที่จะมอบหมาย</p>
+          {pickingGroups.map((g) => (
+            <label key={g.groupKey} className="flex items-center gap-2 text-sm text-foreground">
+              <Checkbox
+                checked={pickKeys.includes(g.groupKey)}
+                onCheckedChange={(checked) => setPickKeys((cur) => (
+                  checked ? [...cur, g.groupKey] : cur.filter((k) => k !== g.groupKey)
+                ))}
+              />
+              <span className="truncate">{g.commonName || g.sampleName || '(ไม่มีชื่อ)'}</span>
+              {sampleSeqLabel(g) && <span className="text-xs text-muted-foreground">#{sampleSeqLabel(g)}</span>}
+            </label>
+          ))}
+        </div>
+      )}
       <div className="grid grid-cols-2 gap-2">
-        {columns.filter((c) => c.employeeId !== petition.assignedTo?.employeeId).map((c) => (
+        {columns.filter((c) => c.employeeId !== picking?.from).map((c) => (
           <Button
             key={c.employeeId}
             size="sm"
             variant="outline"
             className="h-10 justify-start truncate px-2 text-xs"
-            onClick={() => { onDropPetition(petition._id, c.employeeId); setPickingId(null); }}
+            disabled={pickKeys.length === 0 && pickingGroups.length > 0}
+            onClick={() => assignPicked(petition, c.employeeId)}
           >
             {c.name}
           </Button>
         ))}
-        {petition.assignedTo && !petition.assignedTo.acceptedAt && (
+        {picking?.from && petition.assignedTo && !petition.assignedTo.acceptedAt && (
           <Button
             size="sm"
             variant="outline"
             className="col-span-2 h-10 text-xs"
-            onClick={() => { onUnassignPetition(petition._id); setPickingId(null); }}
+            onClick={() => { onUnassignPetition(petition._id, picking.from ?? undefined); setPicking(null); }}
           >
             คืนไปงานรอมอบหมาย
           </Button>
         )}
+      </div>
       </div>
           )}
         </DialogContent>
       </Dialog>
     );
   };
-  const touchProps = (petition: Petition) => ({
+  const touchProps = (petition: Petition, from: string | null = null) => ({
     touchPick: isTouch && canAssign,
-    onTap: () => setPickingId(petition._id),
+    onTap: () => setPicking({ id: petition._id, from }),
   });
 
-  const unassigned = useMemo(() => sortAssignQueue(petitions.filter((p) => !p.assignedTo)), [petitions]);
+  const unassigned = useMemo(
+    () => sortAssignQueue(petitions.filter((p) => isInAssignPool(p, groupsByPetition.get(p._id) ?? []))),
+    [petitions, groupsByPetition],
+  );
   // แบ่ง tab ตามวันที่ส่ง: วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
   const [poolTab, setPoolTab] = useState<'today' | 'tomorrow' | 'overdue'>('today');
   const poolByTab = useMemo(() => {
@@ -699,13 +752,14 @@ function AssignBoard({
     <PetitionCard
       key={petition._id}
       petition={petition}
-      groups={groupsByPetition.get(petition._id) ?? []}
+      groups={unassignedGroups(petition, groupsByPetition.get(petition._id) ?? [])}
       methodByCode={methodByCode}
       dragging={draggingId === petition._id}
       canDragRole={canAssign}
       onClaim={canClaim ? () => onClaimPetition(petition._id) : undefined}
-      onDragStart={() => setDraggingId(petition._id)}
-      onDragEnd={() => setDraggingId(null)}
+      onDragStart={() => startDrag(petition, null)}
+      onGroupDragStart={(key) => startDrag(petition, null, [key])}
+      onDragEnd={endDrag}
       onClick={() => onPetitionClick(petition._id)}
       openOnCardClick={openCardOnClick}
       {...touchProps(petition)}
@@ -716,11 +770,11 @@ function AssignBoard({
   const assignedByEmployee = useMemo(() => {
     const map = new Map<string, Petition[]>();
     petitions.forEach((p) => {
-      const id = p.assignedTo?.employeeId;
-      if (!id) return;
-      const list = map.get(id) ?? [];
-      list.push(p);
-      map.set(id, list);
+      petitionAssigneeIds(p).forEach((id) => {
+        const list = map.get(id) ?? [];
+        list.push(p);
+        map.set(id, list);
+      });
     });
     return map;
   }, [petitions]);
@@ -731,7 +785,10 @@ function AssignBoard({
     if (selfEmployee) {
       // ใช้ isAssignedTo (รหัสพนักงานก่อน แล้วชื่อ รวมชื่อแฝงของ dev role) เหมือนหน้า Lab
       const selfId = [...assignedByEmployee.entries()]
-        .find(([, list]) => isAssignedTo(list[0].assignedTo, selfEmployee))?.[0]
+        .find(([id, list]) => isAssignedTo(
+          list[0].assignedTo?.employeeId === id ? list[0].assignedTo : list[0].substanceAssignments?.find((e) => e.employeeId === id),
+          selfEmployee,
+        ))?.[0]
         || selfEmployee.employeeId;
       return [{
         employeeId: selfId,
@@ -747,21 +804,31 @@ function AssignBoard({
     }));
     assignedByEmployee.forEach((list, id) => {
       if (known.has(id)) return;
-      const info = list[0].assignedTo;
+      const info = list[0].assignedTo?.employeeId === id
+        ? list[0].assignedTo
+        : list[0].substanceAssignments?.find((e) => e.employeeId === id);
       cols.push({ employeeId: id, name: info?.name ?? id, department: info?.department ?? '' });
     });
     return cols;
   }, [employees, assignedByEmployee, selfEmployee]);
 
   function handleDrop(employeeId: string) {
-    if (draggingId) onDropPetition(draggingId, employeeId);
-    setDraggingId(null);
+    const petition = draggingId ? petitions.find((p) => p._id === draggingId) : undefined;
+    if (petition && dragMeta.from !== employeeId) {
+      const all = groupsByPetition.get(petition._id) ?? [];
+      const pool = dragMeta.from ? groupsForEmployee(petition, all, dragMeta.from) : unassignedGroups(petition, all);
+      const keys = dragMeta.keys ?? pool.map((g) => g.groupKey);
+      const whole = keys.length === pool.length && !petition.substanceAssignments?.length
+        && (dragMeta.from ? true : pool.length === all.length);
+      onDropPetition(petition._id, employeeId, whole || all.length <= 1 ? undefined : keys);
+    }
+    endDrag();
     setOverEmployee(null);
   }
 
   // งานที่มอบหมายแล้วแต่เจ้าหน้าที่ยังไม่กดรับ ลากกลับมาที่ "งานรอมอบหมาย" ได้
   const draggingAssigned = draggingId
-    ? petitions.find((p) => p._id === draggingId && p.assignedTo && !p.assignedTo.acceptedAt)
+    ? petitions.find((p) => p._id === draggingId && dragMeta.from && p.assignedTo && !p.assignedTo.acceptedAt)
     : undefined;
 
   if (loading) {
@@ -789,8 +856,8 @@ function AssignBoard({
         onDrop={(e) => {
           if (!canAssign || !draggingAssigned) return;
           e.preventDefault();
-          onUnassignPetition(draggingAssigned._id);
-          setDraggingId(null);
+          onUnassignPetition(draggingAssigned._id, dragMeta.from ?? undefined);
+          endDrag();
           setOverPool(false);
         }}
         className={cn(
@@ -888,16 +955,17 @@ function AssignBoard({
                       <PetitionCard
                         key={petition._id}
                         petition={petition}
-                        groups={groupsByPetition.get(petition._id) ?? []}
+                        groups={groupsForEmployee(petition, groupsByPetition.get(petition._id) ?? [], col.employeeId)}
                         methodByCode={methodByCode}
                         dragging={draggingId === petition._id}
                         canDragRole={canAssign}
-                        onDragStart={() => setDraggingId(petition._id)}
-                        onDragEnd={() => setDraggingId(null)}
+                        onDragStart={() => startDrag(petition, col.employeeId)}
+                        onGroupDragStart={(key) => startDrag(petition, col.employeeId, [key])}
+                        onDragEnd={endDrag}
                         onClick={() => onPetitionClick(petition._id)}
                         openOnCardClick={openCardOnClick}
                         assigned
-                        {...touchProps(petition)}
+                        {...touchProps(petition, col.employeeId)}
                       />
                     ))
                   )}
@@ -921,6 +989,8 @@ interface PetitionCardProps {
   /** มีค่าเมื่ออยู่ในช่วงมอบหมายอิสระ — แสดงปุ่ม "รับงาน" */
   onClaim?: () => void;
   onDragStart: () => void;
+  /** ลากสารตัวเดียวไปให้คนอื่น */
+  onGroupDragStart?: (groupKey: string) => void;
   onDragEnd: () => void;
   onClick: () => void;
   openOnCardClick?: boolean;
@@ -938,6 +1008,7 @@ function PetitionCard({
   canDragRole,
   onClaim,
   onDragStart,
+  onGroupDragStart,
   onDragEnd,
   onClick,
   openOnCardClick = false,
@@ -1028,6 +1099,13 @@ function PetitionCard({
           {groups.map((group) => (
             <span
               key={group.groupKey}
+              draggable={canDrag && groups.length > 1 && Boolean(onGroupDragStart)}
+              onDragStart={canDrag && groups.length > 1 && onGroupDragStart ? (e) => {
+                e.stopPropagation();
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', petition._id);
+                onGroupDragStart(group.groupKey);
+              } : undefined}
               className="inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground"
               title={group.commonName || group.sampleName}
             >

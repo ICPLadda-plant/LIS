@@ -152,6 +152,11 @@ export interface PetitionAssignee {
   acceptedBy?: string;
 }
 
+/** มอบหมายแยกตามสาร (groupKey) */
+export interface PetitionSubstanceAssignment extends PetitionAssignee {
+  groupKey: string;
+}
+
 export interface PetitionAssignedMachine {
   machineId: string;
   code: string;
@@ -269,6 +274,7 @@ interface PetitionBase {
   cause?: string;
   reviewHistory?: ReviewEntry[];
   assignedTo?: PetitionAssignee | null;
+  substanceAssignments?: PetitionSubstanceAssignment[];
   assignedMachines?: PetitionAssignedMachine[];
   prodOrderNos?: string[];
   productionWorkflow?: ProductionWorkflow;

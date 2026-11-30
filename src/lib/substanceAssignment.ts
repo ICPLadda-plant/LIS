@@ -1,0 +1,47 @@
+import type { Petition, PetitionAssignee } from '@/types/petition.types';
+import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
+
+// การมอบหมายแยกตามสาร: คำร้องเดียวให้หลายคนรับคนละสารได้
+// - ไม่มี substanceAssignments แต่มี assignedTo = ผู้รับงานคนเดียวถือทุกสาร
+// - มี substanceAssignments = แต่ละ groupKey มีเจ้าของของตัวเอง สารที่ไม่มีรายการยังรอมอบหมาย
+
+type GroupLike = { groupKey: string };
+type PetitionAssignmentLike = Pick<Petition, 'assignedTo' | 'substanceAssignments'>;
+
+function entries(petition: PetitionAssignmentLike) {
+  return petition.substanceAssignments ?? [];
+}
+
+/** รหัสผู้รับงานทั้งหมดของคำร้อง (ผู้รับหลักก่อน แล้วผู้รับรายสาร) */
+export function petitionAssigneeIds(petition: PetitionAssignmentLike): string[] {
+  const ids: string[] = [];
+  if (petition.assignedTo?.employeeId) ids.push(petition.assignedTo.employeeId);
+  entries(petition).forEach((e) => { if (!ids.includes(e.employeeId)) ids.push(e.employeeId); });
+  return ids;
+}
+
+/** สารที่ employeeId รับผิดชอบ */
+export function groupsForEmployee<G extends GroupLike>(petition: PetitionAssignmentLike, groups: G[], employeeId: string): G[] {
+  const list = entries(petition);
+  if (list.length === 0) return petition.assignedTo?.employeeId === employeeId ? groups : [];
+  return groups.filter((g) => list.some((e) => e.groupKey === g.groupKey && e.employeeId === employeeId));
+}
+
+/** สารที่ยังไม่มีผู้รับ (คำร้องที่ยังไม่ assign เลย = ทุกสาร) */
+export function unassignedGroups<G extends GroupLike>(petition: PetitionAssignmentLike, groups: G[]): G[] {
+  const list = entries(petition);
+  if (list.length === 0) return petition.assignedTo?.employeeId ? [] : groups;
+  return groups.filter((g) => !list.some((e) => e.groupKey === g.groupKey));
+}
+
+/** คำร้องยังต้องอยู่ในช่อง "งานรอมอบหมาย" (ยังไม่มีผู้รับ หรือมีสารเหลือที่ยังไม่ได้ให้ใคร) */
+export function isInAssignPool(petition: PetitionAssignmentLike, groups: GroupLike[]): boolean {
+  if (!petition.assignedTo) return true;
+  return entries(petition).length > 0 && unassignedGroups(petition, groups).length > 0;
+}
+
+/** ผู้ใช้เป็นผู้รับงานหลักหรือผู้รับสารบางตัวของคำร้อง */
+export function isPetitionAssignee(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
+  if (isAssignedTo(petition.assignedTo, user)) return true;
+  return entries(petition).some((e: PetitionAssignee) => isAssignedTo(e, user));
+}
