@@ -1814,10 +1814,18 @@ router.post('/:id/lab-receive/reset', serializePetitionWrite(async (req, res) =>
       return res.status(409).json({ error: { message: 'ส่งผลวิเคราะห์แล้ว ย้ายกลับไปยังไม่รับไม่ได้' } });
     }
     const previousAssignee = doc.assignedTo;
-    doc.assignedTo = undefined;
+    doc.set('assignedTo', undefined);
+    doc.markModified('assignedTo');
     doc.assignedMachines = [];
     doc.labReceivedAt = undefined;
     doc.labReceivedBy = undefined;
+    doc.labExpected = null;
+    // ถ้า Lab เป็นฝ่ายแรกที่รับ ให้ถอยสถานะกลับเป็นยังไม่รับด้วย
+    if (!doc.qcReceivedAt) {
+      doc.receivedAt = undefined;
+      doc.receivedBy = undefined;
+      if (['inProgress', 'pendingReview'].includes(doc.status) && doc.sampleSentAt) doc.status = 'sampleSent';
+    }
     if (Array.isArray(doc.labelReceipts)) doc.labelReceipts = doc.labelReceipts.filter((receipt) => receipt.side !== 'lab');
     for (const item of labItems(doc)) item.sampleId = undefined;
     doc.markModified('items');
