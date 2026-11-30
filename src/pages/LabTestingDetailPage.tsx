@@ -1843,7 +1843,7 @@ export default function LabTestingDetailPage() {
                                     <input
                                       id={`std-no-${unit.key}`}
                                       list={`std-no-list-${unit.key}`}
-                                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+                                      className="flex h-8 w-full rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
                                       value={current}
                                       disabled={fieldDisabled}
                                       placeholder={options.length ? 'เลือกหรือพิมพ์เลขที่ Standard' : 'พิมพ์เลขที่ Standard'}
