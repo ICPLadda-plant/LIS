@@ -2609,6 +2609,7 @@ export default function LabTestingDetailPage() {
             docType="coa"
             title="ใบคำนวณผลวิเคราะห์"
             css={LAB_CALCULATION_CSS}
+            orientation="landscape"
           >
             {calculationPages.map((page, index) => (
               <LabCalculationForm key={`${page.reportNo}-${index}`} page={page} variant={calculationVariant ?? 'default'} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
