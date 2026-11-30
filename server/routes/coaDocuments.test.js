@@ -612,6 +612,29 @@ test('ERP enrichment keeps the inventory date when production requests provide m
   ]);
 });
 
+test('ERP enrichment uses the exact MF item formulation before pairing trade name with Batches', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-MEDIFOS', Line: 10000, ItemNo: 'FC-MDFOS-15', TradeName: 'เมดิฟอส',
+    CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', ShipmentDate: '2026-11-30', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [],
+    mfRows: [{
+      item_no: 'FC-MDFOS-15', trade_name: 'เมดิฟอส',
+      common_name: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR (RED)',
+    }],
+  }, [
+    { updatedAt: '2026-11-30', items: [
+      { commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', batchNo: '26S-ANF1.5+24D3.76-464', productionDate: '2026-11-30' },
+      { commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR (RED)', batchNo: '26S-ANF1.5+24D3.76-B-115', productionDate: '2026-11-30' },
+    ] },
+  ]);
+
+  assert.equal(enriched.sampleSnapshots[0].sampleName, 'เมดิฟอส');
+  assert.equal(enriched.sampleSnapshots[0].commonName, '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR (RED)');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, '26S-ANF1.5+24D3.76-B-115');
+});
+
 test('ERP request list never shows an MF date without its Batch', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MISSING-BATCH', Line: 10000, ItemNo: 'ITEM-A',

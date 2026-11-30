@@ -593,11 +593,21 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
       sampleSnapshots: samples.flatMap((sample) => {
         const sampleSource = { ...source, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
-        const requestMatch = findBestRequestItem(petitions, sampleSource, labRequests);
+        const mfProduct = mfRows.find((row) => (
+          manualText(row.item_no || row.itemNo).toUpperCase() === manualText(sample.sampleId).toUpperCase()
+          && manualText(row.common_name || row.commonName)
+        ));
+        const requestSource = mfProduct
+          ? {
+            ...sampleSource,
+            sampleSnapshots: [{ ...sample, commonName: manualText(mfProduct.common_name || mfProduct.commonName) }],
+          }
+          : sampleSource;
+        const requestMatch = findBestRequestItem(petitions, requestSource, labRequests);
         const requestBatches = (requestMatch?.items || [])
           .filter((item) => item.batchNo && item.productionDate)
           .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
-        const sourceData = sampleFromSources(sampleSource, stockRows, mfRows, requestMatch?.item);
+        const sourceData = sampleFromSources(requestSource, stockRows, mfRows, requestMatch?.item);
         const resolved = sourceData.sample;
         const confirmedLabelDate = EXTERNAL_LABEL_PRODUCTION_DATES.get(
           `${source.externalCoaRequest?.saleOrderNo}:${sample.itemSeq}`,
@@ -623,6 +633,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           const batchNo = batch.batchNo || sample.batchNo;
           return {
             ...sample,
+            commonName: resolved.commonName || sample.commonName,
             lotNo: batch.lotNo || sample.lotNo,
             batchNo,
             productionDate: batchNo
