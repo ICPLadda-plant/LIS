@@ -85,9 +85,9 @@ const STATUS_BADGE: Record<ControlPointStatus, NonNullable<BadgeProps["variant"]
   out: "red-soft",
 };
 
-// พื้นหลังขาวทุกการ์ด เน้นด้วยเส้น Deep Navy ด้านซ้ายแทนสีสันรายเครื่อง
-const SCALE_CARD_TONE = "border-border bg-card hover:bg-accent/40";
-const SCALE_SECTION_TONE = "border-border bg-card border-l-4 border-l-slate-900";
+// พื้นหลังขาวทุกการ์ด ใช้ขอบสีน้ำเงิน (primary) โทนเดียวกันทุกเครื่อง แทนสีสันรายเครื่อง
+const SCALE_CARD_TONE = "border-primary/30 bg-card hover:bg-accent/40";
+const SCALE_SECTION_TONE = "border-primary/30 bg-card border-l-4 border-l-primary";
 
 const todayStr = () => {
   const d = new Date();
