@@ -44,6 +44,7 @@ function isForcedWwReportingItem(item) {
   const name = String(item?.commonName ?? '').toUpperCase();
   if (!name) return false;
   if (/(^|[^A-Z0-9])SAND([^A-Z0-9]|$)/.test(name)) return true;
+  if (/(^|[^A-Z0-9])GR([^A-Z0-9]|$)/.test(name)) return true;
   return name.includes('ANILOFOS 27.84') && name.includes('2,4-D BE 66.55');
 }
 

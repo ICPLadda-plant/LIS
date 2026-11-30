@@ -19,6 +19,13 @@ test('forces %w/w reporting for SAND-named products and the ANILOFOS+2,4-D BE co
   assert.equal(isWaterFormulationItem({ commonName: 'ANILOFOS 27.84% + 2,4-D BE 66.55%', formulation: 'W/V' }), false);
 });
 
+test('forces %w/w reporting for products with a standalone GR token, but not words merely containing GR', () => {
+  assert.equal(isForcedWwReportingItem({ commonName: 'FIPRONIL 0.3% GR' }), true);
+  assert.equal(isForcedWwReportingItem({ commonName: 'CARBOFURAN 3% GR' }), true);
+  assert.equal(isForcedWwReportingItem({ commonName: 'GRAMOXONE 20% SL' }), false);
+  assert.equal(isWaterFormulationItem({ commonName: 'FIPRONIL 0.3% GR', formulation: 'W/V' }), false);
+});
+
 test('Lab does not wait for the ถพ. confirmation of water samples', () => {
   assert.equal(isLabAwaitingSgConfirmation(petition()), false);
   assert.equal(isLabAwaitingSgConfirmation(petition({ items: [{ ...waterItem, sendToLab: false }] })), false);

@@ -36,6 +36,13 @@ describe("sgConfirmation", () => {
     expect(isWaterFormulationItem({ commonName: "ANILOFOS 27.84% + 2,4-D BE 66.55%", formulation: "W/V" })).toBe(false);
   });
 
+  it("forces %w/w reporting for products with a standalone GR token (formulation code), but not words merely containing GR", () => {
+    expect(isForcedWwReportingItem({ commonName: "FIPRONIL 0.3% GR" })).toBe(true);
+    expect(isForcedWwReportingItem({ commonName: "CARBOFURAN 3% GR" })).toBe(true);
+    expect(isForcedWwReportingItem({ commonName: "GRAMOXONE 20% SL" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "FIPRONIL 0.3% GR", formulation: "W/V" })).toBe(false);
+  });
+
   it("needs confirmation only for water samples sent to both QC and Lab", () => {
     expect(itemNeedsSgConfirmation(waterItem)).toBe(true);
     expect(itemNeedsSgConfirmation({ ...waterItem, sendToLab: false })).toBe(false);
