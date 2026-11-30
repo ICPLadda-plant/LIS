@@ -6,6 +6,7 @@ const {
   densityForBatch,
   densityBatchFamily,
   findBestDensityBatch,
+  findBestCoaHistorySample,
   findBestLabItem,
   findBestLegacyLabResult,
   findLatestAiLabItems,
@@ -22,6 +23,29 @@ const {
   resultRowsFromQc,
   sampleFromSources,
 } = require('./coaErp');
+
+test('COA history matches the requested sale order and line before item history', () => {
+  const match = findBestCoaHistorySample([
+    {
+      externalCoaRequest: { saleOrderNo: 'SO-OTHER' },
+      sampleSnapshots: [{ itemSeq: 10000, sampleId: 'ITEM-A', batchNo: 'WRONG', productionDate: '2026-11-29' }],
+      updatedAt: '2026-11-29',
+    },
+    {
+      externalCoaRequest: { saleOrderNo: 'SO-REQUESTED' },
+      sampleSnapshots: [
+        { itemSeq: 10000, sampleId: 'OLD-ITEM', batchNo: 'BATCH-1', productionDate: '2026-11-20' },
+        { itemSeq: 20000, sampleId: 'ITEM-A', batchNo: 'WRONG-LINE', productionDate: '2026-11-21' },
+      ],
+      updatedAt: '2026-11-20',
+    },
+  ], {
+    externalCoaRequest: { saleOrderNo: 'so-requested', line: 10000, itemNo: 'ITEM-A' },
+    sampleSnapshots: [{ itemSeq: 10000, sampleId: 'ITEM-A' }],
+  });
+
+  assert.equal(match.sample.batchNo, 'BATCH-1');
+});
 
 test('averages every valid density reading from the same batch before autofill', () => {
   const density = densityForBatch([
@@ -53,11 +77,11 @@ test('uses the attached dry-product COA form for every requested common-name suf
   }
 });
 
-test('LOT No. FGYYMMDD-NNN supplies the COA batch and production date', () => {
+test('LOT No. FGYYMMDD-NNN supplies only the COA batch without inventing a production date', () => {
   assert.deepEqual(lotSnapshot('FG260902-008'), {
     lotNo: 'FG260902-008',
     batchNo: 'FG260902-008',
-    productionDate: '2026-09-02',
+    productionDate: '',
   });
 });
 
@@ -73,6 +97,60 @@ test('finished-product LOT supplies the batch segment and Buddhist production da
 test('normalizes Buddhist-era dates from the legacy Lab database', () => {
   assert.equal(normalizeIsoDate('26/06/2569'), '2026-06-26');
   assert.equal(normalizeIsoDate('31/02/2569'), '');
+});
+
+test('normalizes ERP UTC timestamps to the Thailand label date', () => {
+  assert.equal(normalizeIsoDate('2026-11-18T17:00:00.000Z'), '2026-11-19');
+  assert.equal(normalizeIsoDate('2026-11-19T00:00:00.000+07:00'), '2026-11-19');
+  assert.equal(normalizeIsoDate('2026-11-18T00:00:00.000Z'), '2026-11-18');
+  assert.equal(normalizeIsoDate('20260430'), '');
+  assert.equal(lotSnapshot('20260430').productionDate, '');
+});
+
+test('invalid numeric request date falls back to the nearest ERP MF date', () => {
+  const result = sampleFromSources({
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{
+      sampleName: 'ธันเดอร์ มอร์',
+      commonName: 'EMAMECTIN BENZOATE 2.0% W/V ME',
+      batchNo: '20260430',
+      productionDate: '20260430',
+    }],
+    externalCoaRequest: {
+      itemNo: 'F-THDMR-1000X12',
+      shipmentDate: '2026-11-19T00:00:00.000Z',
+    },
+  }, [], [{
+    item_no: 'F-THDMR-1000X12',
+    prod_order_no: 'MF26110134',
+    create_date: '2026-11-17T00:00:00.000Z',
+    __mfClosed: true,
+  }, {
+    item_no: 'F-THDMR-1000X12',
+    prod_order_no: 'MF26110137',
+    create_date: '2026-11-12T00:00:00.000Z',
+  }]);
+
+  assert.equal(result.sample.batchNo, '20260430');
+  assert.equal(result.sample.productionDate, '2026-11-16');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
+});
+
+test('closed ERP MF date wins over current MF and generic Stock dates', () => {
+  const result = sampleFromSources({
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{ sampleName: 'Product', commonName: 'COMMON A' }],
+    externalCoaRequest: { itemNo: 'ITEM-A', shipmentDate: '2026-11-20T00:00:00.000Z' },
+  }, [{
+    item_no: 'ITEM-A', lot_no: 'FG261119-001', registering_date: '2026-11-19T00:00:00.000Z',
+  }], [{
+    item_no: 'ITEM-A', prod_order_no: 'MF-CURRENT', create_date: '2026-11-19T00:00:00.000Z',
+  }, {
+    item_no: 'ITEM-A', prod_order_no: 'MF-CLOSED', create_date: '2026-11-17T00:00:00.000Z', __mfClosed: true,
+  }]);
+
+  assert.equal(result.sample.productionDate, '2026-11-16');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
 });
 
 test('legacy Lab matching handles reversed substances and historical spelling', () => {
@@ -105,6 +183,21 @@ test('legacy Lab matching accepts established product-name aliases', () => {
     '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR',
     'Anilophos 1.5+2,4-D BE3.76 %GR',
   ) >= 0.75);
+  assert.ok(legacyProductMatchScore(
+    'TRIFLOXYSTROBIN + TEBUCONAZOLE 25% + 50% WG',
+    'Trifloxystrobin 25%+Tebuconazole 50% WG',
+  ) >= 0.75);
+  assert.equal(findBestLegacyLabResult([{
+    sample_name: 'Trifloxystrobin 25%+Tebuconazole 50% WG',
+    batch_no: '2026052501', production_date: '22/07/2569', test_date: '14/08/2569',
+    tests: [
+      { test_name: 'Trifloxystronin', result: '24.73 % W/W', criteria: '23.5-26.5' },
+      { test_name: 'Tebuconazole', result: '52.26 % W/W', criteria: '47.5-52.5' },
+    ],
+  }], {
+    sampleSnapshots: [{ commonName: 'TRIFLOXYSTROBIN + TEBUCONAZOLE 25% + 50% WG' }],
+    externalCoaRequest: { packingSize: '24*250 g', shipmentDate: '2026-11-09' },
+  })?.batchNo, '2026052501');
 });
 
 test('legacy Lab matching uses package type to choose the compatible formulation', () => {
@@ -216,11 +309,50 @@ test('legacy Lab excludes the named submitter and averages duplicate AI and dens
     },
   ], 'OMETHOATE 50% W/V SL');
 
-  assert.equal(result.ai.result, '51.3 %W/V');
+  assert.equal(result.ai.result, '51.30 %W/V');
   assert.equal(result.ai.valueCount, 2);
   assert.equal(result.density, '0.951');
   assert.equal(result.analysisDate, '2026-09-17');
   assert.equal(result.rows[0].criteria, '50% ± 2.50');
+});
+
+test('legacy Lab averages P1 and P2 but excludes after-drying results', () => {
+  const commonName = 'TRIFLOXYSTROBIN + TEBUCONAZOLE 25% + 50% WG';
+  const rows = [
+    {
+      customer_name: 'คลังสินค้า', sample_name: 'Trifloxystrobin 25%+Tebuconazole 50% WG',
+      batch_no: '2026052501 P1', production_date: '22/07/2569', test_date: '22/07/2569',
+      tests: [
+        { test_name: 'Trifloxystronin', result: '25.16 % W/W' },
+        { test_name: 'Tebuconazole', result: '50.59 % W/W' },
+      ],
+    },
+    {
+      customer_name: 'คลังสินค้า', sample_name: 'Trifloxystrobin 25%+Tebuconazole 50% WG',
+      batch_no: '2026052501 P2', production_date: '22/07/2569', test_date: '22/07/2569',
+      tests: [
+        { test_name: 'Trifloxystronin', result: '25.61 % W/W' },
+        { test_name: 'Tebuconazole', result: '51.55 % W/W' },
+      ],
+    },
+    {
+      customer_name: 'QC', note: 'หลังอบ', sample_name: 'Trifloxystrobin 25%+Tebuconazole 50% WG',
+      batch_no: '2026052501', production_date: '22/07/2569', test_date: '14/08/2569',
+      tests: [
+        { test_name: 'Trifloxystronin', result: '24.73 % W/W' },
+        { test_name: 'Tebuconazole', result: '52.26 % W/W' },
+      ],
+    },
+  ];
+  const source = {
+    sampleSnapshots: [{ commonName }],
+    externalCoaRequest: { packingSize: '24*250 g', shipmentDate: '2026-11-09' },
+  };
+  const match = findBestLegacyLabResult(rows, source);
+  const result = resultRowsFromLegacyLabs(match.matchingRows, commonName);
+
+  assert.equal(match.matchingRows.length, 2);
+  assert.equal(result.ai.result, '25.39 % W/W + 51.07 % W/W');
 });
 
 test('legacy Lab fallback fills placeholder values without replacing live results', () => {
@@ -324,7 +456,7 @@ test('density history selects the matching batch family nearest the shipment dat
   });
 });
 
-test('ERP Lot No. takes precedence and its six date digits supply the production date', () => {
+test('ERP Lot Description supplies the batch and its trailing date', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [10000],
     sampleSnapshots: [{ sampleName: 'Trade A', commonName: 'EMAMECTIN BENZOATE 2.0% W/V ME' }],
@@ -332,16 +464,18 @@ test('ERP Lot No. takes precedence and its six date digits supply the production
   }, [{
     item_no: 'FC-LINOI-1X16',
     lot_no: 'FG260404-002',
-    'Lot Description': 'FG261015-008',
+    'Lot Description': '26S-EMB2-ME-240-151069',
     stock_qty: 64,
   }], []);
 
-  assert.equal(result.sample.lotNo, 'FG260404-002');
-  assert.equal(result.sample.productionDate, '2026-04-04');
+  assert.equal(result.sample.lotNo, '26S-EMB2-ME-240-151069');
+  assert.equal(result.sample.batchNo, '240');
+  assert.equal(result.sample.productionDate, '2026-10-15');
 });
 
-test('matching ERP Lot Description supplies production date before an existing request date', () => {
+test('Lot Description trailing DDMMYY overrides request, MF, registration, and shipment dates', () => {
   const result = sampleFromSources({
+    strictLotDescriptionDate: true,
     selectedItemSeqs: [10000],
     sampleSnapshots: [{
       sampleName: 'Trade A',
@@ -355,7 +489,12 @@ test('matching ERP Lot Description supplies production date before an existing r
     'Lot Description': '26S-PCB25-480-091069',
     registering_date: '2026-10-10T00:00:00.000Z',
     stock_qty: 100,
-  }], []);
+  }], [{
+    item_no: 'F-TWI25-1000X12',
+    batch_no: '480',
+    create_date: '2026-06-17T00:00:00.000Z',
+    registering_date: '2026-06-18T00:00:00.000Z',
+  }]);
 
   assert.equal(result.sample.lotNo, '26S-PCB25-480-091069');
   assert.equal(result.sample.batchNo, '480');
@@ -382,7 +521,24 @@ test('request Batch keeps its matching request production date instead of an unr
   assert.equal(result.sample.productionDate, '2026-06-16');
 });
 
-test('LIS request production date stays paired with its Batch before a newer MF date', () => {
+test('finds production Batch when ERP and petition common-name punctuation differs', () => {
+  const match = findBestRequestItem([{
+    _id: 'petition-format', updatedAt: '2026-11-24',
+    items: [{
+      itemNo: 'RS-CMX64-WP', sampleName: 'CYMOXANIL MANCOZEB',
+      commonName: 'CYMOXANIL+MANCOZEB 8%+64% WP',
+      batchNo: '26S-CMX64-091', productionDate: '2026-11-24',
+    }],
+  }], {
+    externalCoaRequest: { itemNo: 'F-SYNOL-1000X12', shipmentDate: '2026-11-25' },
+    sampleSnapshots: [{ commonName: 'CYMOXANIL + MANCOZEB 8% + 64% WP', sampleName: 'ไซโนลิน' }],
+  });
+
+  assert.equal(match.item.batchNo, '26S-CMX64-091');
+  assert.equal(match.item.productionDate, '2026-11-24');
+});
+
+test('label withdrawal production date overrides the ERP MF create date', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [10000],
     sampleSnapshots: [{
@@ -390,7 +546,7 @@ test('LIS request production date stays paired with its Batch before a newer MF 
       commonName: 'FENOBUCARB 50% EC',
       batchNo: '029',
       sampleId: 'F-JAZ50-200',
-      productionDate: '2026-11-09',
+      productionDate: '2026-11-20',
     }],
     externalCoaRequest: { itemNo: 'F-JAZ50-200', shipmentDate: '2026-11-10T00:00:00.000Z' },
   }, [], [{
@@ -404,7 +560,7 @@ test('LIS request production date stays paired with its Batch before a newer MF 
   });
 
   assert.equal(result.sample.batchNo, '029');
-  assert.equal(result.sample.productionDate, '2026-11-07');
+  assert.equal(result.sample.productionDate, '2026-11-20');
 });
 
 test('customer COA request batch, lot and production date take precedence over ERP references', () => {
@@ -458,10 +614,53 @@ test('LIS petition keeps the label production date instead of deriving it from L
     item_no: 'ITEM-A', lot_no: 'FG260915-004', stock_qty: 100,
   }], [], petitionMatch.item);
 
-  assert.equal(petitionMatch.item.batchNo, 'B-CUSTOMER');
-  assert.equal(result.sample.batchNo, 'B-CUSTOMER');
-  assert.equal(result.sample.lotNo, 'FG260912-001');
-  assert.equal(result.sample.productionDate, '2026-06-16');
+  assert.equal(petitionMatch.item.batchNo, 'B-NEW');
+  assert.equal(result.sample.batchNo, 'B-NEW');
+  assert.equal(result.sample.productionDate, '2026-10-15');
+});
+
+test('FG request uses the production date from matching inventory Batch', () => {
+  const source = {
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{ sampleName: 'ไคร์ลอฟ', commonName: 'THIAMETHOXAM 25% WG' }],
+    externalCoaRequest: { itemNo: 'FC-KLOFT-1X20', shipmentDate: '2026-11-21' },
+  };
+  const requestMatch = findBestRequestItem([{
+    updatedAt: '2026-11-21',
+    items: [{
+      itemNo: 'FC-KLOFT-1X20', sampleName: 'ไคร์ลอฟ', commonName: 'THIAMETHOXAM 25% WG',
+      batchNo: 'FG261121-012', productionDate: '2026-10-19',
+    }],
+  }], source);
+  const result = sampleFromSources(source, [{
+    item_no: 'FC-KLOFT-1X20', loca_code: 'NORMAL', lot_no: 'FG261121-012',
+    registering_date: '2026-10-20T00:00:00.000Z', stock_qty: 1400,
+  }], [], requestMatch.item);
+
+  assert.equal(requestMatch.item.productionDate, '2026-10-19');
+  assert.equal(result.sample.batchNo, 'FG261121-012');
+  assert.equal(result.sample.productionDate, '2026-10-20');
+});
+
+test('ERP COA request keeps the requested Batch but uses inventory registering date', () => {
+  const source = {
+    status: 'requested',
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{
+      itemSeq: 10000, sampleId: 'FC-NATE-15', sampleName: 'นาเต้',
+      commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', batchNo: '26S-ANF1.5+24D3.76-458',
+    }],
+    externalCoaRequest: { itemNo: 'FC-NATE-15', shipmentDate: '2026-11-26' },
+  };
+  const result = sampleFromSources(source, [{
+    item_no: 'FC-NATE-15', lot_no: 'FG261128-006',
+    registering_date: '2026-11-28T00:00:00.000Z', stock_qty: 4365,
+  }], [], {
+    itemNo: 'FC-NATE-15', batchNo: '26S-ANF1.5+24D3.76-458', productionDate: '2026-11-26',
+  });
+
+  assert.equal(result.sample.batchNo, '26S-ANF1.5+24D3.76-458');
+  assert.equal(result.sample.productionDate, '2026-11-28');
 });
 
 test('finished-good COA request can use the matching bulk production batch and date by common name', () => {
@@ -494,7 +693,7 @@ test('finished-good COA request can use the matching bulk production batch and d
   assert.equal(result.sample.productionDate, '2026-11-04');
 });
 
-test('bulk RM lot date overrides a stale production request date for a finished-good COA', () => {
+test('label withdrawal date overrides an RM stock lot date for a finished-good COA', () => {
   const source = {
     sampleSnapshots: [{ sampleName: 'โบรมาดิโอการ์ด - อ.ย.', commonName: 'BROMADIOLONE 0.005% W/W (PUBLIC HEALTH)' }],
     externalCoaRequest: { itemNo: 'FPH-BROMD-1X20', shipmentDate: '2026-11-05' },
@@ -517,7 +716,7 @@ test('bulk RM lot date overrides a stale production request date for a finished-
   }], [], requestMatch.item);
 
   assert.equal(result.sample.batchNo, '26S-BRM0.005-GMP(R)-240');
-  assert.equal(result.sample.productionDate, '2026-11-06');
+  assert.equal(result.sample.productionDate, '2026-11-05');
 });
 
 test('batch matching ranks the exact number first and nearby numbers above unrelated batches', () => {
@@ -545,6 +744,25 @@ test('reads the batch field between the product name and production date', () =>
   assert.equal(result.mfCandidates[0].batchNo, 'FG260518-019');
 });
 
+test('reads the production date after Batch instead of the MF opening date', () => {
+  const result = sampleFromSources({
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{ sampleName: 'Trade A', commonName: 'COMMON A', batchNo: '080' }],
+    externalCoaRequest: { itemNo: 'ITEM-A' },
+  }, [], [{
+    company_source: 'ICPL',
+    item_no: 'ITEM-A',
+    prod_order_no: 'MF26110140',
+    create_date: '2026-11-12T00:00:00.000Z',
+    prod_descript: 'Trade A',
+    batch_no: '080',
+    finished_date: '2026-11-18T00:00:00.000Z',
+  }]);
+
+  assert.equal(result.sample.batchNo, '080');
+  assert.equal(result.sample.productionDate, '2026-11-18');
+});
+
 test('uses the ERP MF production date without mistaking its order number for Batch No.', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [1],
@@ -563,20 +781,19 @@ test('uses the ERP MF production date without mistaking its order number for Bat
   assert.equal(result.mfCandidates[0].batchNo, '');
 });
 
-test('uses the nearest ERP MF production date on or before shipment for the Batch', () => {
+test('uses the nearest ERP MF production date even when it is just after shipment', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [1],
     sampleSnapshots: [{ commonName: 'COMMON A', batchNo: '080' }],
-    externalCoaRequest: { itemNo: 'ITEM-A', shipmentDate: '2026-07-22T00:00:00.000Z' },
+    externalCoaRequest: { itemNo: 'ITEM-A', shipmentDate: '2026-11-09T00:00:00.000Z' },
   }, [], [
-    { item_no: 'ITEM-A', prod_order_no: 'MF26070001', create_date: '2026-07-01T00:00:00.000Z' },
-    { item_no: 'ITEM-A', prod_order_no: 'MF26070020', create_date: '2026-07-20T00:00:00.000Z' },
-    { item_no: 'ITEM-A', prod_order_no: 'MF26070025', create_date: '2026-07-25T00:00:00.000Z' },
+    { item_no: 'ITEM-A', prod_order_no: 'MF26100003', create_date: '2026-10-03T00:00:00.000Z' },
+    { item_no: 'ITEM-A', prod_order_no: 'MF26110010', create_date: '2026-11-10T00:00:00.000Z' },
   ]);
 
   assert.equal(result.sample.batchNo, '080');
-  assert.equal(result.sample.productionDate, '2026-07-20');
-  assert.equal(result.mfCandidates[0].productionDate, '2026-07-20');
+  assert.equal(result.sample.productionDate, '2026-11-10');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-10');
 });
 
 test('ignores an implausible legacy ERP production date', () => {
@@ -764,4 +981,15 @@ test('AI results average matching values from multiple Lab result documents', ()
 
   assert.equal(rows.ai.result, '24.305%');
   assert.equal(rows.ai.valueCount, 2);
+});
+
+test('COA result averaging excludes values entered by วธาธร', () => {
+  const result = resultRowsFromQc([
+    { values: { '%AI': '25.20' }, enteredBy: { name: 'นักวิเคราะห์ A' } },
+    { values: { '%AI': '25.40' }, updatedBy: { name: 'นักวิเคราะห์ B' } },
+    { values: { '%AI': '99.99' }, enteredBy: { name: 'วธาธร สอนซี' } },
+  ], 'TRIFLOXYSTROBIN 25% WG');
+
+  assert.equal(result.ai.result, '25.3%');
+  assert.equal(result.ai.valueCount, 2);
 });

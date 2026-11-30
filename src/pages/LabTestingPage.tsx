@@ -73,7 +73,7 @@ export default function LabTestingPage() {
   const [dept, setDept] = useState<PetitionDept | ''>('');
   const [sendDate, setSendDate] = useState('');
   const [page, setPage] = useState(1);
-  const [tab, setTab] = useState<'active' | 'done'>('active');
+  const [tab, setTab] = useState<'active' | 'others' | 'done'>('active');
   useEffect(() => { setPage(1); }, [search, dept, tab]);
   const [labParameters, setLabParameters] = useState<Awaited<ReturnType<typeof api.getParameters>>>([]);
   const [parametersLoaded, setParametersLoaded] = useState(false);
@@ -230,7 +230,17 @@ export default function LabTestingPage() {
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
   const doneCount = allPetitions.filter((p) => !!p.labCompletedAt).length;
-  const petitions = allPetitions.filter((p) => (tab === "done") === !!p.labCompletedAt);
+  const isLabHead = isFullAccess;
+  const isMine = (p: Petition) => isAssignedTo(p.assignedTo, user);
+  const activePetitions = allPetitions.filter((p) => !p.labCompletedAt);
+  const mineCount = activePetitions.filter(isMine).length;
+  const othersCount = activePetitions.length - mineCount;
+  const petitions = allPetitions.filter((p) => {
+    if (tab === 'done') return !!p.labCompletedAt;
+    if (p.labCompletedAt) return false;
+    if (!isLabHead) return true;
+    return tab === 'others' ? !isMine(p) : isMine(p);
+  });
 
   const [abnormalMap, setAbnormalMap] = useState<Record<string, boolean>>({});
   // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
@@ -255,6 +265,24 @@ export default function LabTestingPage() {
   }
 
   const [returnedMap, setReturnedMap] = useState<Record<string, boolean>>({});
+  // หัวหน้า Lab ย้ายงานที่รับผิดกลับเป็นยังไม่รับ/ไม่ assign (ยังไม่ส่งผล)
+  const canResetReceive = (p: Petition) => isFullAccess && labWorkReceived(p) && !p.labCompletedAt;
+  async function resetReceive(p: Petition) {
+    if (acceptingId || !window.confirm(`ยกเลิกการรับ ${p.petitionNo}? งานจะกลับเป็นยังไม่รับตัวอย่าง และไม่ assign`)) return;
+    setAcceptingId(p._id);
+    try {
+      await api.post<Petition>(`/petitions/${p._id}/lab-receive/reset`, {});
+      toast.success(`ย้าย ${p.petitionNo} กลับเป็นยังไม่รับแล้ว`);
+      refresh();
+      refreshAwaiting();
+      if (isAdmin) refreshAdminOnly();
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || 'ยกเลิกการรับไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setAcceptingId(null);
+    }
+  }
+
   const flaggablePetitionIds = petitions
     .filter((p) => !!labReceivedAt(p))
     .map((p) => p._id);
@@ -490,6 +518,19 @@ export default function LabTestingPage() {
           </Button>
         ) : labWorkReceived(p) ? (
           <div className="flex justify-end gap-2">
+            {canResetReceive(p) && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={acceptingId === p._id}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  void resetReceive(p);
+                }}
+              >
+                ยกเลิกการรับ
+              </Button>
+            )}
             {canChangeMachines(p) && (
               <Button
                 size="sm"
@@ -603,10 +644,17 @@ export default function LabTestingPage() {
           </DialogContent>
         </Dialog>
 
-        <Tabs value={tab} onValueChange={(v) => setTab(v as 'active' | 'done')}>
+        <Tabs value={tab} onValueChange={(v) => setTab(v as 'active' | 'others' | 'done')}>
           <TabsList>
-            <TabsTrigger value="active">ดำเนินการ ({allPetitions.length - doneCount})</TabsTrigger>
-            <TabsTrigger value="done">เสร็จแล้ว ({doneCount})</TabsTrigger>
+            {isLabHead ? (
+              <>
+                <TabsTrigger value="active" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">ดำเนินการของฉัน ({mineCount})</TabsTrigger>
+                <TabsTrigger value="others" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">ดำเนินการของคนอื่น ({othersCount})</TabsTrigger>
+              </>
+            ) : (
+              <TabsTrigger value="active" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">ดำเนินการ ({activePetitions.length})</TabsTrigger>
+            )}
+            <TabsTrigger value="done" className="relative data-[state=active]:after:absolute data-[state=active]:after:inset-x-3 data-[state=active]:after:bottom-0 data-[state=active]:after:h-0.5 data-[state=active]:after:rounded-full data-[state=active]:after:bg-primary">เสร็จแล้ว ({doneCount})</TabsTrigger>
           </TabsList>
         </Tabs>
 
