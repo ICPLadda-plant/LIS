@@ -254,7 +254,7 @@ export default function LabCalculationForm({ page, variant = "default", standard
         <div className="brom-form-summary">
           <span>Average</span><span className="brom-form-line" data-field="average">{fmtResult(sampleAverage)}</span><span>%W/W</span>
           <span>Density (T<sub style={{ fontSize: "6pt" }}>30°C</sub>)</span><span className="brom-form-line" data-field="density">{densityValue}</span><span>g/cm<sup style={{ fontSize: "6pt" }}>3</sup></span>
-          <span>Report</span><span className={`brom-form-line${isWW ? " brom-form-line--highlight" : ""}`} data-field="report">{aiResult}</span><span>{isWW ? "%W/W" : "%W/V"}</span>
+          <span>Report</span><span className={`brom-form-line${isWW ? " brom-form-line--highlight" : ""}`} data-field="report">{fmtResult(aiResult)}</span><span>{isWW ? "%W/W" : "%W/V"}</span>
         </div>
 
         <div className="brom-form-signatures">

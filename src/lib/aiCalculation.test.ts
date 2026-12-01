@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
+import { aiReportsTwoDecimals, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
 
 describe('controlRangeFor', () => {
   it('matches by substance name only, ignoring % and formulation', () => {
@@ -61,6 +61,13 @@ describe('calculateAi', () => {
 
   it('shows two decimals normally and three significant decimal digits below one', () => {
     expect(formatCalculatedAi(12.3456)).toBe('12.35');
+    expect(formatCalculatedAi(0.00145)).toBe('0.00145');
+  });
+
+  it('reports %AI with two decimals for every substance except BROMADIOLONE', () => {
+    expect(aiReportsTwoDecimals('FIPRONIL 0.3% GR')).toBe(true);
+    expect(aiReportsTwoDecimals('BROMADIOLONE 0.005% W/W')).toBe(false);
+    expect(formatCalculatedAi(0.2937, { twoDecimals: true })).toBe('0.29');
     expect(formatCalculatedAi(0.00145)).toBe('0.00145');
   });
 

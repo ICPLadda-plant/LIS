@@ -143,7 +143,7 @@ describe("LabCalculationForm", () => {
       const base = page([row("Density", "1"), row("% AI", "0.3")]);
       const { container } = render(<LabCalculationForm page={{ ...base, sample: { ...base.sample, name: sampleName } }} />);
       expect(field(container, "density")).toBe("-");
-      expect(field(container, "report")).toBe("0.3");
+      expect(field(container, "report")).toBe("0.30");
       expect(container.querySelector('[data-field="report"]')).toHaveClass("brom-form-line--highlight");
       expect(container.querySelector('[data-field="report"]')?.nextSibling?.textContent).toBe("%W/W");
     },
