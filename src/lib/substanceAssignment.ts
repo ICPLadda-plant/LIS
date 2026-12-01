@@ -51,3 +51,9 @@ export function hasPendingOwnAccept(petition: PetitionAssignmentLike, user: Assi
   const mine = entries(petition).filter((e: PetitionAssignee) => isAssignedTo(e, user));
   return mine.length > 0 && mine.some((e) => !e.acceptedAt);
 }
+
+/** ผู้ใช้เป็นผู้รับรายสาร แต่ไม่ใช่ผู้รับหลักของคำร้อง */
+export function isSecondaryAssignee(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
+  if (isAssignedTo(petition.assignedTo, user)) return false;
+  return entries(petition).some((e: PetitionAssignee) => isAssignedTo(e, user));
+}

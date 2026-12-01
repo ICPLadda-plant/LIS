@@ -1,6 +1,8 @@
 import { parseSubstances } from '@/lib/substances';
 import { readSlotMethods, type MethodDoc } from '@/lib/methodRegistry';
 import type { Petition, PetitionItem } from '@/types/petition.types';
+import { toDayKey } from '@/lib/petitionQueueVisibility';
+import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 
 // One substance within a commonName (split by "+"), with the AND-set of method
 // codes the simple-method config assigned to it. `methods.length === 0` means
@@ -12,6 +14,7 @@ export type SubstanceSlot = {
 
 export type SubstanceGroup = {
   groupKey: string;       // `${sampleName.lower}||${commonName.lower}`
+  dayKey?: string;        // วันที่ส่ง (เฉพาะคำร้องที่ตัวอย่างส่งคนละวัน)
   sampleName: string;
   commonName: string;
   items: PetitionItem[];
@@ -39,6 +42,13 @@ function pickField(item: MasterItemRaw, keys: string[]): string {
 
 export function groupKeyOf(sampleName: string, commonName: string): string {
   return `${(sampleName || '').trim().toLowerCase()}||${(commonName || '').trim().toLowerCase()}`;
+}
+
+const DAY_KEY_SEPARATOR = '@@';
+
+/** groupKey ที่ตัดส่วนวันที่ส่งออก (ใช้เทียบกับ groupKeyOf) */
+export function baseGroupKey(groupKey: string): string {
+  return groupKey.split(DAY_KEY_SEPARATOR)[0];
 }
 
 // Sample-number label for a substance group, e.g. items with seq 1 and 2 → "1+2".
@@ -84,17 +94,29 @@ export function buildCommonNameToSlots(
 export function buildSubstanceGroups(
   petition: Petition,
   commonNameToSlots: Map<string, SlotMethods>,
+  options: { labOnly?: boolean } = {},
 ): SubstanceGroup[] {
   const groups = new Map<string, SubstanceGroup>();
-  (petition.items ?? []).forEach((item) => {
+  const allItems = petition.items ?? [];
+  // labOnly: ตัดตัวอย่างที่ส่ง QC อย่างเดียวออก (บอร์ด assign / เริ่มงานของ Lab)
+  // วันที่ใช้แยกกลุ่มยังคิดจากทุกรายการ เพื่อให้ groupKey ตรงกับที่ assign ไว้แล้ว
+  const research = options.labOnly && isResearchAndDevelopmentPetition(petition);
+  const includeItem = (item: PetitionItem) => !options.labOnly || research || shouldSendItemToLab(item);
+  const days = [...new Set(allItems.map((item) => toDayKey(item.labelSampledDate)).filter((d): d is string => Boolean(d)))].sort();
+  const splitByDay = days.length > 1;
+  allItems.forEach((item) => {
+    if (!includeItem(item)) return;
     const sampleName = (item.sampleName ?? '').trim();
     const commonName = (item.commonName ?? '').trim();
-    const key = groupKeyOf(sampleName, commonName);
+    // ส่งคนละวันแยกกลุ่ม เพื่อ assign คนละวันได้; รายการไม่มีวันที่ส่งรวมกับวันแรก
+    const dayKey = splitByDay ? (toDayKey(item.labelSampledDate) ?? days[0]) : undefined;
+    const key = dayKey ? `${groupKeyOf(sampleName, commonName)}${DAY_KEY_SEPARATOR}${dayKey}` : groupKeyOf(sampleName, commonName);
     let group = groups.get(key);
     if (!group) {
       const slotMethods = commonNameToSlots.get(commonName.toLowerCase()) ?? [];
       group = {
         groupKey: key,
+        dayKey,
         sampleName,
         commonName,
         items: [],

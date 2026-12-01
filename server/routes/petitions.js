@@ -1609,7 +1609,11 @@ async function setLabSampleNumbers(doc, mappings) {
   const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
   const items = labItems(doc);
   if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
-  const picked = items.map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }));
+  // รับทีละป้าย/ทีละวัน: ตรวจเฉพาะรายการที่ส่งเลขมาหรือมีเลขแล้ว รายการวันอื่นใส่ตอนรับรอบนั้น
+  const picked = items
+    .map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }))
+    .filter(({ item, sampleId }) => bySeq.has(Number(item.seq)) || sampleId);
+  if (!picked.length) throw new Error('กรุณาเลือกเลขตัวอย่าง');
   if (picked.some(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly))) {
     throw new Error(doc.adminOnly
       ? 'กรุณาเลือกเลขตัวอย่าง Admin (A1, A2, ...) ให้ครบทุกตัวอย่าง'
@@ -1952,19 +1956,34 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
     if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const isAdminUser = normalizeRoles(user).includes('admin');
+    if (doc.adminOnly && !isAdminUser) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    // คำร้องเฉพาะ Admin: ไม่ต้อง assign — admin ที่กดเริ่มงานเป็นผู้รับงานเอง
+    if (doc.adminOnly && !doc.assignedTo?.employeeId && !doc.assignedTo?.name) {
+      doc.assignedTo = {
+        employeeId: String(user.employeeId || '').trim() || undefined,
+        name: user.name || user.email,
+        department: user.department || undefined,
+        position: user.position || undefined,
+        assignedAt: new Date(),
+        assignedBy: user.name || user.email,
+      };
+      doc.markModified('assignedTo');
+    }
     const assignee = doc.assignedTo;
-    if (!assignee?.employeeId) return res.status(409).json({ error: { message: 'งานนี้ยังไม่ได้มอบหมาย' } });
+    if (!assignee?.employeeId && !(doc.adminOnly && assignee?.name)) return res.status(409).json({ error: { message: 'งานนี้ยังไม่ได้มอบหมาย' } });
     if (['success', 'approved', 'rejected'].includes(doc.status)) return badRequest(res, 'งานนี้ปิดแล้ว');
     if (labNotReceived(doc)) {
       return res.status(409).json({ error: { message: 'Lab ต้องรับตัวอย่างก่อนจึงจะเริ่มงานได้' } });
     }
-    if (labItems(doc).some((item) => !isValidLabSampleNumber(String(item.sampleId || '').trim(), doc.adminOnly))) {
+    // คำร้องเฉพาะ Admin ไม่ต้องเลือกเลขตัวอย่าง
+    if (!doc.adminOnly && labItems(doc).some((item) => !isValidLabSampleNumber(String(item.sampleId || '').trim(), doc.adminOnly))) {
       return res.status(409).json({ error: { message: 'กรุณาสแกนรับตัวอย่างและเลือกเลขตัวอย่างก่อนเริ่มงาน' } });
     }
     const name = user.name || user.email;
     const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
     const isAssignee = isPetitionAssignee(doc, employeeId, name);
-    if (!isAssignee && !isLabAssignHead(user)) {
+    if (!isAssignee && !isLabAssignHead(user) && !(doc.adminOnly && isAdminUser)) {
       return res.status(403).json({ error: { message: `งานนี้มอบหมายให้ ${assignee.name}` } });
     }
     const mine = (doc.substanceAssignments || []).filter((e) => (employeeId && e.employeeId === employeeId) || e.name === name);
