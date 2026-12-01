@@ -224,6 +224,24 @@ export default function RoleDashboard() {
     () => new Set(petitions.filter(isUrgentPetition).map((petition) => petition._id)),
     [petitions],
   );
+  // งานที่ถูก assign ให้ผู้ใช้คนนี้ — แสดงทุกโปรไฟล์ (Lab Head/Admin ก็รับงานได้)
+  const myAssignedRows = useMemo(
+    () => prioritizeUrgentPetitions(buildLabWorklist(petitions, "assignedToMe", user, ctx.now)),
+    [petitions, user, ctx.now],
+  );
+  const myWorkSection = !isLabAnalyze && myAssignedRows.length > 0 ? (
+    <div className="mb-4">
+      <ActionTable
+        petitions={myAssignedRows}
+        title={`งานของฉัน (${myAssignedRows.length})`}
+        actionLabel="บันทึกผล"
+        actionPathPrefix="/lab-testing"
+        urgentIds={urgentIds}
+        sortRows={false}
+        statusBadge={labTrackStatusBadge}
+      />
+    </div>
+  ) : null;
 
   const handleLabKpiClick = (id: KpiId) => {
     if (id !== "assignedToMe" && id !== "inProgress" && id !== "completedToday") return;
@@ -351,6 +369,7 @@ export default function RoleDashboard() {
   if (profileId === "admin") {
     return (
       <AppLayout>
+        {myWorkSection}
         <ExecDashboard />
       </AppLayout>
     );
@@ -381,6 +400,7 @@ export default function RoleDashboard() {
         ) : undefined}
       />
       {inventorySummaryPlacement === "top" ? inventorySummarySection : null}
+      {myWorkSection}
       {isLabHead ? (
         <div className="mb-4">
           <ActionTable
