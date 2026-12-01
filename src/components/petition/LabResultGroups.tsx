@@ -65,6 +65,53 @@ const TileGrid = ({ rows, plain }: { rows: ApprovalFieldRow[]; plain?: boolean }
   </div>
 );
 
+// "Area Inj.1" / "% Sample 2" -> "area average"
+const avgKey = (label: string) => {
+  const m = label.match(/^(.+?)\s*(?:Inj\.?\s*)?\d+$/i);
+  return m ? `${m[1].trim()} average`.toLowerCase() : null;
+};
+
+// ค่ารองใน "ดูรายละเอียดค่าทั้งหมด" — ตารางบรรทัดละค่า, ค่าย่อยรวมใต้ Average
+const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
+  const avgLabels = new Set(all.map((r) => r.label.toLowerCase()).filter((l) => l.endsWith(" average")));
+  const raws = new Map<string, string[]>();
+  const rows = all.filter((r) => {
+    const k = avgKey(r.label);
+    if (!k || !avgLabels.has(k)) return true;
+    raws.set(k, [...(raws.get(k) ?? []), r.value || "-"]);
+    return false;
+  });
+  return (
+  <div className="overflow-x-auto">
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="border-b border-border text-xs text-muted-foreground">
+          <th className="py-2 pr-3 text-left font-medium">รายการ</th>
+          <th className="py-2 pr-3 text-left font-medium">ค่า</th>
+          <th className="py-2 text-right font-medium">เกณฑ์ / หมายเหตุ</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map((row) => (
+          <tr key={row.key} className={cn(row.abnormal && "bg-destructive/5 text-destructive")}>
+            <td className="py-2 pr-3 break-words">{row.label}{row.unit ? ` (${row.unit})` : null}</td>
+            <td className="py-2 pr-3 font-mono">
+              {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
+              {raws.get(row.label.toLowerCase()) && (
+                <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.join(" · ")}</p>
+              )}
+            </td>
+            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words">
+              {[row.standardText, row.statusText, row.note].filter(Boolean).join(" · ") || "—"}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  );
+};
+
 // ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
 const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
 // analysed params only (%AI/CCS/...), drops SG/temperature; none matched = show all
@@ -84,7 +131,7 @@ function RowsView({ rows, collapse }: { rows: ApprovalFieldRow[]; collapse?: boo
       {rest.length > 0 && (
         <details className="group">
           <summary className="cursor-pointer text-xs font-medium text-primary">ดูรายละเอียดค่าทั้งหมด ({rest.length})</summary>
-          <div className="pt-3"><TileGrid rows={rest} plain /></div>
+          <div className="pt-2"><RowsTable rows={rest} /></div>
         </details>
       )}
     </div>
