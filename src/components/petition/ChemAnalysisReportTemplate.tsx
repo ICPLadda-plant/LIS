@@ -21,7 +21,8 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-field { display: flex; flex: 0 0 auto; align-items: flex-end; gap: 1mm; min-width: 0; max-width: 100%; }
 .ca-grow { flex: 1 1 45mm; }
 .ca-label { white-space: nowrap; font-size: 13pt !important; }
-.ca-val { flex: 1 1 auto; min-width: 22mm; min-height: 5.5mm; padding: 0 1mm; border-bottom: 0.8pt dotted #000; overflow-wrap: anywhere; font-size: 11.5pt !important; }
+.ca-val { flex: 1 1 auto; min-width: 22mm; min-height: 5.5mm; padding: 0 1mm; border-bottom: 0.8pt dotted #000; overflow-wrap: anywhere; font-size: 14.5pt !important; }
+.ca-criteria { margin-top: 6mm; }
 .ca-lab { position: relative; margin-top: 2.5mm; }
 .ca-tbl { width: 100%; margin-top: 1.5mm; border-collapse: collapse; table-layout: fixed; }
 .ca-tbl th, .ca-tbl td { border: 0.8pt solid #000; height: 6.3mm; padding: 0.7mm 0.5mm; text-align: center; vertical-align: middle; overflow-wrap: anywhere; line-height: 1.05 !important; }
@@ -130,7 +131,7 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
             <tr><td>ทดสอบครั้งที่</td>{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.testRound ?? ""}</td>)}</tr>
           </tbody>
         </table>
-        <div className="ca-line"><Field grow label="เกณฑ์มาตรฐาน" value={lab.criteria} /></div>
+        <div className="ca-line ca-criteria"><Field grow label="เกณฑ์มาตรฐาน" value={lab.criteria} /></div>
         <div className="ca-sign ca-sign-lab"><span>ผู้วิเคราะห์/ผู้รายงาน</span><span className="ca-val" /><span>นักเคมี</span></div>
         <div className="ca-sign ca-sign-lab"><span>ผู้ทบทวนและอนุมัติ</span><span className="ca-val" /><span>หัวหน้าฝ่ายห้องปฏิบัติการเคมีวิเคราะห์</span></div>
       </div>
