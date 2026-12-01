@@ -17,8 +17,14 @@ import { shouldSendItemToLab } from "@/lib/petitionRouting";
 import { fullThaiTitle } from "@/lib/labReport";
 import { formatLabSampleNo, itemSampleLabelNumbers, labLabelNumbersForItems } from "@/lib/petitionSampler";
 
-export const labApprovalItems = (petition: Petition) => (petition.items ?? [])
-  .filter((item) => shouldSendItemToLab(item));
+export const labApprovalItems = (petition: Petition) => {
+  const items = (petition.items ?? []).filter((item) => shouldSendItemToLab(item));
+  const approved = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
+  if (petition.labCompletedAt || !petition.labCompletedSlips?.length) return items.filter((item) => !approved.has(item.seq));
+  // บันทึกผลบางใบนำส่ง: แสดงเฉพาะรายการของใบที่รอออกผล (เช่น L153 แต่ยังไม่มี L154)
+  const waiting = new Set((petition.labCompletedSlips ?? []).filter((s) => !s.approvedAt).flatMap((s) => s.itemSeqs));
+  return items.filter((item) => waiting.has(item.seq));
+};
 
 // ใบเก่าที่ยังไม่มีเลขตัวอย่าง Lab ให้แสดงเลขใบนำส่ง เช่น L20/69 แทน
 export const labApprovalSampleNo = (petition: Petition, item: Petition["items"][number]) =>
@@ -40,7 +46,9 @@ export function groupLabApprovalByName(petitions: Petition[]): Petition[][] {
   return [...groups.values()];
 }
 
-export const labApprovalTesterName = (petition: Petition) => fullThaiTitle(petition.labCompletedBy) || "-";
+export const labApprovalTesterName = (petition: Petition) => fullThaiTitle(petition.labCompletedBy)
+  || [...new Set((petition.labCompletedSlips ?? []).filter((s) => !s.approvedAt).map((s) => fullThaiTitle(s.completedBy)))].filter(Boolean).join(", ")
+  || "-";
 
 // วันที่ส่งตัวอย่าง (ถ้าไม่มีใช้วันที่สร้างคำร้อง) เป็น timestamp สำหรับเรียงใหม่ → เก่า
 const sampleSentTime = (petition: Petition) => {

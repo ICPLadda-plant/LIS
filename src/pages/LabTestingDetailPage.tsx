@@ -1,4 +1,4 @@
-import { itemSubmissionNoText } from '@/lib/petitionSampler';
+import { itemSampleLabelNumbers, itemSubmissionNoText } from '@/lib/petitionSampler';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -30,6 +30,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useArrivalFlash } from '@/hooks/useArrivalFlash';
 import { normalizeRoles } from '@/lib/roles';
 import { isAssignedTo } from '@/lib/assignment';
+import { isItemAssignee, isPetitionAssignee, itemAssignees } from '@/lib/substanceAssignment';
 import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStatus';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
@@ -594,6 +595,8 @@ export default function LabTestingDetailPage() {
   const { data: fetchedPetition, loading: petitionLoading, error: petitionError } = usePetition(id);
   const [requestedPetition, setRequestedPetition] = useState<Petition | null>(null);
   const routedPetition = (location.state as { petition?: Petition } | null)?.petition;
+  // เปิดจากการ์ด/แถบสลับไปของใบนำส่งไหน (เช่น L154/69) ให้แสดงใบนั้น
+  const routedLabLabel = (location.state as { labLabel?: string } | null)?.labLabel;
   const currentPetition = fetchedPetition ?? (routedPetition?._id === id ? routedPetition : null);
   const petition = requestedPetition && requestedPetition._id === currentPetition?._id
     && Date.parse(requestedPetition.updatedAt) >= Date.parse(currentPetition.updatedAt)
@@ -1252,16 +1255,30 @@ export default function LabTestingDetailPage() {
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
   const isComplete = hasAllLabOwnedParams && validate().length === 0;
 
+  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
+  const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
+  // มอบหมายแยกวันที่ส่ง/เลข L/สาร: กรอกและบันทึกได้เฉพาะรายการที่ตัวเองเป็นผู้รับ
+  // แสดงเฉพาะรายการของตัวเอง; หัวหน้า/admin ที่ไม่ได้รับรายการไหนเลยเห็นทั้งหมด
+  const myLabItems = labItems.filter((item) => isItemAssignee(petition, item, user));
+  const visibleLabItems = myLabItems.length > 0 ? myLabItems : labItems;
+  const canEditItem = (item: PetitionItem) => isItemAssignee(petition, item, user) || (isFullAccess && myLabItems.length === 0);
+  const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
+
   // บันทึกทีละใบนำส่ง: คำร้องที่มีหลายใบ (เช่น L03/69, L04/69) ปิดผลใบที่กรอกครบก่อนได้
   const slipOf = (item: PetitionItem) => itemSubmissionNoText(petition, item, 'lab') || `รายการที่ ${item.seq}`;
   const savedSlips = new Set((petition.labCompletedSlips ?? []).map((s) => s.slip));
   const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
   const multiSlip = new Set(labItems.map(slipOf)).size > 1;
-  const activeLabItem = labItems.find((it) => it.seq === activeItemSeq) ?? labItems[0];
+  // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
+  const defaultLabItem = visibleLabItems.find(canEditItem) ?? visibleLabItems[0];
+  const routedLabItem = routedLabLabel
+    ? visibleLabItems.find((it) => slipOf(it) === routedLabLabel || itemSampleLabelNumbers(petition, it, ['lab']).includes(routedLabLabel))
+    : undefined;
+  const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? routedLabItem ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
   const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
-    && activeSlipItems.every((item) => matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
+    && activeSlipItems.every((item) => canEditItem(item) && matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
     && validate(activeSlipItems).length === 0;
 
   const handleSaveSlip = async () => {
@@ -1276,7 +1293,8 @@ export default function LabTestingDetailPage() {
       await autosaves.flush();
       const updated = await api.completeLabSlip(petition._id, activeSlip, activeSlipItems.map((it) => it.seq), user?.name ?? 'system');
       setRequestedPetition(updated);
-      toast.success(`บันทึกผลใบนำส่ง ${activeSlip} เรียบร้อย`);
+      toast.success(`บันทึกผลใบนำส่ง ${activeSlip} เรียบร้อย — รอหัวหน้า Lab ออกผล`);
+      navigate('/lab-testing');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'บันทึกผลไม่สำเร็จ');
     } finally {
@@ -1378,8 +1396,6 @@ export default function LabTestingDetailPage() {
     }
   };
 
-  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
-  const isAssigned = isFullAccess || isAssignedTo(petition.assignedTo, user);
   // ผล Lab ที่ออกแล้วแก้ไขได้จนกว่าคำร้องจะปิด Final Result; การกด
   // "แก้ไขผล Lab" จากหน้ารายการจึงต้องเปิดช่องกรอกจริงตามชื่อปุ่ม.
   // หัวหน้า Lab แก้ไขผลที่บันทึกแล้วได้ทุกช่วง (หลังออกผล/หลัง Final Result) ผ่าน "แก้ไข" + เหตุผล
@@ -1522,16 +1538,23 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Worklist tab strip */}
-        {switchablePetitions.length > 1 && (
+        {(switchablePetitions.length > 1 || multiSlip) && (
           <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
             <span className="text-xs text-muted-foreground shrink-0 mr-1">สลับไป:</span>
-            {switchablePetitions.map((p) => {
-              const isActive = p._id === petition._id;
+            {switchablePetitions.flatMap((p) => {
+              // แยกปุ่มตามใบนำส่ง (เลข L) — ใบเดียวกันในคำร้องเดียวกันไม่ต้องมีแถบเลือกใบนำส่งซ้ำอีก
+              const slips = [...new Set((p.items ?? []).filter(shouldSendItemToLab).map((item) => itemSubmissionNoText(p, item, 'lab')).filter(Boolean))];
+              return (slips.length > 0 ? slips : ['']).map((slip) => {
+                const isActive = p._id === petition._id && (!slip || slip === activeSlip);
+                const slipItem = p._id === petition._id && slip ? visibleLabItems.find((it) => slipOf(it) === slip) : undefined;
+                if (p._id === petition._id && slip && !slipItem) return null;
                 return (
                   <button
-                    key={p._id}
+                    key={`${p._id}:${slip}`}
                     type="button"
-                    onClick={() => navigate(`/lab-testing/${p._id}`, { state: { petition: p } })}
+                    onClick={() => (slipItem
+                      ? setActiveItemSeq(slipItem.seq)
+                      : navigate(`/lab-testing/${p._id}`, { state: { petition: p, labLabel: slip || undefined } }))}
                     className={cn(
                       'shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-1 text-sm border transition-colors md:min-h-0 md:px-3 md:text-xs',
                       isActive
@@ -1542,10 +1565,12 @@ export default function LabTestingDetailPage() {
                   >
                     <span className={cn('h-2 w-2 rounded-full', p.status === 'inProgress' ? 'bg-amber-400' : 'bg-blue-400')} />
                     <span className="font-semibold">
-                      {[...new Set((p.items ?? []).filter(shouldSendItemToLab).map((item) => itemSubmissionNoText(p, item, 'lab')).filter(Boolean))].join(', ') || p.petitionNo}
+                      {slip || p.petitionNo}
+                      {p._id === petition._id && slip && savedSlips.has(slip) && !petition.labCompletedAt ? ' ✓' : ''}
                     </span>
                   </button>
-              );
+                );
+              });
             })}
           </div>
         )}
@@ -1566,8 +1591,9 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Each Lab item */}
-        {labItems.map((item) => {
-          if (labItems.length > 1 && item.seq !== (activeItemSeq ?? labItems[0].seq)) return null;
+        {visibleLabItems.map((item) => {
+          // แสดงเฉพาะใบนำส่งที่เลือก (เลือกจากแถบ "สลับไป") — คำร้องใบเดียวแสดงทุกรายการ
+          if (multiSlip && slipOf(item) !== activeSlip) return null;
           const matchedParams = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
           const round = sampleRoundFor(petition, 'lab', item.seq);
           const itemCurrentPhase = (round ?? petition).currentPhase ?? 1;
@@ -1590,6 +1616,11 @@ export default function LabTestingDetailPage() {
                       ใบนำส่ง {slipOf(item)}{isSlipSaved(item) ? ' · บันทึกผลแล้ว' : ''}
                     </Badge>
                   )}
+                  {itemAssigneeNames(item) && (
+                    <Badge variant={canEditItem(item) ? 'primary-soft' : 'gray-soft'} className="font-normal">
+                      ผู้รับงาน: {itemAssigneeNames(item)}
+                    </Badge>
+                  )}
                   {item.batchNo && (
                     <Badge variant="blue-soft" className="font-normal">
                       Batch: {item.batchNo}
@@ -1606,24 +1637,6 @@ export default function LabTestingDetailPage() {
                     </Badge>
                   )}
                 </CardTitle>
-                {labItems.length > 1 && (
-                  <div className="mt-3 flex flex-wrap gap-2" role="tablist">
-                    {labItems.map((item) => (
-                      <Button
-                        key={item.seq}
-                        type="button"
-                        role="tab"
-                        size="lg"
-                        className="h-12 px-5 text-base font-semibold"
-                        variant={item.seq === (activeItemSeq ?? labItems[0].seq) ? 'default' : 'outline'}
-                        onClick={() => setActiveItemSeq(item.seq)}
-                      >
-                        {/^\d+$/.test(item.sampleId || '') ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, '0')}` : item.sampleId || `รายการที่ ${item.seq}`}
-                        {multiSlip && <span className="ml-1 text-xs opacity-80">· {slipOf(item)}{isSlipSaved(item) ? ' ✓' : ''}</span>}
-                      </Button>
-                    ))}
-                  </div>
-                )}
                 {item.testItems && (
                   <p className="text-xs text-muted-foreground mt-1">รายการทดสอบ: {item.testItems}</p>
                 )}
@@ -1713,7 +1726,7 @@ export default function LabTestingDetailPage() {
                             )}
                           </div>
                           {(() => {
-                            const fieldDisabled = isLocked || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
+                            const fieldDisabled = isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
 
                             // Render a single editable render-unit. `srcValues` is the
                             // value-object to read/display from; `onUnitChange` persists a
@@ -2252,7 +2265,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                           })()}
                           <ParameterRemarkField
                             value={remarkOf(item, param)}
-                            disabled={isLocked || viewOnly || isSlipSaved(item) || submitting}
+                            disabled={isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || submitting}
                             onSave={(remark) => saveRemark(item, param, remark)}
                           />
                         </div>
@@ -2592,21 +2605,23 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
               </>
             ) : (
               <>
-              {canSaveSlip && (
-                <Button variant="primary" onClick={handleSaveSlip} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey} className="gap-2">
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  บันทึกใบนำส่ง {activeSlip}
-                </Button>
-              )}
+              {/* ใบนำส่งของตัวเองกรอกครบ = ปุ่ม "บันทึก" ปิดผลใบนั้น (ไม่ใช่บันทึกแบบร่าง) แล้วการ์ดย้ายไปแท็บเสร็จแล้ว */}
+              {multiSlip && !petition.labCompletedAt && savedSlips.has(activeSlip) ? (
+              <Button variant="outline" disabled className="gap-2">
+                <CheckCircle2 className="h-4 w-4" />
+                บันทึกใบนำส่ง {activeSlip} แล้ว
+              </Button>
+              ) : (
               <Button
-                variant={isComplete ? 'primary' : 'outline'}
-                onClick={isComplete ? handleSubmitResult : handleSaveDraft}
+                variant={isComplete || canSaveSlip ? 'primary' : 'outline'}
+                onClick={isComplete ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
                 disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}
                 className="gap-2"
               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-                {isComplete ? 'บันทึก' : 'บันทึกแบบร่าง'}
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+                {isComplete || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
               </Button>
+              )}
               </>
             )}
           </div>

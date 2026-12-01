@@ -151,10 +151,33 @@ export default function LabApprovalReviewPage() {
     );
   }
 
-  const groups = buildApprovalGroups(petition, parameters, results, groupMembership, {
+  const allGroups = buildApprovalGroups(petition, parameters, results, groupMembership, {
     includeResultOnlyFields: true,
     showAutoPassRange: false,
   });
+  // ยังไม่ส่งผลครบทุกใบ: หัวหน้า Lab ออกผลทีละใบนำส่งที่บันทึกแล้ว (เช่น L153 ก่อน L154)
+  const slipMode = !petition.labCompletedAt && (petition.labCompletedSlips?.length ?? 0) > 0;
+  const waitingSlips = (petition.labCompletedSlips ?? []).filter((s) => !s.approvedAt);
+  const waitingSeqs = new Set(waitingSlips.flatMap((s) => s.itemSeqs));
+  const approvedSeqs = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
+  const groups = slipMode ? allGroups.filter((g) => waitingSeqs.has(g.seq)) : allGroups.filter((g) => !approvedSeqs.has(g.seq));
+  const ownSlip = (completedBy?: string) => {
+    const name = completedBy?.trim().toLowerCase();
+    return Boolean(name && [user?.name, user?.email].some((n) => n?.trim().toLowerCase() === name));
+  };
+  const runApproveSlip = async (slip: string) => {
+    if (!(await confirm({ title: `ออกผล Lab ใบนำส่ง ${slip}`, description: "ออกผลการทดสอบ Lab ของใบนำส่งนี้? ใบนำส่งอื่นยังรอบันทึก/ออกผลแยกกัน" }))) return;
+    setSubmitting(true);
+    try {
+      await api.labApproveSlip(petition._id, slip);
+      toast.success(`ออกผล Lab ใบนำส่ง ${slip} เรียบร้อย`);
+      navigate("/lab-approval");
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "ออกผลไม่สำเร็จ");
+    } finally {
+      setSubmitting(false);
+    }
+  };
   // ผู้วิเคราะห์ห้ามออกผลงานตัวเอง — ต้องให้หัวหน้า Lab อีกคนออกผล (server ตรวจซ้ำ)
   const analystName = petition.labCompletedBy?.trim().toLowerCase();
   const isOwnAnalysis = Boolean(
@@ -236,11 +259,26 @@ export default function LabApprovalReviewPage() {
         {canApproveLab && abnormalLoaded && (
           <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur">
             <div className="flex flex-wrap items-center justify-end gap-3">
-              {isOwnAnalysis && (
+              {slipMode ? waitingSlips.map((s) => (
+                <Button
+                  key={s.slip}
+                  variant="primary"
+                  size="sm"
+                  onClick={() => runApproveSlip(s.slip)}
+                  disabled={submitting || ownSlip(s.completedBy)}
+                  title={ownSlip(s.completedBy) ? "คุณเป็นผู้วิเคราะห์ใบนี้ ต้องให้หัวหน้า Lab ท่านอื่นออกผล" : undefined}
+                  className="gap-2"
+                >
+                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                  ออกผล Lab {s.slip}
+                </Button>
+              )) : null}
+              {!slipMode && isOwnAnalysis && (
                 <span className="mr-auto text-sm text-muted-foreground">
                   คุณเป็นผู้วิเคราะห์งานนี้ ต้องให้หัวหน้า Lab ท่านอื่นออกผล
                 </span>
               )}
+              {!slipMode && (<>
               <Button
                 variant="outline"
                 size="sm"
@@ -266,6 +304,7 @@ export default function LabApprovalReviewPage() {
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                 ออกผล Lab
               </Button>
+              </>)}
             </div>
           </div>
         )}

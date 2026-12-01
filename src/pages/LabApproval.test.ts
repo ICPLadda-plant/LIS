@@ -48,3 +48,18 @@ describe("LabApproval list", () => {
     expect(labApprovalTesterName(completed)).toBe("นางสาวคนที่ส่งผล");
   });
 });
+
+describe("LabApproval ออกผลทีละใบนำส่ง", () => {
+  const p = {
+    items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+    labCompletedSlips: [{ slip: "L153/69", itemSeqs: [1], completedAt: "2026-12-01", completedBy: "น.ส.เกศกนก" }],
+  } as unknown as Petition;
+  it("บันทึกแค่ L153 → แสดงเฉพาะรายการของ L153", () => {
+    expect(labApprovalItems(p).map((i) => i.seq)).toEqual([1]);
+    expect(labApprovalTesterName(p)).toBe("นางสาวเกศกนก");
+  });
+  it("ออกผล L153 แล้ว ส่งผลครบทีหลัง → เหลือเฉพาะ L154", () => {
+    const done = { ...p, labCompletedAt: "2026-12-02", labCompletedSlips: [{ ...p.labCompletedSlips![0], approvedAt: "2026-12-01" }] } as Petition;
+    expect(labApprovalItems(done).map((i) => i.seq)).toEqual([2]);
+  });
+});

@@ -1,4 +1,5 @@
-import type { Petition, PetitionAssignee } from '@/types/petition.types';
+import type { Petition, PetitionAssignee, PetitionItem } from '@/types/petition.types';
+import { buildSubstanceGroups, groupKeyWithoutSubstance } from '@/lib/labSubstanceGroups';
 import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
 
 // การมอบหมายแยกตามสาร: คำร้องเดียวให้หลายคนรับคนละสารได้
@@ -56,4 +57,19 @@ export function hasPendingOwnAccept(petition: PetitionAssignmentLike, user: Assi
 export function isSecondaryAssignee(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
   if (isAssignedTo(petition.assignedTo, user)) return false;
   return entries(petition).some((e: PetitionAssignee) => isAssignedTo(e, user));
+}
+
+/** ผู้รับงานของตัวอย่างแต่ละรายการ (มอบหมายแยกวันที่ส่ง/เลข L/สาร) — ไม่ได้แยก = ผู้รับหลัก */
+export function itemAssignees(petition: Petition, item: Pick<PetitionItem, 'seq'>): PetitionAssignee[] {
+  const list = entries(petition);
+  if (list.length === 0) return petition.assignedTo ? [petition.assignedTo] : [];
+  const group = buildSubstanceGroups(petition, new Map(), { labOnly: true }).find((g) => g.items.some((it) => it.seq === item.seq));
+  if (!group) return petition.assignedTo ? [petition.assignedTo] : [];
+  const owners = list.filter((e) => groupKeyWithoutSubstance(e.groupKey) === group.groupKey);
+  return owners.filter((e, i) => owners.findIndex((o) => o.employeeId === e.employeeId) === i);
+}
+
+/** ผู้ใช้เป็นผู้รับงานของตัวอย่างรายการนี้ */
+export function isItemAssignee(petition: Petition, item: Pick<PetitionItem, 'seq'>, user: AssigneeRef | null | undefined): boolean {
+  return itemAssignees(petition, item).some((e) => isAssignedTo(e, user));
 }

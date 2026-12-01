@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupsForEmployee, hasPendingOwnAccept, isInAssignPool, isPetitionAssignee, isSecondaryAssignee, unassignedGroups } from './substanceAssignment';
+import { groupsForEmployee, hasPendingOwnAccept, isItemAssignee, itemAssignees, isInAssignPool, isPetitionAssignee, isSecondaryAssignee, unassignedGroups } from './substanceAssignment';
 
 const A = { groupKey: 'a' };
 const B = { groupKey: 'b' };
@@ -32,5 +32,26 @@ describe('substanceAssignment', () => {
     expect(isSecondaryAssignee(p, who('E2'))).toBe(true);
     expect(isSecondaryAssignee(p, who('E1'))).toBe(false);
     expect(hasPendingOwnAccept(p, who('E2'))).toBe(false);
+  });
+
+  it('มอบหมายแยกวันที่ส่ง: L154 (ส่ง 1 ธ.ค.) เป็นของรัต ไม่ใช่เกศกนก', () => {
+    const name = 'X 1% GR';
+    const base = `${name.toLowerCase()}||${name.toLowerCase()}`;
+    const p = {
+      _id: 'p1', petitionNo: 'P1', status: 'inProgress',
+      items: [
+        { seq: 1, sampleName: name, commonName: name, sendToLab: true, labelSampledDate: '2026-11-30' },
+        { seq: 2, sampleName: name, commonName: name, sendToLab: true, labelSampledDate: '2026-12-01' },
+      ],
+      assignedTo: who('RAT'),
+      substanceAssignments: [
+        { ...who('RAT'), groupKey: `${base}@@2026-12-01` },
+        { ...who('KED'), groupKey: `${base}@@2026-11-30` },
+      ],
+    } as never;
+    expect(itemAssignees(p, { seq: 2 }).map((e) => e.employeeId)).toEqual(['RAT']);
+    expect(isItemAssignee(p, { seq: 2 }, who('KED'))).toBe(false);
+    expect(isItemAssignee(p, { seq: 1 }, who('KED'))).toBe(true);
+    expect(isItemAssignee(p, { seq: 1 }, who('RAT'))).toBe(false);
   });
 });
