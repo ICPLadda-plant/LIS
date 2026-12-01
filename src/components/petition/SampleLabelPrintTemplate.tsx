@@ -315,10 +315,10 @@ function HazardLabelCard({ petition, item, yearShort, copyIndex, additionalSampl
             <Field label="ผู้ผลิต" value={labelManufacturerName(petition, item)} />
             <Field label="ผู้ขาย" value={item.labelSeller} />
           </div>
-          <div className="grid grid-cols-[1fr_1.4fr_1fr] gap-1.5">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-1.5">
             <Field label="ปริมาณ" value={labelQuantityText(item, copyIndex, additionalSampleRequest)} />
             <Field label="สุ่มโดย" value={labelSampledByName(petition, item)} valueClassName="leading-tight" multiline />
-            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} />
+            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} valueClassName="!overflow-visible !text-clip" valueTestId="sample-label-sampled-date-value" />
           </div>
           <Field label="วันที่หมดอายุ" value="" />
           <Field
@@ -385,9 +385,9 @@ function LabelCard({ petition, item, yearShort, copyIndex, additionalSampleReque
           <div>
             <Field label="ปริมาณ" value={labelQuantity} />
           </div>
-          <div className="grid grid-cols-[1.4fr_1fr] gap-1.5">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
             <Field label="สุ่มโดย" value={sampledByName} valueClassName="leading-tight" multiline />
-            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} />
+            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} valueClassName="!overflow-visible !text-clip" valueTestId="sample-label-sampled-date-value" />
           </div>
         </div>
       </div>
