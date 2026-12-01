@@ -600,6 +600,43 @@ router.get('/slim', async (req, res) => {
   }
 });
 
+// ---- Method keys (item no + common name หลัง merge meta) -------------------
+// บอร์ด Assign / dialog เริ่มงาน (useLabMethodSlots) ใช้แค่ item_no + common_name
+// เพื่อจับคู่ simple method เดิมโหลด GET / ทั้งก้อน (~2 MB, ดึง ERP ทุกครั้ง ~1.3s)
+// จึงช้าตอนจะ assign. ที่นี่ cache ผล ERP 5 นาที แต่ merge meta สดทุกครั้ง
+// เพื่อให้ common name ที่ override ใน LIS มีผลทันที
+let erpCache = null;
+let erpCacheAt = 0;
+const ERP_TTL_MS = 5 * 60 * 1000;
+
+async function fetchMasterItemsCached() {
+  const now = Date.now();
+  if (erpCache && now - erpCacheAt < ERP_TTL_MS) return erpCache;
+  try {
+    erpCache = await fetchMasterItems();
+    erpCacheAt = now;
+  } catch (err) {
+    if (!erpCache) throw err;
+  }
+  return erpCache;
+}
+
+router.get('/method-keys', async (req, res) => {
+  try {
+    const items = await fetchMasterItemsCached();
+    const metas = await MasterItemMeta.find().lean();
+    const rows = mergeItemsWithMeta(items, metas)
+      .map((it) => ({
+        item_no: firstValue(it, MASTER_ITEM_KEYS),
+        common_name: firstValue(it, COMMON_NAME_KEYS),
+      }))
+      .filter((r) => r.item_no && r.common_name);
+    return res.json({ data: rows });
+  } catch (err) {
+    return res.status(502).json({ message: 'Cannot connect to master item webhook', error: err.message });
+  }
+});
+
 router.get('/common-names', async (req, res) => {
   try {
     const items = await fetchMasterItems();
