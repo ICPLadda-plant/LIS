@@ -46,6 +46,30 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   }, [keys, values, commonName]);
   useEffect(() => {
     if (done.current) return;
+  // กรอกสารแรกแล้ว สารอื่นในรายการเดียวกันที่ยังว่างให้ใช้ค่าเดียวกัน (r / Mid-level / CCS Conc.)
+  useEffect(() => {
+    const shared = DAILY_CALIBRATION_LABELS.filter((l) => !SUBSTANCE_ONLY_LABELS.includes(l));
+    const touched = new Set<string>();
+    const next = { ...values };
+    shared.forEach((label) => {
+      const labelKeys = keys.filter((k) => baseLabel(k) === label);
+      const source = labelKeys.map((k) => String(values[k] ?? "").trim()).find(Boolean);
+      if (!source) return;
+      labelKeys.forEach((k) => {
+        if (String(values[k] ?? "").trim()) return;
+        next[k] = source;
+        onChange(k, source, AUTO);
+        if (label !== CORRELATION_LABEL) touched.add(suffix(k));
+      });
+    });
+    touched.forEach((sfx) => {
+      const ccs = calculateCcsFromValues(next, sfx.slice(2));
+      onChange(CCS_DIFFERENCE_LABEL + sfx, ccs.difference == null ? "" : ccs.difference.toFixed(2), AUTO);
+      onChange(CCS_RESULT_LABEL + sfx, ccs.result, AUTO);
+    });
+  }, [keys, values, onChange]);
+  useEffect(() => {
+    if (done.current) return;
     done.current = true;
     // ช่วง Control มาจากตารางเกณฑ์ตามชื่อยา จึงเติมได้ทันทีโดยไม่ต้องรอค่าของวัน
     const missing = keys.filter((key) => {
