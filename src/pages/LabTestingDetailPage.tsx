@@ -1,4 +1,4 @@
-import { itemSubmissionNoText } from '@/lib/petitionSampler';
+import { itemSampleLabelNumbers, itemSubmissionNoText } from '@/lib/petitionSampler';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -595,6 +595,8 @@ export default function LabTestingDetailPage() {
   const { data: fetchedPetition, loading: petitionLoading, error: petitionError } = usePetition(id);
   const [requestedPetition, setRequestedPetition] = useState<Petition | null>(null);
   const routedPetition = (location.state as { petition?: Petition } | null)?.petition;
+  // เปิดจากการ์ด/แถบสลับไปของใบนำส่งไหน (เช่น L154/69) ให้แสดงใบนั้น
+  const routedLabLabel = (location.state as { labLabel?: string } | null)?.labLabel;
   const currentPetition = fetchedPetition ?? (routedPetition?._id === id ? routedPetition : null);
   const petition = requestedPetition && requestedPetition._id === currentPetition?._id
     && Date.parse(requestedPetition.updatedAt) >= Date.parse(currentPetition.updatedAt)
@@ -1269,7 +1271,10 @@ export default function LabTestingDetailPage() {
   const multiSlip = new Set(labItems.map(slipOf)).size > 1;
   // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
   const defaultLabItem = visibleLabItems.find(canEditItem) ?? visibleLabItems[0];
-  const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? defaultLabItem;
+  const routedLabItem = routedLabLabel
+    ? visibleLabItems.find((it) => slipOf(it) === routedLabLabel || itemSampleLabelNumbers(petition, it, ['lab']).includes(routedLabLabel))
+    : undefined;
+  const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? routedLabItem ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
   const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
@@ -1533,16 +1538,23 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Worklist tab strip */}
-        {switchablePetitions.length > 1 && (
+        {(switchablePetitions.length > 1 || multiSlip) && (
           <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
             <span className="text-xs text-muted-foreground shrink-0 mr-1">สลับไป:</span>
-            {switchablePetitions.map((p) => {
-              const isActive = p._id === petition._id;
+            {switchablePetitions.flatMap((p) => {
+              // แยกปุ่มตามใบนำส่ง (เลข L) — ใบเดียวกันในคำร้องเดียวกันไม่ต้องมีแถบเลือกใบนำส่งซ้ำอีก
+              const slips = [...new Set((p.items ?? []).filter(shouldSendItemToLab).map((item) => itemSubmissionNoText(p, item, 'lab')).filter(Boolean))];
+              return (slips.length > 0 ? slips : ['']).map((slip) => {
+                const isActive = p._id === petition._id && (!slip || slip === activeSlip);
+                const slipItem = p._id === petition._id && slip ? visibleLabItems.find((it) => slipOf(it) === slip) : undefined;
+                if (p._id === petition._id && slip && !slipItem) return null;
                 return (
                   <button
-                    key={p._id}
+                    key={`${p._id}:${slip}`}
                     type="button"
-                    onClick={() => navigate(`/lab-testing/${p._id}`, { state: { petition: p } })}
+                    onClick={() => (slipItem
+                      ? setActiveItemSeq(slipItem.seq)
+                      : navigate(`/lab-testing/${p._id}`, { state: { petition: p, labLabel: slip || undefined } }))}
                     className={cn(
                       'shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-1 text-sm border transition-colors md:min-h-0 md:px-3 md:text-xs',
                       isActive
@@ -1553,10 +1565,12 @@ export default function LabTestingDetailPage() {
                   >
                     <span className={cn('h-2 w-2 rounded-full', p.status === 'inProgress' ? 'bg-amber-400' : 'bg-blue-400')} />
                     <span className="font-semibold">
-                      {[...new Set((p.items ?? []).filter(shouldSendItemToLab).map((item) => itemSubmissionNoText(p, item, 'lab')).filter(Boolean))].join(', ') || p.petitionNo}
+                      {slip || p.petitionNo}
+                      {p._id === petition._id && slip && savedSlips.has(slip) && !petition.labCompletedAt ? ' ✓' : ''}
                     </span>
                   </button>
-              );
+                );
+              });
             })}
           </div>
         )}
@@ -1578,7 +1592,8 @@ export default function LabTestingDetailPage() {
 
         {/* Each Lab item */}
         {visibleLabItems.map((item) => {
-          if (visibleLabItems.length > 1 && item.seq !== (activeLabItem?.seq ?? visibleLabItems[0].seq)) return null;
+          // แสดงเฉพาะใบนำส่งที่เลือก (เลือกจากแถบ "สลับไป") — คำร้องใบเดียวแสดงทุกรายการ
+          if (multiSlip && slipOf(item) !== activeSlip) return null;
           const matchedParams = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
           const round = sampleRoundFor(petition, 'lab', item.seq);
           const itemCurrentPhase = (round ?? petition).currentPhase ?? 1;
@@ -1622,24 +1637,6 @@ export default function LabTestingDetailPage() {
                     </Badge>
                   )}
                 </CardTitle>
-                {visibleLabItems.length > 1 && (
-                  <div className="mt-3 flex flex-wrap gap-2" role="tablist">
-                    {visibleLabItems.map((item) => (
-                      <Button
-                        key={item.seq}
-                        type="button"
-                        role="tab"
-                        size="lg"
-                        className="h-12 px-5 text-base font-semibold"
-                        variant={item.seq === (activeLabItem?.seq ?? visibleLabItems[0].seq) ? 'default' : 'outline'}
-                        onClick={() => setActiveItemSeq(item.seq)}
-                      >
-                        {/^\d+$/.test(item.sampleId || '') ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, '0')}` : item.sampleId || `รายการที่ ${item.seq}`}
-                        {multiSlip && <span className="ml-1 text-xs opacity-80">· {slipOf(item)}{isSlipSaved(item) ? ' ✓' : ''}</span>}
-                      </Button>
-                    ))}
-                  </div>
-                )}
                 {item.testItems && (
                   <p className="text-xs text-muted-foreground mt-1">รายการทดสอบ: {item.testItems}</p>
                 )}

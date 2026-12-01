@@ -573,7 +573,7 @@ export default function LabTestingPage() {
             variant={isCardLabSaved(p) ? 'secondary' : 'primary'}
             onClick={(e) => {
               e.stopPropagation();
-              navigate(`/lab-testing/${p._id}`);
+              navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
             }}
           >
             {isCardLabSaved(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
@@ -764,7 +764,7 @@ export default function LabTestingPage() {
           isLoading={loading || !parametersLoaded}
           rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
           onRowClick={(p) => {
-            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`);
+            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
           }}
           emptyTitle="ไม่มีคำร้อง Lab ที่รอตรวจ"
         />
