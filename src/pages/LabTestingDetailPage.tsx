@@ -653,6 +653,9 @@ export default function LabTestingDetailPage() {
   const [reasonDialog, setReasonDialog] = useState<'edit' | 'clear' | null>(null);
   const [selectedPhase, setSelectedPhase] = useState<PetitionPhase>(1);
   const autosaves = useMemo(createResultAutosaveQueue, [id]);
+  // ช่องที่ผู้ใช้กำลังพิมพ์/ยังบันทึกไม่เสร็จ — ตอนโหลดผลจาก server ใหม่ (poll 30 วิ / กลับมาที่หน้าจอ)
+  // ต้องไม่เอาค่าเก่าจาก server มาทับ ไม่งั้นตัวเลขที่พิมพ์จะหาย/เด้งกลับ
+  const unsavedEdits = useRef(new Map<string, number>());
   useEffect(() => () => { void autosaves.flush().catch(() => {}); }, [autosaves]);
 
   // Load all parameters, filter for Lab scope + shared QC params
@@ -746,8 +749,18 @@ export default function LabTestingDetailPage() {
         Object.entries(r.values as Record<string, unknown>).forEach(([label, val]) => { if (hasValue(val)) s[k][label] = stamp; });
         Object.entries((r.valuesPhase2 ?? {}) as Record<string, unknown>).forEach(([label, val]) => { if (hasValue(val)) s2[k][label] = stamp; });
       });
-      setValues(v);
-      setValuesPhase2(v2);
+      const keepUnsaved = (phase: PetitionPhase, fresh: Record<string, Record<string, unknown>>) =>
+        (prev: Record<string, Record<string, unknown>>) => {
+          const next = { ...fresh };
+          unsavedEdits.current.forEach((_, editKey) => {
+            const [k, label, p] = editKey.split('\u0000');
+            if (p !== String(phase) || !prev[k] || !(label in prev[k])) return;
+            next[k] = { ...(next[k] ?? {}), [label]: prev[k][label] };
+          });
+          return next;
+        };
+      setValues(keepUnsaved(1, v));
+      setValuesPhase2(keepUnsaved(2, v2));
       setEntriesByKey(en);
       setSaveStates(s);
       setSaveStatesPhase2(s2);
@@ -864,6 +877,13 @@ export default function LabTestingDetailPage() {
         : [];
       const writes = [item, ...targets].map((target) => ({ item: target, key: resultKey(target.seq, param._id!) }));
 
+      const editVersions = writes.map((write) => {
+        const editKey = [write.key, fieldLabel, phase].join('\u0000');
+        const version = (unsavedEdits.current.get(editKey) ?? 0) + 1;
+        unsavedEdits.current.set(editKey, version);
+        return { editKey, version };
+      });
+
       setValuesFn((prev) => Object.fromEntries([
         ...Object.entries(prev),
         ...writes.map((write) => [write.key, { ...(prev[write.key] ?? {}), [fieldLabel]: newVal }]),
@@ -874,7 +894,7 @@ export default function LabTestingDetailPage() {
         ...writes.map((write) => [write.key, { ...(prev[write.key] ?? {}), [fieldLabel]: { state: 'saving' } }]),
       ]));
 
-      writes.forEach((write) => autosaves.schedule(`${write.key}__${fieldLabel}__p${phase}`, async () => {
+      writes.forEach((write, writeIndex) => autosaves.schedule(`${write.key}__${fieldLabel}__p${phase}`, async () => {
         try {
           await api.saveQCResult({
             petitionId: petition._id!,
@@ -894,6 +914,8 @@ export default function LabTestingDetailPage() {
             phase,
             ...(options.autoFilled ? { autoFilled: true } : {}),
           });
+          const { editKey, version } = editVersions[writeIndex];
+          if (unsavedEdits.current.get(editKey) === version) unsavedEdits.current.delete(editKey);
           const now = new Date();
           setStatesFn((prev) => ({
             ...prev,
