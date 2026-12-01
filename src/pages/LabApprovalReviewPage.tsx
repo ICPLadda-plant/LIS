@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Circle, ArrowLeft } from "lucide-react";
+import { Loader2, AlertTriangle, CheckCircle2, RotateCcw, Circle, ArrowLeft } from "lucide-react";
 import LabReasonDialog from "@/components/petition/LabReasonDialog";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
@@ -21,7 +21,6 @@ import { useConfirm, releaseBodyPointerLock } from "@/context/ConfirmDialog";
 import { useCanAccessPath } from "@/hooks/useCanAccessPath";
 import { cn } from "@/lib/utils";
 import LabAgreementReviewDialog from "@/components/review/LabAgreementReviewDialog";
-import LabAgreementReviewView from "@/components/review/LabAgreementReviewView";
 import { currentAgreementReview, isReviewFilled } from "@/lib/labAgreementReview";
 import type { LabAgreementReview } from "@/types/labRequest.types";
 import { normalizeRoles } from "@/lib/roles";
@@ -291,32 +290,6 @@ export default function LabApprovalReviewPage() {
           <div className="space-y-6 min-w-0">
             <LabResultGroups groups={groups} collapseExtra />
 
-            <Card className="overflow-hidden">
-              <CardHeader className="pb-3 bg-muted">
-                <CardTitle className="text-base flex items-center justify-between gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-2">
-                    <ClipboardCheck className="h-4 w-4 text-primary" />
-                    การทบทวนข้อตกลงการบริการทดสอบ — สำหรับหัวหน้าห้องปฏิบัติการ
-                  </span>
-                  {canApproveLab && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => { pendingApproveRef.current = false; setReviewDialogOpen(true); }}
-                    >
-                      {reviewFilled ? "แก้ไขการทบทวน" : "กรอกการทบทวน"}
-                    </Button>
-                  )}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-4">
-                {reviewFilled ? (
-                  <LabAgreementReviewView data={currentReview!} />
-                ) : (
-                  <p className="text-sm text-muted-foreground italic">ยังไม่กรอกการทบทวน</p>
-                )}
-              </CardContent>
-            </Card>
           </div>
 
           {/* แผงตรวจทานก่อนออกผล — desktop ติดขวา, mobile ปุ่มลอยล่างจอ */}
