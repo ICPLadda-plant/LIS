@@ -508,14 +508,20 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                     <label key={item.seq} className="grid gap-1.5 text-sm">
                       <span className="font-medium">{item.sampleName} · {item.batchNo || `รายการ ${item.seq}`}</span>
                       <Input
-                        list={`lab-accept-sample-number-${item.seq}`}
-                        placeholder="พิมพ์หรือเลือกเลขตัวอย่าง"
+                        placeholder="พิมพ์เลขตัวอย่าง"
                         value={sampleNumbers[item.seq] ?? ''}
                         onChange={(event) => setSampleNumbers((current) => ({ ...current, [item.seq]: event.target.value }))}
                       />
-                      <datalist id={`lab-accept-sample-number-${item.seq}`}>
-                        {[item.sampleId, ...sampleNumberOptions].filter((value, index, all): value is string => Boolean(value) && all.indexOf(value) === index && !Object.entries(sampleNumbers).some(([seq, picked]) => Number(seq) !== item.seq && picked === value)).map((value) => <option key={value} value={value} />)}
-                      </datalist>
+                      {/* select จริงของ browser: datalist ใช้บน iPad/Safari ไม่ได้ */}
+                      <select
+                        aria-label="เลือกเลขตัวอย่างจากรายการ"
+                        className="h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
+                        value=""
+                        onChange={(event) => { const picked = event.target.value; if (picked) setSampleNumbers((current) => ({ ...current, [item.seq]: picked })); }}
+                      >
+                        <option value="">หรือเลือกจากรายการ</option>
+                        {[item.sampleId, ...sampleNumberOptions].filter((value, index, all): value is string => Boolean(value) && all.indexOf(value) === index && !Object.entries(sampleNumbers).some(([seq, picked]) => Number(seq) !== item.seq && picked === value)).map((value) => <option key={value} value={value}>{value}</option>)}
+                      </select>
                     </label>
                   ))}
                 </div>

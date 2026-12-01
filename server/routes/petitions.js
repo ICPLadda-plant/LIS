@@ -1955,7 +1955,6 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
     const assignee = doc.assignedTo;
     if (!assignee?.employeeId) return res.status(409).json({ error: { message: 'งานนี้ยังไม่ได้มอบหมาย' } });
     if (['success', 'approved', 'rejected'].includes(doc.status)) return badRequest(res, 'งานนี้ปิดแล้ว');
-    if (assignee.acceptedAt) return res.json(doc);
     if (labNotReceived(doc)) {
       return res.status(409).json({ error: { message: 'Lab ต้องรับตัวอย่างก่อนจึงจะเริ่มงานได้' } });
     }
@@ -1968,11 +1967,27 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
     if (!isAssignee && !isLabAssignHead(user)) {
       return res.status(403).json({ error: { message: `งานนี้มอบหมายให้ ${assignee.name}` } });
     }
-    doc.assignedTo.acceptedAt = new Date();
-    doc.assignedTo.acceptedBy = name;
-    doc.markModified('assignedTo');
-    if (Array.isArray(req.body?.machines)) {
-      doc.assignedMachines = await normalizeAssignedMachines(req.body.machines);
+    const mine = (doc.substanceAssignments || []).filter((e) => (employeeId && e.employeeId === employeeId) || e.name === name);
+    const isSecondary = isAssignee && assignee.employeeId !== employeeId && assignee.name !== name && mine.length > 0;
+    if (isSecondary) {
+      // ผู้รับรายสารคนที่สอง: บันทึกเวลาเริ่มงานของตัวเอง ไม่แตะผู้รับหลัก
+      if (mine.every((e) => e.acceptedAt)) return res.json(doc);
+      const now = new Date();
+      mine.forEach((e) => { if (!e.acceptedAt) e.acceptedAt = now; });
+      doc.markModified('substanceAssignments');
+      if (Array.isArray(req.body?.machines)) {
+        const extra = await normalizeAssignedMachines(req.body.machines);
+        const have = new Set((doc.assignedMachines || []).map((m) => String(m.code)));
+        doc.assignedMachines = [...(doc.assignedMachines || []), ...extra.filter((m) => !have.has(String(m.code)))];
+      }
+    } else {
+      if (assignee.acceptedAt) return res.json(doc);
+      doc.assignedTo.acceptedAt = new Date();
+      doc.assignedTo.acceptedBy = name;
+      doc.markModified('assignedTo');
+      if (Array.isArray(req.body?.machines)) {
+        doc.assignedMachines = await normalizeAssignedMachines(req.body.machines);
+      }
     }
     refreshLabExpected(doc);
     await doc.save();
