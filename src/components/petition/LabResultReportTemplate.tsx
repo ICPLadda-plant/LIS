@@ -3,6 +3,12 @@ import type { LabReportPage } from "@/lib/labReport";
 import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
+// "Density (T30°C)" พิมพ์อุณหภูมิเป็นตัวห้อยตามตัวอย่างใบรายงาน
+function TestItem({ text }: { text: string }) {
+  const m = /^(Density) \(T(.+)\)$/.exec(text);
+  return m ? <>{m[1]} (T<sub>{m[2]}</sub>)</> : <>{text}</>;
+}
+
 export const LAB_REPORT_CSS = `
 .lr-root, .lr-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
 .lr-page { width: 210mm; padding: 12mm; background: #fff; }
@@ -139,7 +145,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
               {page.rows.length ? (
                 page.rows.map((r, ri) => (
                   <tr key={ri}>
-                    <td className="lr-center">{r.testItem}</td>
+                    <td className="lr-center"><TestItem text={r.testItem} /></td>
                     <td className="lr-center lr-res"><PrintMediaValue value={r.result} /></td>
                     <td className="lr-center">{r.criteria}</td>
                     <td className="lr-center lr-method">{r.method}</td>

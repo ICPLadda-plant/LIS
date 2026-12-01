@@ -15,6 +15,7 @@ import type {
 } from "@/types/stock";
 import { summarizeStandard } from "@/lib/stockStatus";
 import { formatDate } from "@/lib/dateTime";
+import { fullThaiTitle } from "@/lib/labReport";
 import { isUrgentPetition, prioritizeUrgentPetitions } from "@/lib/urgentPetition";
 
 export { isUrgentPetition, prioritizeUrgentPetitions };
@@ -132,7 +133,7 @@ export function analystWorkloadData(petitions: Petition[]) {
   const by = new Map<string, number>();
   for (const p of petitions) {
     if (p.status !== "inProgress") continue;
-    const name = p.assignedTo?.name?.trim();
+    const name = fullThaiTitle(p.assignedTo?.name);
     if (!name) continue;
     by.set(name, (by.get(name) ?? 0) + 1);
   }
@@ -257,7 +258,7 @@ function labHeadPeriodWindow(now: number, period: LabHeadWorkloadPeriod): { star
 }
 
 function normalizedPerson(value: string | null | undefined): string {
-  return value?.trim().toLocaleLowerCase() ?? "";
+  return fullThaiTitle(value).toLocaleLowerCase();
 }
 
 function isCurrentUserName(value: string | null | undefined, user: LabDashboardUser | null | undefined): boolean {
@@ -274,8 +275,9 @@ export function isAssignedToUser(p: Petition, user: LabDashboardUser | null | un
     const userEmployeeId = user.employeeId?.trim();
     const assignedEmployeeId = assigned.employeeId?.trim();
     if (userEmployeeId && assignedEmployeeId && userEmployeeId === assignedEmployeeId) return true;
-    const userName = user.name?.trim();
-    const assignedName = assigned.name?.trim();
+    // "น.ส." กับ "นางสาว" คือคนเดียวกัน
+    const userName = fullThaiTitle(user.name);
+    const assignedName = fullThaiTitle(assigned.name);
     return !!userName && !!assignedName && userName === assignedName;
   });
 }
@@ -388,7 +390,7 @@ export function labHeadAnalystWorkloadData(
   const byName = new Map<string, number>();
 
   for (const p of petitions) {
-    const name = p.assignedTo?.name?.trim();
+    const name = fullThaiTitle(p.assignedTo?.name);
     if (!name) continue;
     const assignedAt = timeValue(assignmentIso(p));
     if (!assignedAt || assignedAt < start || assignedAt >= end) continue;

@@ -324,17 +324,15 @@ const BalanceRoomPage = () => {
   const getDraft = (id: string): ScaleDraft => drafts[draftKey(id)] || emptyDraft();
 
   const updateWeight = (id: string, type: "100" | "10", index: number, value: string) => {
-    const r = getDraft(id);
     const limitedValue = limitDecimalPlaces(digitsOnly(value), type === "100" ? scale.weights100Decimals ?? scale.decimals : scale.decimals);
-    if (type === "100") {
-      const w = [...r.weights100] as [string, string, string];
+    const field = type === "100" ? "weights100" : "weights10";
+    // อ่าน draft ล่าสุดจาก prev — ค่าจากรูปที่อ่านเสร็จทีหลังจะไม่ทับค่าที่พิมพ์ไปก่อน
+    setDrafts(prev => {
+      const r = prev[draftKey(id)] || emptyDraft();
+      const w = [...r[field]] as [string, string, string];
       w[index] = limitedValue;
-      setDrafts(prev => ({ ...prev, [draftKey(id)]: { ...r, weights100: w, status100: "", status10: "", checkedAt: undefined } }));
-    } else {
-      const w = [...r.weights10] as [string, string, string];
-      w[index] = limitedValue;
-      setDrafts(prev => ({ ...prev, [draftKey(id)]: { ...r, weights10: w, status100: "", status10: "", checkedAt: undefined } }));
-    }
+      return { ...prev, [draftKey(id)]: { ...r, [field]: w, status100: "", status10: "", checkedAt: undefined } };
+    });
   };
 
   const openWeightCamera = (type: "100" | "10", index: number) => {
@@ -456,15 +454,12 @@ const BalanceRoomPage = () => {
     const weight = type === "10" ? 10 : scale.primaryCalibrationWeight;
     return chartPanels.find((panel) => panel.weight === weight)?.limits ?? null;
   };
-  // ค่ารายครั้งที่เกินเส้นขึ้นสีแดง แต่ใช้ค่าเฉลี่ยตัดสินว่าบันทึกได้หรือไม่
+  // ค่าที่เกินเส้นขึ้นกรอบแดงเตือน แต่ยังกดบันทึกได้
   const isOutOfControl = (type: "100" | "10", value: string) => {
     if (value === "" || !isPositiveWeight(value)) return false;
     const status = classifyPoint(Number(value), limitsForType(type));
     return status === "warning" || status === "out";
   };
-  const hasMeanOutOfControl = isOutOfControl("10", String(calcAvg(draft.weights10) ?? ""))
-    || isOutOfControl("100", String(calcAvg(draft.weights100) ?? ""));
-
   // ค่าปัจจุบันของทั้ง 2 ตุ้ม (กำลังกรอก หรือผลที่บันทึกไว้ของวันนั้น) เทียบกับเส้น Control
   const comparePanels = (["10", "100"] as const).map((type) => {
     const weight = type === "10" ? 10 : scale.primaryCalibrationWeight;
@@ -523,7 +518,7 @@ const BalanceRoomPage = () => {
                   weights[i] !== "" && !isPositiveWeight(weights[i])
                     ? "ค่าน้ำหนักต้องมากกว่า 0"
                     : isOutOfControl(type, weights[i])
-                      ? "ค่าเกินเส้น Control (±2SD/±3SD) ระบบจะใช้ค่าเฉลี่ยตัดสินการบันทึก"
+                      ? "ค่าเกินเส้น Control (±2SD/±3SD) ตรวจสอบก่อนบันทึก"
                       : undefined
                 }
                 disabled={createMutation.isPending || showResult}
@@ -544,7 +539,7 @@ const BalanceRoomPage = () => {
           ))}
         </div>
         {draftWeights.some((value) => isOutOfControl(type, value)) && (
-          <p className="mt-1 text-xs text-destructive">ค่าที่ทำเครื่องหมายแดงเกินเส้น Control (±2SD/±3SD) — ตรวจสอบความถูกต้องก่อนบันทึก ระบบจะตัดสินจากค่าเฉลี่ย</p>
+          <p className="mt-1 text-xs text-destructive">ค่าที่ทำเครื่องหมายแดงเกินเส้น Control (±2SD/±3SD) — ตรวจสอบความถูกต้องก่อนบันทึก (ยังกดบันทึกได้)</p>
         )}
         {showResult && savedAvg != null && (
           <p className={cn("mt-1 text-xs", savedStatus === "pass" ? "text-green-600" : "text-destructive")}>
@@ -811,7 +806,7 @@ const BalanceRoomPage = () => {
                 <RotateCcw className="h-4 w-4" /> บันทึกซ้ำ
               </Button>
             ) : (
-              <Button className="w-full gap-2" onClick={() => handleCheck(scale.id)} disabled={createMutation.isPending || hasInvalidWeight || hasMeanOutOfControl}>
+              <Button className="w-full gap-2" onClick={() => handleCheck(scale.id)} disabled={createMutation.isPending || hasInvalidWeight}>
                 <CheckCircle2 className="h-4 w-4" />
                 {savingThisScale ? "กำลังบันทึก..." : "บันทึกผล Calibrate"}
               </Button>

@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Thermometer, Droplets, CheckCircle2, Clock, RotateCcw,
-  Radio,
+  Radio, FileText,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,6 +16,9 @@ import { getCurrentDailyCheckPeriod, getDailyCheckPeriod, getDailyCheckPeriodLab
 import { useAuth } from "@/context/AuthContext";
 import { useEnvRooms } from "@/hooks/useEnvRooms";
 import { formatDate, formatTime } from "@/lib/dateTime";
+import PrintPreviewDialog from "@/components/lis/PrintPreviewDialog";
+import EnvRecordForm, { ENV_RECORD_FORM_CSS } from "@/components/lis/EnvRecordForm";
+import { currentMonthStr, monthRange } from "@/lib/balanceControlChart";
 
 interface EnvDraft {
   temperature: string;
@@ -45,6 +48,15 @@ const EnvironmentCheckPage = () => {
       : "เปิด 08:00–12:00 และ 13:00–17:00";
 
   const [drafts, setDrafts] = useState<Record<string, EnvDraft>>({});
+  const [formRoom, setFormRoom] = useState<EnvRoom | null>(null);
+  const [formMonth, setFormMonth] = useState(() => currentMonthStr());
+  const formRange = monthRange(formMonth);
+
+  const { data: formRecords = [] } = useQuery({
+    queryKey: ["env-checks", "form", formRoom?.slug, formMonth],
+    queryFn: () => api.getEnvChecks({ room: formRoom!.slug, from: formRange!.from, to: formRange!.to }),
+    enabled: !!formRoom && !!formRange,
+  });
 
   const { data: todayRecords = [] } = useQuery({
     queryKey: ["env-checks", "today"],
@@ -246,11 +258,16 @@ const EnvironmentCheckPage = () => {
                         <Thermometer className="w-4 h-4 text-primary" />
                         {room.label}
                       </CardTitle>
-                      {showResult && todayRec && (
-                        <Badge className={`text-xs gap-1 ${allPass ? "bg-green-100 text-green-700 border-green-300" : "bg-red-100 text-red-700 border-red-300"}`}>
-                          {allPass ? <><CheckCircle2 className="w-3 h-3" /> ผ่าน</> : "ไม่ผ่าน"}
-                        </Badge>
-                      )}
+                      <div className="flex items-center gap-1">
+                        {showResult && todayRec && (
+                          <Badge className={`text-xs gap-1 ${allPass ? "bg-green-100 text-green-700 border-green-300" : "bg-red-100 text-red-700 border-red-300"}`}>
+                            {allPass ? <><CheckCircle2 className="w-3 h-3" /> ผ่าน</> : "ไม่ผ่าน"}
+                          </Badge>
+                        )}
+                        <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setFormRoom(room)}>
+                          <FileText className="w-3.5 h-3.5" /> แบบฟอร์ม
+                        </Button>
+                      </div>
                     </div>
                     <p className="text-xs text-muted-foreground">
                       เกณฑ์ {room.tempMin}–{room.tempMax}°C / ≤{room.humidityMax}%RH
@@ -371,6 +388,28 @@ const EnvironmentCheckPage = () => {
               );
             })}
       </div>
+
+      {formRoom && (
+        <PrintPreviewDialog
+          open
+          onOpenChange={(open) => !open && setFormRoom(null)}
+          docType="daily-check-report"
+          title={`บันทึกอุณหภูมิและความชื้น — ${formRoom.label}`}
+          css={ENV_RECORD_FORM_CSS}
+          headerActions={
+            <Input
+              type="month"
+              aria-label="ประจำเดือน"
+              value={formMonth}
+              max={currentMonthStr()}
+              onChange={(e) => e.target.value && setFormMonth(e.target.value)}
+              className="h-8 w-40 text-sm"
+            />
+          }
+        >
+          <EnvRecordForm room={formRoom} records={formRecords} />
+        </PrintPreviewDialog>
+      )}
     </>
   );
 };

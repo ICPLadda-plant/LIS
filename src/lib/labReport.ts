@@ -133,27 +133,41 @@ function rowsForItem(group: ApprovalItemGroup | undefined, sampleName?: string):
       p.rows.forEach((r) => {
         if (isPbz && /sample\s*3\b/i.test(r.label)) return;
         const unit = r.unit ? ` (${r.unit})` : "";
+        // Density ต้องคงทศนิยมเดิม (ใบคำนวณแสดง 3 ตำแหน่ง) — ห้ามปัด 2 ตำแหน่งก่อน
+        const isDensity = /ถ\.?\s*พ|density/i.test(r.label);
         out.push({
           testItem: `${r.label}${unit}`,
-          result: r.value ? formatLabResultText(r.value) : DASH,
+          result: r.value ? (isDensity ? r.value : formatLabResultText(r.value)) : DASH,
           criteria: r.standardText ? labReportCriteriaText(r.standardText) : DASH,
           method: methodForRow(r.label, p.parameterName, sampleName || group.commonName),
         });
       });
     });
-  return mergeDensityAndUnit(out).map((row) => ({ ...row, testItem: sampleName || group.commonName || DASH }));
+  return mergeDensityAndUnit(out, sampleName || group.commonName || DASH);
 }
 
-// มี Density จึงรายงาน % W/V; ถ้าไม่มีให้รายงานค่าฐานน้ำหนัก % W/W
-function mergeDensityAndUnit(rows: LabReportRow[]): LabReportRow[] {
+// ตามตัวอย่างใบรายงาน Lab: แถวสาร "Glufosinate ammonium | 15.43 %W/V" + แถว "Density (T30°C) | 1.060 g/cm³"
+// มี Density จึงรายงาน %W/V; ถ้าไม่มีให้รายงานค่าฐานน้ำหนัก %W/W
+function mergeDensityAndUnit(rows: LabReportRow[], fallbackName: string): LabReportRow[] {
   const isDensity = (r: LabReportRow) => /ถพ|density/i.test(r.testItem);
-  const ai = rows.find((r) => (AI_CONTENT_PATTERN.test(r.testItem) || r.method !== DASH) && !isDensity(r));
+  const aiRows = rows.filter((r) => (AI_CONTENT_PATTERN.test(r.testItem) || r.method !== DASH) && !isDensity(r));
   const den = rows.find(isDensity);
-  const unit = den?.result && den.result !== DASH ? "% W/V" : "% W/W";
-  const out = rows.filter((r) => !(ai && den && r === den));
-  if (ai) {
-    if (ai.result !== DASH) ai.result += ` ${unit}`;
-    if (den && den.result !== DASH) ai.result += `\nDensity : ${Number.isFinite(Number(den.result)) ? Number(den.result).toFixed(3) : den.result}`;
+  const hasDensity = Boolean(den && den.result !== DASH);
+  const unit = hasDensity ? "%W/V" : "%W/W";
+  const tempRow = hasDensity ? rows.find((r) => /อุณหภูมิ|temp/i.test(r.testItem)) : undefined;
+  const out = rows
+    .filter((r) => !isDensity(r) && r !== tempRow)
+    .map((r) => {
+      if (!aiRows.includes(r)) return { ...r, testItem: fallbackName };
+      // ยาผสม: label "%AI — ACETOCHLOR (%)" ใช้ชื่อสารหลัง "—"
+      const substance = r.testItem.split(" · ")[0].match(/\s—\s+(.+?)(?:\s*\([^)]*\))?$/)?.[1];
+      return { ...r, testItem: substance || fallbackName, result: r.result === DASH ? DASH : `${r.result} ${unit}` };
+    });
+  if (den && hasDensity) {
+    const temp = tempRow?.result;
+    const t = temp && Number.isFinite(Number(temp)) ? `${Number(temp)}°C` : "";
+    const value = Number.isFinite(Number(den.result)) ? Number(den.result).toFixed(3) : den.result;
+    out.push({ testItem: t ? `Density (T${t})` : "Density", result: `${value} g/cm³`, criteria: "", method: "" });
   }
   return out;
 }
@@ -258,11 +272,15 @@ export function buildLabReportPages(
 }
 
 /**
- * หน้าที่ควรพิมพ์ในใบรายงานผลการทดสอบ: ตัดตัวอย่างที่ไม่มีรายการทดสอบฝั่ง Lab ออก
- * (เช่น ตัวอย่างที่ส่ง QC อย่างเดียวในคำร้องเดียวกัน) — ผลจาก buildLabReportPages
- * ยังต้องเรียงตาม petition.items สำหรับเอกสารอื่น จึงกรองตอนพิมพ์แทน
+ * หน้าที่ควรพิมพ์ในใบรายงานผลการทดสอบ: เฉพาะตัวอย่างที่ส่ง Lab (เลขใบนำส่งขึ้นต้น L)
+ * และคำนวณ %AI แล้ว — แสดงเฉพาะแถว %AI (ค่า Report ของใบคำนวณ + Density บรรทัดล่าง)
+ * ผลจาก buildLabReportPages ยังต้องเรียงตาม petition.items สำหรับเอกสารอื่น จึงกรองตอนพิมพ์แทน
  */
 export function labReportPagesWithResults(pages: LabReportPage[]): LabReportPage[] {
-  return pages.filter((page) => page.rows.length > 0);
+  // shortcut: จับแถว %AI จากหน่วย "%W/V|W/W" และแถว Density ที่ mergeDensityAndUnit สร้างให้
+  return pages
+    .filter((page) => /^L/i.test(page.sample.submissionNo.trim()))
+    .map((page) => ({ ...page, rows: page.rows.filter((row) => /%W\/[VW]/.test(row.result) || /^Density\b/.test(row.testItem)) }))
+    .filter((page) => page.rows.some((row) => /%W\/[VW]/.test(row.result)));
 }
 

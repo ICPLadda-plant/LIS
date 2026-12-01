@@ -16,11 +16,12 @@ import { A4_PRINT_FONT_FAMILY, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printC
 // ใช้สี/ฟอนต์ตายตัวแทน design token เพราะเป็นเอกสารควบคุมที่ต้องพิมพ์ออกมาเหมือนฟอร์มกระดาษเดิม
 
 export const BALANCE_CONTROL_REPORT_CSS = `
-@page { size: A4 portrait; margin: 5mm; }
+@page { size: A4 portrait; margin: 0; }
 body { font-family: ${A4_PRINT_FONT_FAMILY}; margin: 0; color: #000; }
 .bcr, .bcr * { font-family: ${A4_PRINT_FONT_FAMILY}; box-sizing: border-box; }
-/* A4 สูง 297mm − ขอบ 2×5mm ≈ 1084px ต้องเหลือที่ว่างไว้ ไม่งั้นท้ายฟอร์มล้นไปหน้า 2 */
-.bcr { color: #000; background: #fff; border: 2px solid #000; display: flex; flex-direction: column; min-height: 1066px; font-size: 11pt; line-height: 1.1; padding: 8px 8px 6px; break-inside: avoid; }
+/* ขอบกระดาษคุมที่ตัวฟอร์มเอง เพราะ print.ts ต่อท้าย @page margin:0 ทับเสมอ และเครื่องพิมพ์พิมพ์ชิดขอบไม่ได้ (~4-5mm)
+   กว้าง 210−2×7 = 196mm, สูง 281mm + บน 7mm = 288mm < 297mm ไม่ล้นไปหน้า 2 */
+.bcr { color: #000; background: #fff; border: 2px solid #000; display: flex; flex-direction: column; width: 196mm; min-height: 281mm; margin: 7mm auto 0; font-size: 11pt; line-height: 1.1; padding: 8px 8px 6px; break-inside: avoid; }
 .bcr + .bcr { break-before: page; }
 .bcr h1, .bcr h2, .bcr .bcr-strong { font-weight: ${A4_PRINT_HEADING_FONT_WEIGHT}; }
 .bcr .bcr-head { position: relative; display: flex; align-items: center; justify-content: center; min-height: 48px; }
