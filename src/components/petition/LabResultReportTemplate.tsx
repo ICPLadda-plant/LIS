@@ -41,10 +41,12 @@ export const LAB_REPORT_CSS = `
 .lr-note-ind { margin-left: 12mm; }
 .lr-foot { display: flex; justify-content: space-between; margin-top: 6mm; font-size: 9.5pt; color: #444; }
 @media screen { .lr-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
-.lr-root, .lr-root * { font-size: 12pt !important; }
-.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 10pt !important; }
-.lr-root .lr-header, .lr-root .lr-header * { font-size: 9pt !important; }
-.lr-root .lr-header td.lr-hd-mid { font-size: 10.5pt !important; }
+.lr-root, .lr-root * { font-size: 15pt !important; }
+.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 13pt !important; }
+.lr-root .lr-header, .lr-root .lr-header * { font-size: 12pt !important; }
+.lr-root .lr-header td.lr-hd-mid { font-size: 13.5pt !important; }
+.lr-tbl td.lr-hd-no { position: relative; vertical-align: bottom; padding-top: 8mm; }
+.lr-hd-page { position: absolute; top: 2.4mm; right: 2.4mm; }
 .lr-root h1,
 .lr-root h2,
 .lr-root h3,
@@ -80,10 +82,12 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
                   </div>
                 </td>
                 <td className="lr-hd-mid">ห้องปฏิบัติการบริษัท ไอ ซี พี ลัดดา จำกัด</td>
-                <td style={{ width: "27%" }}>
-                  <div className="lr-right lr-small">หน้า {i + 1}/{pages.length}</div>
+                <td className="lr-hd-no" style={{ width: "27%" }}>
+                  {/* 1 ใบต่อ 1 ตัวอย่าง จึงเป็น 1/1 เสมอ */}
+                  <div className="lr-hd-page lr-small">หน้า 1/1</div>
                   <div className="lr-small">เลขที่รายงาน {page.reportNo}</div>
-                  <div className="lr-small">วันที่ {page.reportDate || "-"}</div>
+                  {/* วันที่ออกรายงาน = วันที่ทดสอบ */}
+                  <div className="lr-small">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
                 </td>
               </tr>
               <tr>
