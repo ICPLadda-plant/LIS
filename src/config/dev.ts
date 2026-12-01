@@ -221,6 +221,7 @@ export const synthesizeDevUser = (
 export const DEV_LAB_ROLES = [
   { id: "lab-analyst", name: "Lab Analyst" },
   { id: "lab-head", name: "Lab Head" },
+  { id: "lab-approver", name: "Lab Approver" },
   { id: "lab-inventory", name: "Lab Inventory" },
 ] as const;
 

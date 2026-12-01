@@ -188,7 +188,7 @@ const PetitionSchema = new mongoose.Schema(
     labCompletedBy: String,
     // บันทึกผล Lab ทีละใบนำส่ง (L03/69 ...) — labCompletedAt ตั้งเมื่อครบทุกใบ
     labCompletedSlips: {
-      type: [new mongoose.Schema({ slip: String, itemSeqs: [Number], completedAt: Date, completedBy: String }, { _id: false })],
+      type: [new mongoose.Schema({ slip: String, itemSeqs: [Number], completedAt: Date, completedBy: String, approvedAt: Date, approvedBy: String }, { _id: false })],
       default: undefined,
     },
     qcCompletedAt: Date,

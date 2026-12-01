@@ -50,12 +50,14 @@ function petitionStatusText(petition) {
   if (s === 'success') return 'ตรวจครบทุกส่วน — รอหัวหน้า QC ยืนยัน';
   if (s === 'approved') return 'ออก Final Result แล้ว — ปิดงาน';
   if (s === 'rejected') return 'ถูกส่งกลับให้แก้ไข';
-  if (petition?.qcCompletedAt && petition?.labCompletedAt && !petition?.labApprovedAt) {
+  const labSaved = !!petition?.labCompletedAt
+    || (petition?.labCompletedSlips || []).some((sl) => sl?.completedAt && !sl?.approvedAt);
+  if (petition?.qcCompletedAt && labSaved && !petition?.labApprovedAt) {
     return 'รอตรวจ';
   }
   if (petition?.qcCompletedAt) return 'QC ตรวจครบ · รอส่วนอื่น';
   if (petition?.labApprovedAt) return requiresQcTrack(petition) ? 'ผล Lab ออกแล้ว · รอ QC' : 'ผล Lab ออกแล้ว · รอ Final Result';
-  if (petition?.labCompletedAt) return 'รอออกผล';
+  if (labSaved) return 'รอออกผล';
   if (s === 'inProgress') return 'กำลังตรวจ';
   if (s === 'pendingReview') return 'รับตัวอย่างแล้ว';
   if (s === 'deliveringQC' && (petition?.qcReceivedAt || petition?.labReceivedAt || petition?.receivedAt)) return 'รับตัวอย่างแล้ว';

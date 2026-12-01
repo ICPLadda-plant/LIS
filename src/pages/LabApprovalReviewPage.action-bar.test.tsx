@@ -59,6 +59,7 @@ vi.mock("@/lib/api", () => ({
   api: {
     getParameters: vi.fn(async () => []),
     getQCResults: vi.fn(async () => []),
+    getStandardsInUse: vi.fn(async () => ({ items: [] })),
     getAbnormalFlags: vi.fn(async () => ({ p1: false })),
     labApprovePetition: vi.fn(async () => ({})),
     labRejectPetition: vi.fn(async () => ({})),

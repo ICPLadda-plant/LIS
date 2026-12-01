@@ -22,6 +22,7 @@ const { refreshLabExpected } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
+const { isLabHeadTester, annotateLabHeadTesters, labApproverGateError, LAB_APPROVER_ROLE } = require('../lib/labApprover');
 const { serializePetitionWrite } = require('../lib/petitionWriteQueue');
 const { pendingAdditionalSamples, additionalSampleCompletionError } = require('../lib/additionalSamples');
 router.use(additionalSamplesRouter);
@@ -380,7 +381,9 @@ router.get('/', async (req, res) => {
       }
     }
     if (req.query.awaitingLabApproval === 'true') {
-      q.labCompletedAt = { $ne: null };
+      // ส่งผลทั้งใบแล้ว หรือบันทึกผลบางใบนำส่ง (เช่น L153) ที่ยังไม่ออกผล
+      const slipWaiting = { labCompletedSlips: { $elemMatch: { completedAt: { $ne: null }, approvedAt: null } } };
+      (q.$and = q.$and || []).push({ $or: [{ labCompletedAt: { $ne: null } }, slipWaiting] });
       q.labApprovedAt = null;
       // Lab ส่งผลแล้ว = รออนุมัติ ไม่ว่า status หลักจะค้างที่ sampleSent/received (เช่นใบที่ QC อนุมัติไปก่อน)
       q.status = { $nin: ['approved', 'rejected'] };
@@ -440,6 +443,7 @@ router.get('/', async (req, res) => {
       }
       items.push(doc.toObject());
     }
+    if (req.query.awaitingLabApproval === 'true') await annotateLabHeadTesters(items);
     res.json({ items, total, page, limit, summaryTotal, statusCounts, submitterDepartments });
   } catch (err) {
     res.status(500).json({ error: { message: err.message } });
@@ -1004,6 +1008,44 @@ router.post('/:id/lab-slip-complete', serializePetitionWrite(async (req, res) =>
   }
 }));
 
+// POST /api/petitions/:id/lab-slip-approve { slip } → หัวหน้า Lab ออกผลเฉพาะใบนำส่งที่บันทึกแล้ว (เช่น L153 ก่อน L154)
+router.post('/:id/lab-slip-approve', serializePetitionWrite(async (req, res) => {
+  try {
+    const slip = String(req.body?.slip || '').trim();
+    if (!slip) return badRequest(res, 'ต้องระบุใบนำส่ง');
+    const doc = await Petition.findById(req.params.id);
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    if (!isLabAssignHead(user) && !normalizeRoles(user).includes(LAB_APPROVER_ROLE)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab หรือ Lab Approver ที่ออกผลได้' } });
+    if (['success', 'approved', 'rejected'].includes(doc.status) || doc.labApprovedAt) {
+      return res.status(409).json({ error: { message: 'คำร้องนี้ผ่านขั้นออกผล Lab แล้ว' } });
+    }
+    const entry = (doc.labCompletedSlips || []).find((s) => s.slip === slip);
+    if (!entry) return badRequest(res, `ผู้ทดสอบ Lab ยังไม่ได้บันทึกผลใบนำส่ง ${slip}`);
+    if (entry.approvedAt) return badRequest(res, `ออกผลใบนำส่ง ${slip} ไปแล้ว`);
+    const slipGate = labApproverGateError(user, await isLabHeadTester(entry.completedBy));
+    if (slipGate) return res.status(403).json({ error: { message: slipGate } });
+    const actor = user.name || user.email;
+    if (isSameActor([actor, user.name, user.email], entry.completedBy)) {
+      return res.status(409).json({ error: { message: 'ผู้วิเคราะห์ไม่สามารถออกผล Lab ของงานตัวเองได้ กรุณาให้หัวหน้า Lab ท่านอื่นออกผล' } });
+    }
+    const now = new Date();
+    entry.approvedAt = now;
+    entry.approvedBy = actor;
+    doc.markModified('labCompletedSlips');
+    doc.reviewHistory.push({ action: 'lab-approve', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${slip}` });
+    await doc.save();
+    logAudit(doc, {
+      event: 'updated', toStatus: doc.status, actor,
+      note: `หัวหน้า Lab ออกผลใบนำส่ง ${slip}`, metadata: { side: 'lab', kind: 'labSlipApproved', slip, itemSeqs: entry.itemSeqs },
+    });
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
 router.post('/:id/lab-approve', serializePetitionWrite(async (req, res) => {
   try {
     const doc = await Petition.findById(req.params.id);
@@ -1016,6 +1058,10 @@ router.post('/:id/lab-approve', serializePetitionWrite(async (req, res) => {
     if (!doc.labCompletedAt) return badRequest(res, 'ผู้ทดสอบ Lab ยังไม่ได้บันทึกผล');
     if (doc.labApprovedAt) return badRequest(res, 'ออกผล Lab ไปแล้ว');
     const approver = await currentUser(req).catch(() => null);
+    if (approver) {
+      const gate = labApproverGateError(approver, await isLabHeadTester(doc.labCompletedBy));
+      if (gate) return res.status(403).json({ error: { message: gate } });
+    }
     if (isSameActor([actor, approver?.name, approver?.email], doc.labCompletedBy)) {
       return res.status(409).json({ error: { message: 'ผู้วิเคราะห์ไม่สามารถออกผล Lab ของงานตัวเองได้ กรุณาให้หัวหน้า Lab ท่านอื่นออกผล' } });
     }
@@ -1160,7 +1206,8 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
-    if (!normalizeRoles(user).some((role) => role === 'admin' || role === 'lab-head')) {
+    const recheckByApprover = normalizeRoles(user).includes(LAB_APPROVER_ROLE) && await isLabHeadTester(doc.labCompletedBy);
+    if (!recheckByApprover && !normalizeRoles(user).some((role) => role === 'admin' || role === 'lab-head')) {
       return res.status(403).json({ error: { message: 'ไม่มีสิทธิ์สั่ง Re-check งาน Lab' } });
     }
     if (!hasLabTrack(doc) || ['success', 'approved', 'rejected'].includes(doc.status) || doc.labApprovedAt) {
@@ -1301,7 +1348,9 @@ router.get('/:id', async (req, res) => {
     if (!doc || await hiddenFromViewer(req, doc)) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     // Lazy phase advance: if phase2DueAt has elapsed, transition to Phase 2 on read
     doc = await maybeAdvancePhase(doc);
-    res.json(doc.toObject());
+    const obj = doc.toObject();
+    if (obj.labCompletedAt || obj.labCompletedSlips?.length) await annotateLabHeadTesters(obj);
+    res.json(obj);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
   }
@@ -1983,7 +2032,9 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
       return res.status(409).json({ error: { message: 'Lab ต้องรับตัวอย่างก่อนจึงจะเริ่มงานได้' } });
     }
     // คำร้องเฉพาะ Admin ไม่ต้องเลือกเลขตัวอย่าง
-    if (!doc.adminOnly && labItems(doc).some((item) => !isValidLabSampleNumber(String(item.sampleId || '').trim(), doc.adminOnly))) {
+    // รับทีละป้าย/ทีละวัน: ต้องมีเลขอย่างน้อยหนึ่งรายการ รายการวันอื่นที่ยังไม่รับยังไม่มีเลขได้ (ตรงกับ setLabSampleNumbers)
+    const numberedLabIds = labItems(doc).map((item) => String(item.sampleId || '').trim()).filter(Boolean);
+    if (!doc.adminOnly && (!numberedLabIds.length || numberedLabIds.some((sampleId) => !isValidLabSampleNumber(sampleId, doc.adminOnly)))) {
       return res.status(409).json({ error: { message: 'กรุณาสแกนรับตัวอย่างและเลือกเลขตัวอย่างก่อนเริ่มงาน' } });
     }
     const name = user.name || user.email;

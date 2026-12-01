@@ -32,6 +32,9 @@ const basePetition = {
   qcHandlers: [{ employeeId: 'Q1', name: 'QC เอ', email: 'qc1@x' }],
 };
 
+// คำขอที่ยังไม่มีใครรับงานทั้งฝั่ง QC และ Lab — แจ้งทั้งทีม
+const unowned = { ...basePetition, assignedTo: undefined, qcHandlers: [] };
+
 let seq = 0;
 const log = (over) => ({ _id: 'log' + (++seq), petitionId: 'p1', actor: 'ระบบทดสอบ', createdAt: '2026-11-11T03:00:00.000Z', ...over });
 
@@ -51,25 +54,25 @@ test('แผนกไม่มีผลแล้ว: viewer ที่อยู�
 
 test('ส่งตัวอย่างแล้ว: QC มีเสียง ส่วน Lab ได้รับเฉพาะงานที่ส่ง Lab หรืองาน Lab อย่างเดียว', () => {
   const entry = log({ event: 'statusChanged', fromStatus: 'deliveringQC', toStatus: 'sampleSent' });
-  assert.deepStrictEqual(recipients(basePetition, entry), sorted(QC_ALL));
-  assert.strictEqual(notificationForViewer(basePetition, entry, viewers.qcStaff).playSound, true);
-  assert.deepStrictEqual(recipients({ ...basePetition, sentToLab: true }, entry), sorted([...QC_ALL, ...LAB_ALL]));
-  const labOnly = { ...basePetition, routeTargets: ['lab'] };
+  assert.deepStrictEqual(recipients(unowned, entry), sorted(QC_ALL));
+  assert.strictEqual(notificationForViewer(unowned, entry, viewers.qcStaff).playSound, true);
+  assert.deepStrictEqual(recipients({ ...unowned, sentToLab: true }, entry), sorted([...QC_ALL, ...LAB_ALL]));
+  const labOnly = { ...unowned, routeTargets: ['lab'] };
   assert.deepStrictEqual(recipients(labOnly, entry), sorted(LAB_ALL));
   assert.strictEqual(notificationForViewer(labOnly, entry, viewers.labOther).playSound, true);
 });
 
 test('QC รับตัวอย่าง: QC ทุกคน + ผู้ยื่น; รับบางป้ายยังไม่แจ้ง', () => {
-  assert.deepStrictEqual(recipients(basePetition, log({ event: 'received', metadata: { side: 'qc' } })), sorted([...QC_ALL, 'submitter']));
+  assert.deepStrictEqual(recipients(unowned, log({ event: 'received', metadata: { side: 'qc' } })), sorted([...QC_ALL, 'submitter']));
   assert.deepStrictEqual(recipients(basePetition, log({ event: 'received', metadata: { side: 'qc', partial: true } })), []);
-  assert.deepStrictEqual(recipients(basePetition, log({ event: 'received', metadata: { side: 'lab' } })), sorted([...LAB_ALL, 'submitter']));
+  assert.deepStrictEqual(recipients(unowned, log({ event: 'received', metadata: { side: 'lab' } })), sorted([...LAB_ALL, 'submitter']));
 });
 
 test('เริ่มบันทึกผลฝั่ง QC: QC ทุกคน, id คงที่ต่อคำขอ; ผลฝั่ง Lab ไม่แจ้ง', () => {
   const first = log({ event: 'resultEntered', metadata: { side: 'qc', parameterName: 'pH' } });
-  assert.deepStrictEqual(recipients(basePetition, first), sorted(QC_ALL));
-  const a = notificationForViewer(basePetition, first, viewers.qcOther).id;
-  const b = notificationForViewer(basePetition, log({ event: 'resultEntered', metadata: { side: 'qc' } }), viewers.qcOther).id;
+  assert.deepStrictEqual(recipients(unowned, first), sorted(QC_ALL));
+  const a = notificationForViewer(unowned, first, viewers.qcOther).id;
+  const b = notificationForViewer(unowned, log({ event: 'resultEntered', metadata: { side: 'qc' } }), viewers.qcOther).id;
   assert.strictEqual(a, b);
   assert.deepStrictEqual(recipients(basePetition, log({ event: 'resultEntered', metadata: { side: 'lab' } })), []);
 });
@@ -172,4 +175,18 @@ test('isCollapsibleDuplicate: resultEntered ของคำขอเดียว
   ];
   const seen = new Set();
   assert.strictEqual(logs.filter((entry) => !isCollapsibleDuplicate(entry, seen)).length, 2);
+});
+
+test('แจ้งเตือนแค่งานตัวเอง: งานที่มีเจ้าของแล้วไม่กระจายทั้งทีม', () => {
+  const sent = log({ event: 'statusChanged', fromStatus: 'deliveringQC', toStatus: 'sampleSent' });
+  assert.deepStrictEqual(recipients({ ...basePetition, sentToLab: true }, sent), ['labAssignee', 'qcStaff']);
+  assert.deepStrictEqual(recipients(basePetition, log({ event: 'received', metadata: { side: 'qc' } })), ['qcStaff', 'submitter']);
+  assert.deepStrictEqual(recipients(basePetition, log({ event: 'received', metadata: { side: 'lab' } })), ['labAssignee', 'submitter']);
+  assert.deepStrictEqual(recipients(basePetition, log({ event: 'resultEntered', metadata: { side: 'qc' } })), ['qcStaff']);
+});
+
+test('ผู้รับงานแยกตามสาร (substanceAssignments) ได้แจ้งงานของตัวเองด้วย', () => {
+  const split = { ...basePetition, substanceAssignments: [{ groupKey: 'g1', employeeId: 'E201', name: 'สมศรี' }] };
+  const entry = log({ event: 'updated', metadata: { kind: 'labApproved' } });
+  assert.deepStrictEqual(recipients(split, entry), ['labAssignee', 'labOther', 'submitter']);
 });

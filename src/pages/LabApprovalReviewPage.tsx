@@ -15,6 +15,12 @@ import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import type { QCTestResult } from "@/types/petition.types";
 import { buildApprovalGroups } from "@/lib/qcApprovalRows";
 import LabResultGroups from "@/components/petition/LabResultGroups";
+import LabCalculationForm, { hasCalculationData } from "@/components/petition/LabCalculationForm";
+import { buildLabResultReportPages } from "@/lib/labResultReport";
+import { buildLabCalculationPages } from "@/lib/labCalculation";
+import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecificGravity";
+import { standardNumbersForSubstance } from "@/lib/standardInUse";
+import type { StandardInUseItem } from "@/types/stock";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useConfirm, releaseBodyPointerLock } from "@/context/ConfirmDialog";
@@ -24,6 +30,8 @@ import LabAgreementReviewDialog from "@/components/review/LabAgreementReviewDial
 import LabAgreementReviewView from "@/components/review/LabAgreementReviewView";
 import { currentAgreementReview, isReviewFilled } from "@/lib/labAgreementReview";
 import type { LabAgreementReview } from "@/types/labRequest.types";
+import { normalizeRoles } from "@/lib/roles";
+import { canApproveLabWork, isLabHeadTested } from "@/lib/labApprover";
 
 export default function LabApprovalReviewPage() {
   const { id } = useParams<{ id: string }>();
@@ -48,6 +56,11 @@ export default function LabApprovalReviewPage() {
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [recheckOpen, setRecheckOpen] = useState(false);
   // ผลที่เพิ่งบันทึกในหน้านี้ (คำร้องที่ไม่มีใบ L จะเก็บผลไว้ที่คำร้อง)
+  // ขวด standard ที่กำลังใช้งาน — เติมเลขที่ Standard ในใบคำนวณเมื่อยังไม่ได้บันทึก
+  const [standardsInUse, setStandardsInUse] = useState<StandardInUseItem[]>([]);
+  useEffect(() => {
+    api.getStandardsInUse().then((res) => setStandardsInUse(res?.items ?? [])).catch(() => {});
+  }, []);
   const [savedReview, setSavedReview] = useState<LabAgreementReview | null>(null);
   const currentReview = savedReview ?? currentAgreementReview(labRequests, petition?.labAgreementReview);
 
@@ -152,10 +165,45 @@ export default function LabApprovalReviewPage() {
     );
   }
 
-  const groups = buildApprovalGroups(petition, parameters, results, groupMembership, {
+  const allGroups = buildApprovalGroups(petition, parameters, results, groupMembership, {
     includeResultOnlyFields: true,
     showAutoPassRange: false,
   });
+  // ยังไม่ส่งผลครบทุกใบ: หัวหน้า Lab ออกผลทีละใบนำส่งที่บันทึกแล้ว (เช่น L153 ก่อน L154)
+  const slipMode = !petition.labCompletedAt && (petition.labCompletedSlips?.length ?? 0) > 0;
+  const waitingSlips = (petition.labCompletedSlips ?? []).filter((s) => !s.approvedAt);
+  const waitingSeqs = new Set(waitingSlips.flatMap((s) => s.itemSeqs));
+  const approvedSeqs = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
+  const groups = slipMode ? allGroups.filter((g) => waitingSeqs.has(g.seq)) : allGroups.filter((g) => !approvedSeqs.has(g.seq));
+  // รายการที่มีค่าคำนวณ (Area Inj / % Sample) แสดงเป็นใบคำนวณผลวิเคราะห์ แบบเดียวกับหน้าผล Lab
+  const reportPages = buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership });
+  const densityOf = (seq: number) => resolveSpecificGravityForItem(results, petition.items, seq, findSgParameter(parameters));
+  const calcByGroup = groups.map((g) => ({ group: g, pages: buildLabCalculationPages(petition, reportPages, [g], densityOf).filter(hasCalculationData) }));
+  const tableGroups = calcByGroup.filter((c) => c.pages.length === 0).map((c) => c.group);
+  const calcPages = calcByGroup.flatMap((c) => c.pages);
+  const myRoles = normalizeRoles(user);
+  const ownSlip = (completedBy?: string) => {
+    const name = completedBy?.trim().toLowerCase();
+    return Boolean(name && [user?.name, user?.email].some((n) => n?.trim().toLowerCase() === name));
+  };
+  // งานที่หัวหน้า Lab ทดสอบ → ต้องเป็น Lab Approver ออกผล (server ตรวจซ้ำ)
+  const slipBlocked = (completedBy?: string) => !canApproveLabWork(myRoles, isLabHeadTested(petition, completedBy ?? ""));
+  const slipBlockReason = (completedBy?: string) => isLabHeadTested(petition, completedBy ?? "")
+    ? "งานนี้หัวหน้า Lab เป็นผู้ทดสอบ ต้องให้ Lab Approver ออกผล"
+    : "Lab Approver ออกผลได้เฉพาะงานที่หัวหน้า Lab เป็นผู้ทดสอบ";
+  const runApproveSlip = async (slip: string) => {
+    if (!(await confirm({ title: `ออกผล Lab ใบนำส่ง ${slip}`, description: "ออกผลการทดสอบ Lab ของใบนำส่งนี้? ใบนำส่งอื่นยังรอบันทึก/ออกผลแยกกัน" }))) return;
+    setSubmitting(true);
+    try {
+      await api.labApproveSlip(petition._id, slip);
+      toast.success(`ออกผล Lab ใบนำส่ง ${slip} เรียบร้อย`);
+      navigate("/lab-approval");
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "ออกผลไม่สำเร็จ");
+    } finally {
+      setSubmitting(false);
+    }
+  };
   // ผู้วิเคราะห์ห้ามออกผลงานตัวเอง — ต้องให้หัวหน้า Lab อีกคนออกผล (server ตรวจซ้ำ)
   const analystName = petition.labCompletedBy?.trim().toLowerCase();
   const isOwnAnalysis = Boolean(
@@ -184,6 +232,7 @@ export default function LabApprovalReviewPage() {
     { ok: !petitionHasAbnormal, label: "ผลอยู่ในเกณฑ์", hint: `ผ่าน ${passCount} จาก ${allRows.length} ค่า` },
     { ok: !isOwnAnalysis, label: "ผู้ออกผลไม่ใช่ผู้วิเคราะห์", hint: isOwnAnalysis ? "ต้องให้หัวหน้า Lab ท่านอื่นออกผล" : "ผ่าน" },
   ];
+  const wholeBlocked = !slipMode && !canApproveLabWork(myRoles, isLabHeadTested(petition));
 
   return (
     <AppLayout title={petition.petitionNo}>
@@ -226,7 +275,14 @@ export default function LabApprovalReviewPage() {
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] items-start">
           <div className="space-y-6 min-w-0">
-            <LabResultGroups groups={groups} collapseExtra />
+            {calcPages.length > 0 && (
+              <div className="space-y-6 overflow-x-auto">
+                {calcPages.map((page, i) => (
+                  <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
+                ))}
+              </div>
+            )}
+            <LabResultGroups groups={tableGroups} collapseExtra />
 
             <Card className="overflow-hidden">
               <CardHeader className="pb-3 bg-muted">
@@ -284,6 +340,23 @@ export default function LabApprovalReviewPage() {
 
               {canApproveLab && abnormalLoaded && (
                 <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap justify-end gap-3 lg:static lg:z-auto lg:flex-col lg:p-0 lg:border-0 lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
+                  {slipMode && waitingSlips.map((s) => (
+                    <Button
+                      key={s.slip}
+                      variant="primary"
+                      onClick={() => runApproveSlip(s.slip)}
+                      disabled={submitting || ownSlip(s.completedBy) || slipBlocked(s.completedBy)}
+                      title={ownSlip(s.completedBy) ? "คุณเป็นผู้วิเคราะห์ใบนี้ ต้องให้หัวหน้า Lab ท่านอื่นออกผล" : slipBlocked(s.completedBy) ? slipBlockReason(s.completedBy) : undefined}
+                      className="gap-2 lg:w-full"
+                    >
+                      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                      ออกผล Lab {s.slip}
+                    </Button>
+                  ))}
+                  {wholeBlocked && !isOwnAnalysis && (
+                    <p className="text-sm text-muted-foreground">{slipBlockReason(petition.labCompletedBy)}</p>
+                  )}
+                  {!slipMode && (<>
                   <Button
                     variant="primary"
                     onClick={() => {
@@ -292,7 +365,7 @@ export default function LabApprovalReviewPage() {
                       pendingApproveRef.current = true;
                       setReviewDialogOpen(true);
                     }}
-                    disabled={submitting || isOwnAnalysis}
+                    disabled={submitting || isOwnAnalysis || wholeBlocked}
                     className="gap-2 lg:w-full"
                   >
                     {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
@@ -307,6 +380,7 @@ export default function LabApprovalReviewPage() {
                     <RotateCcw className="h-4 w-4" />
                     Re-check
                   </Button>
+                  </>)}
                 </div>
               )}
 

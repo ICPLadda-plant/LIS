@@ -985,6 +985,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ slip, itemSeqs, actor }),
     }),
+  labApproveSlip: (petitionId: string, slip: string) =>
+    request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-slip-approve`, {
+      method: "POST",
+      body: JSON.stringify({ slip }),
+    }),
   labApprovePetition: (petitionId: string, actor: string) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-approve`, {
       method: "POST",

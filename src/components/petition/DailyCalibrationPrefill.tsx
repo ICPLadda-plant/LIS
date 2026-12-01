@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
+import { RotateCcw } from "lucide-react";
 import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
 
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
@@ -127,7 +128,16 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   if (!keys.some((key) => String(values[key] ?? "").trim())) return null;
   return (
     <div className="flex justify-end">
-      <Button type="button" variant="outline" size="sm" onClick={clear}>ล้างค่า</Button>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={clear}
+        className="gap-1.5 border-amber-400 bg-amber-50 font-semibold text-amber-800 shadow-sm hover:bg-amber-100 hover:text-amber-900 dark:border-amber-500/60 dark:bg-amber-500/15 dark:text-amber-200"
+      >
+        <RotateCcw className="h-3.5 w-3.5" />
+        ล้างค่า
+      </Button>
     </div>
   );
 }

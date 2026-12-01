@@ -39,6 +39,13 @@ export function statusBadge(status: string, labelOverride?: string): StatusBadge
   };
 }
 
+/** Lab บันทึกผลแล้ว (ทั้งใบ หรือใบนำส่ง L ใดใบหนึ่งที่รอหัวหน้า Lab อนุมัติ) */
+function labResultSaved(petition: Petition): boolean {
+  if (petition.labCompletedAt) return true;
+  const slips = (petition as { labCompletedSlips?: Array<{ completedAt?: string | null; approvedAt?: string | null }> }).labCompletedSlips;
+  return Array.isArray(slips) && slips.some((s) => s?.completedAt && !s?.approvedAt);
+}
+
 export function petitionStatusBadge(petition: Petition): StatusBadge {
   if (["success", "approved", "rejected"].includes(petition.status)) {
     return statusBadge(petition.status);
@@ -50,12 +57,12 @@ export function petitionStatusBadge(petition: Petition): StatusBadge {
   // ทั้ง QC และ Lab บันทึกผลครบแล้ว เหลือเพียงหัวหน้า Lab ออกผล — ต้องมาก่อน
   // สาขา qcCompletedAt ด้านล่าง ไม่งั้นจะถูกกลืนเป็น "รอส่วนอื่น" ทั้งที่ Lab ตรวจครบแล้ว
   // (เช่น P-2606-0018: qcCompletedAt + labCompletedAt แต่ยังไม่ labApprovedAt)
-  if (hasQc && petition.qcCompletedAt && petition.labCompletedAt && !petition.labApprovedAt) {
+  if (hasQc && petition.qcCompletedAt && labResultSaved(petition) && !petition.labApprovedAt) {
     return toneBadge("warning", "รอออกผล");
   }
   if (hasQc && petition.qcCompletedAt) return toneBadge("warning", "QC ตรวจครบ · รอส่วนอื่น");
   if (petition.labApprovedAt) return toneBadge("warning", hasQc ? "ผล Lab ออกแล้ว · รอ QC" : "ผล Lab ออกแล้ว · รอ Final Result");
-  if (petition.labCompletedAt) return toneBadge("warning", "รอออกผล");
+  if (labResultSaved(petition)) return toneBadge("warning", "รอออกผล");
   return statusBadge(petition.status);
 }
 

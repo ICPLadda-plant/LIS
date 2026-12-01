@@ -14,7 +14,7 @@ const PETITION_FIELDS = [
   'petitionNo', 'dept', 'status', 'priority', 'routeTargets', 'sentToLab', 'sendToLab',
   'items.seq', 'items.batchNo', 'items.sampleName', 'items.commonName', 'items.itemNo',
   'items.sendToQc', 'items.sendToLab', 'items.sentToLab', 'items.productType', 'items.category',
-  'submittedBy', 'productionWorkflow.requesterEmail', 'assignedTo', 'qcHandlers', 'qcReceivedBy',
+  'submittedBy', 'productionWorkflow.requesterEmail', 'assignedTo', 'substanceAssignments', 'qcHandlers', 'qcReceivedBy',
   'qcCompletedBy', 'labelReceipts', 'qcCompletedAt', 'labCompletedAt', 'labApprovedAt', 'deletedAt', 'adminOnly',
 ].join(' ');
 
