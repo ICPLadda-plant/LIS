@@ -38,3 +38,19 @@ describe("LabResultGroups photo values", () => {
     expect(screen.getByAltText("QC photo full")).toHaveAttribute("src", `${photo}?lis_media=1`);
   });
 });
+
+import { splitRowsBySubstance } from "./LabResultGroups";
+import type { ApprovalFieldRow } from "@/lib/qcApprovalRows";
+describe("splitRowsBySubstance", () => {
+  const row = (label: string): ApprovalFieldRow => ({ key: label, label, value: "1", standardText: "", abnormal: false, note: "", phase: 1 });
+  it("splits mixed products into one group per substance and strips the name", () => {
+    const parts = splitRowsBySubstance([row("Area Inj.1 — ABAMECTIN"), row("Area Inj.1 — EMAMECTIN · รายการที่ 1"), row("Control")]);
+    expect(parts.map((p) => p.substance)).toEqual(["ABAMECTIN", "EMAMECTIN", null]);
+    expect(parts[1].rows[0].label).toBe("Area Inj.1 · รายการที่ 1");
+  });
+  it("keeps single-substance rows as one group", () => {
+    const rows = [row("%AI — OMETHOATE")];
+    expect(splitRowsBySubstance(rows)).toEqual([{ substance: null, rows }]);
+  });
+});
+

@@ -4,7 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MediaThumbnails } from "@/components/lis/MediaThumbnails";
 import { cn } from "@/lib/utils";
-import type { ApprovalItemGroup } from "@/lib/qcApprovalRows";
+import type { ApprovalFieldRow, ApprovalItemGroup } from "@/lib/qcApprovalRows";
 
 interface Props {
   groups: ApprovalItemGroup[];
@@ -12,8 +12,58 @@ interface Props {
   renderGroupActions?: (group: ApprovalItemGroup) => ReactNode;
 }
 
+// ชื่อสารท้ายช่วงแรกของ label เช่น "Area Inj.1 — ABAMECTIN · รายการที่ 1"
+const SUBSTANCE_RE = /\s+—\s+([^—]+)$/;
+
+/** ยาผสม (มี ≥2 สาร) → แยกแถวเป็นกลุ่มต่อสาร และตัดชื่อสารออกจาก label; ยาเดี่ยวคืนกลุ่มเดียว */
+export function splitRowsBySubstance(rows: ApprovalFieldRow[]): { substance: string | null; rows: ApprovalFieldRow[] }[] {
+  const bySubstance = new Map<string | null, ApprovalFieldRow[]>();
+  rows.forEach((row) => {
+    const [head, ...rest] = row.label.split(" · ");
+    const name = head.match(SUBSTANCE_RE)?.[1].trim() ?? null;
+    const label = name ? [head.replace(SUBSTANCE_RE, ""), ...rest].join(" · ") : row.label;
+    bySubstance.set(name, [...(bySubstance.get(name) ?? []), { ...row, label }]);
+  });
+  const names = [...bySubstance.keys()].filter(Boolean);
+  if (names.length < 2) return [{ substance: null, rows }];
+  return [...bySubstance].map(([substance, rows]) => ({ substance, rows }));
+}
+
+function ResultTile({ row }: { row: ApprovalFieldRow }) {
+  return (
+    <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5")}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs text-muted-foreground break-words">
+          {row.label}{row.unit ? ` (${row.unit})` : null}
+        </p>
+        {row.abnormal ? (
+          <Badge variant="red-soft" className="shrink-0 gap-1">
+            <AlertTriangle className="h-3 w-3" /> ผิดปกติ
+          </Badge>
+        ) : row.statusText ? null : (
+          <Badge variant="green-soft" className="shrink-0">ปกติ</Badge>
+        )}
+      </div>
+      <div className="font-mono text-lg font-semibold text-foreground break-words">
+        {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
+      </div>
+      {row.standardText && (
+        <p className="text-xs text-muted-foreground whitespace-pre-line break-words">เกณฑ์: {row.standardText}</p>
+      )}
+      {row.statusText && <p className="text-xs text-amber-700 dark:text-amber-300">{row.statusText}</p>}
+      {row.note && <p className="text-xs text-muted-foreground break-words">หมายเหตุ: {row.note}</p>}
+    </div>
+  );
+}
+
+const TileGrid = ({ rows }: { rows: ApprovalFieldRow[] }) => (
+  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+    {rows.map((row) => <ResultTile key={row.key} row={row} />)}
+  </div>
+);
+
 /**
- * ตารางสรุปผลการทดสอบแบบ read-only (ช่อง/ค่าที่บันทึก/เกณฑ์/สถานะ/หมายเหตุ) ต่อรายการตัวอย่าง.
+ * สรุปผลการทดสอบแบบ read-only เป็นการ์ดย่อยต่อช่อง (ยาผสมแยกการ์ดต่อสาร) ต่อรายการตัวอย่าง.
  * ใช้ร่วมกันระหว่างหน้าออกผล Lab และ dialog ดูรายละเอียดผล Lab — โครงสร้าง groups มาจาก
  * buildApprovalGroups (parameters ถูก scope ก่อนส่งเข้ามา ที่นี่แค่ render).
  */
@@ -45,55 +95,16 @@ export default function LabResultGroups({ groups, renderGroupActions }: Props) {
                       <span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}
                     </p>
                   )}
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm table-fixed">
-                      <colgroup>
-                        <col style={{ width: "24%" }} />
-                        <col style={{ width: "16%" }} />
-                        <col style={{ width: "26%" }} />
-                        <col style={{ width: "14%" }} />
-                        <col style={{ width: "20%" }} />
-                      </colgroup>
-                      <thead className="text-left text-xs text-muted-foreground">
-                        <tr>
-                          <th className="py-1 pr-3 font-medium">ช่อง</th>
-                          <th className="py-1 pr-3 font-medium">ค่าที่บันทึก</th>
-                          <th className="py-1 pr-3 font-medium">เกณฑ์มาตรฐาน</th>
-                          <th className="py-1 pr-3 font-medium">สถานะ</th>
-                          <th className="py-1 font-medium">หมายเหตุ</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {param.rows.map((row) => (
-                          <tr key={row.key} className={cn("border-t border-border align-top", row.abnormal && "bg-destructive/10")}>
-                            <td className="py-1.5 pr-3 break-words">
-                              {row.label}{row.unit ? <span className="text-muted-foreground"> ({row.unit})</span> : null}
-                            </td>
-                            <td className="py-1.5 pr-3 font-mono font-semibold break-words">
-                              {row.mediaUrls && row.mediaUrls.length > 0 ? (
-                                <MediaThumbnails urls={row.mediaUrls} />
-                              ) : (
-                                row.value || "-"
-                              )}
-                            </td>
-                            <td className="py-1.5 pr-3 text-muted-foreground break-words whitespace-pre-line">{row.standardText || "-"}</td>
-                            <td className="py-1.5 pr-3">
-                              {row.abnormal ? (
-                                <span className="inline-flex items-center gap-1 text-destructive">
-                                  <AlertTriangle className="h-3.5 w-3.5" /> ผิดปกติ
-                                </span>
-                              ) : row.statusText ? (
-                                <span className="text-amber-700 dark:text-amber-300">{row.statusText}</span>
-                              ) : (
-                                <span className="text-green-700 dark:text-green-300">ปกติ</span>
-                              )}
-                            </td>
-                            <td className="py-1.5 text-muted-foreground break-words">{row.note || "-"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  {splitRowsBySubstance(param.rows).map(({ substance, rows }, _i, parts) =>
+                    parts.length === 1 ? (
+                      <TileGrid key="all" rows={rows} />
+                    ) : (
+                      <div key={substance ?? "common"} className="rounded-lg border bg-muted/30 p-3 space-y-3">
+                        <Badge variant={substance ? "primary-soft" : "gray-soft"}>{substance ? `สาร: ${substance}` : "ช่องรวม"}</Badge>
+                        <TileGrid rows={rows} />
+                      </div>
+                    ),
+                  )}
                 </div>
               ))
             )}
