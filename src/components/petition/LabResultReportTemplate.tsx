@@ -4,7 +4,6 @@ import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
 // "Density (T30°C)" พิมพ์อุณหภูมิเป็นตัวห้อยตามตัวอย่างใบรายงาน
-const isDensityRow = (r?: { testItem: string }) => Boolean(r && /^Density\b/.test(r.testItem));
 
 function TestItem({ text }: { text: string }) {
   const m = /^(Density) \(T(.+)\)$/.exec(text);
@@ -149,19 +148,13 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
             </thead>
             <tbody>
               {page.rows.length ? (
-                page.rows.map((r, ri, rows) => {
-                  // แถว Density พิมพ์ต่อใต้แถวสารก่อนหน้าในช่องเดียวกัน ไม่ขีดเส้นแบ่ง
-                  if (ri > 0 && isDensityRow(r)) return null;
-                  const den = isDensityRow(rows[ri + 1]) ? rows[ri + 1] : undefined;
-                  return (
-                  <tr key={ri}>
-                    <td className="lr-center"><TestItem text={r.testItem} />{den && <div><TestItem text={den.testItem} /></div>}</td>
-                    <td className="lr-center lr-res"><PrintMediaValue value={r.result} />{den && <div>{den.result}</div>}</td>
-                    <td className="lr-center">{r.criteria}</td>
-                    <td className="lr-center lr-method">{r.method}</td>
-                  </tr>
-                  );
-                })
+                // ทุกสาร (ยาผสม +) และ Density พิมพ์ต่อบรรทัดในแถวเดียวกัน ไม่ขีดเส้นแบ่ง; วิธีทดสอบซ้ำแสดงครั้งเดียว
+                <tr>
+                  <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}><TestItem text={r.testItem} /></div>)}</td>
+                  <td className="lr-center lr-res">{page.rows.map((r, ri) => <div key={ri}><PrintMediaValue value={r.result} /></div>)}</td>
+                  <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}>{r.criteria || "\u00a0"}</div>)}</td>
+                  <td className="lr-center lr-method">{[...new Set(page.rows.map((r) => r.method).filter(Boolean))].map((m) => <div key={m}>{m}</div>)}</td>
+                </tr>
               ) : (
                 <tr>
                   <td colSpan={4} className="lr-center lr-muted">ไม่พบผลทดสอบฝั่ง Lab</td>
