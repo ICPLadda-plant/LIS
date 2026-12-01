@@ -1256,7 +1256,10 @@ export default function LabTestingDetailPage() {
   const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
   const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
   // มอบหมายแยกวันที่ส่ง/เลข L/สาร: กรอกและบันทึกได้เฉพาะรายการที่ตัวเองเป็นผู้รับ
-  const canEditItem = (item: PetitionItem) => isFullAccess || isItemAssignee(petition, item, user);
+  // แสดงเฉพาะรายการของตัวเอง; หัวหน้า/admin ที่ไม่ได้รับรายการไหนเลยเห็นทั้งหมด
+  const myLabItems = labItems.filter((item) => isItemAssignee(petition, item, user));
+  const visibleLabItems = myLabItems.length > 0 ? myLabItems : labItems;
+  const canEditItem = (item: PetitionItem) => isItemAssignee(petition, item, user) || (isFullAccess && myLabItems.length === 0);
   const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
 
   // บันทึกทีละใบนำส่ง: คำร้องที่มีหลายใบ (เช่น L03/69, L04/69) ปิดผลใบที่กรอกครบก่อนได้
@@ -1265,8 +1268,8 @@ export default function LabTestingDetailPage() {
   const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
   const multiSlip = new Set(labItems.map(slipOf)).size > 1;
   // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
-  const defaultLabItem = labItems.find(canEditItem) ?? labItems[0];
-  const activeLabItem = labItems.find((it) => it.seq === activeItemSeq) ?? defaultLabItem;
+  const defaultLabItem = visibleLabItems.find(canEditItem) ?? visibleLabItems[0];
+  const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
   const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
@@ -1573,8 +1576,8 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Each Lab item */}
-        {labItems.map((item) => {
-          if (labItems.length > 1 && item.seq !== (activeLabItem?.seq ?? labItems[0].seq)) return null;
+        {visibleLabItems.map((item) => {
+          if (visibleLabItems.length > 1 && item.seq !== (activeLabItem?.seq ?? visibleLabItems[0].seq)) return null;
           const matchedParams = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
           const round = sampleRoundFor(petition, 'lab', item.seq);
           const itemCurrentPhase = (round ?? petition).currentPhase ?? 1;
@@ -1618,16 +1621,16 @@ export default function LabTestingDetailPage() {
                     </Badge>
                   )}
                 </CardTitle>
-                {labItems.length > 1 && (
+                {visibleLabItems.length > 1 && (
                   <div className="mt-3 flex flex-wrap gap-2" role="tablist">
-                    {labItems.map((item) => (
+                    {visibleLabItems.map((item) => (
                       <Button
                         key={item.seq}
                         type="button"
                         role="tab"
                         size="lg"
                         className="h-12 px-5 text-base font-semibold"
-                        variant={item.seq === (activeLabItem?.seq ?? labItems[0].seq) ? 'default' : 'outline'}
+                        variant={item.seq === (activeLabItem?.seq ?? visibleLabItems[0].seq) ? 'default' : 'outline'}
                         onClick={() => setActiveItemSeq(item.seq)}
                       >
                         {/^\d+$/.test(item.sampleId || '') ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, '0')}` : item.sampleId || `รายการที่ ${item.seq}`}
