@@ -1,4 +1,4 @@
-const { isEnumAbnormal, isNumericAbnormal, isFieldAbnormal, isLabelToleranceAbnormal } = require('./abnormal');
+const { isEnumAbnormal, isNumericAbnormal, isFieldAbnormal, isLabelToleranceAbnormal, isLabLabelToleranceAbnormal } = require('./abnormal');
 
 // mirror of src/lib/parameterValidation.ts getEntryValues / fieldValueList — keep in sync
 function getEntryValuesJS(result, param) {
@@ -345,7 +345,8 @@ function computeAbnormalFlags({ docs, params, petitions, includeRestricted = fal
               const raw = rawSpecForSubKey(d.commonName, subKey);
               const productType = productTypeFromSpecJS(raw) || productTypeFromSpecJS(d.commonName);
               const std = findLabelToleranceStandardJS(field, raw, productType);
-              if (isLabelToleranceAbnormal(std, raw, vval)) { flagged = true; break; }
+              const abnormal = param.scope === 'lab' ? isLabLabelToleranceAbnormal(std, raw, vval) : isLabelToleranceAbnormal(std, raw, vval);
+              if (abnormal) { flagged = true; break; }
             }
             if (flagged) break;
             continue;

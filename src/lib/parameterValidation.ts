@@ -409,7 +409,8 @@ export function countAbnormalInResults(
             ) ?? "";
             const productType = getClassification(raw)?.group ?? getClassification(r.commonName ?? "")?.group ?? "";
             const std = findLabelToleranceStandard(field, raw, productType);
-            if (isLabelToleranceAbnormal(std, raw, vval)) count += 1;
+            const abnormal = param.scope === "lab" ? isLabLabelToleranceAbnormal(std, raw, vval) : isLabelToleranceAbnormal(std, raw, vval);
+            if (abnormal) count += 1;
           }
           continue;
         }

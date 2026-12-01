@@ -8,6 +8,7 @@ import {
   resolveConditionalOutput,
   resolveFieldStandard,
   resolveLabelTolerance,
+  resolveLabLabelTolerance,
   resolveStandard,
   type ConditionContext,
 } from "@/lib/parameterValidation";
@@ -216,9 +217,13 @@ export function buildApprovalGroups(
                 let rowAbnormal: boolean;
                 let rowStatusText: string | undefined;
                 if (unit.labelTolerance) {
-                  const rv = resolveLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, raw);
+                  // %AI ฝั่ง Lab ตัดสินด้วยเกณฑ์กรมเท่านั้น; ฝั่ง QC ใช้ช่วงผ่าน 25% + เกณฑ์กรม
+                  const isLabSide = side === "lab";
+                  const rv = isLabSide
+                    ? resolveLabLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, raw)
+                    : resolveLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, raw);
                   const range = formatLabelToleranceRange(rv, unit.field.unit ?? "", {
-                    showAutoPass: showAutoPassRange,
+                    showAutoPass: showAutoPassRange && !isLabSide,
                     multiline: true,
                     autoPassLabel: "ผ่านเกณฑ์ 25%",
                   });
@@ -226,7 +231,7 @@ export function buildApprovalGroups(
                   rowStandardText = [range, statusNote].filter(Boolean).join(" · ");
                   rowAbnormal = rv.status === "fail";
                   const num = Number(asStr(raw));
-                  if (rv.status === "review" && rv.autoRange && Number.isFinite(num)) {
+                  if (!isLabSide && rv.status === "review" && rv.autoRange && Number.isFinite(num)) {
                     const [lo, hi] = rv.autoRange;
                     const bound = Math.abs(num - lo) <= Math.abs(num - hi) ? lo : hi;
                     const diff = num - bound;
