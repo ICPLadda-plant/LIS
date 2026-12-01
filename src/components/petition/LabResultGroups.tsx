@@ -112,7 +112,7 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
   const name = (row: ApprovalFieldRow) => `${row.label}${row.unit ? ` (${row.unit})` : ""}`;
   return (
   <div className="overflow-x-auto">
-    <table className="w-full text-sm">
+    <table className="w-full text-sm [&_tbody_tr:last-child_td]:pb-0">
       <thead>
         <tr className="border-b border-border text-xs text-muted-foreground">
           <th className="py-2 pr-3 text-left font-medium">รายการ</th>
