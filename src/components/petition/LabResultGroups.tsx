@@ -33,13 +33,17 @@ export function splitRowsBySubstance(rows: ApprovalFieldRow[]): { substance: str
 
 function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) {
   const pass = /^pass$/i.test(row.value.trim());
+  // หน้าออกผล: ค่าที่มีเกณฑ์/ผล Pass-Fail บอกสถานะ ผ่าน/ไม่ผ่าน
+  const judged = plain && !!row.value && (!!row.standardText || /^(pass|fail)$/i.test(row.value.trim()));
   return (
     <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5")}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-muted-foreground break-words">
           {row.label.replace(/\s*·\s*รายการที่ 1$/, "")}{row.unit ? ` (${row.unit})` : null}
         </p>
-        {row.abnormal ? (
+        {judged ? (
+          <Badge variant={row.abnormal ? "red-soft" : "green-soft"} className="shrink-0">{row.abnormal ? "ไม่ผ่าน" : "ผ่าน"}</Badge>
+        ) : row.abnormal ? (
           <Badge variant="red-soft" className="shrink-0 gap-1">
             <AlertTriangle className="h-3 w-3" /> ผิดปกติ
           </Badge>
@@ -114,14 +118,34 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
 
 // ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
 const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
+const R_MIN = 0.995;
+
+/** ยุบ Control ต่ำสุด/สูงสุด เป็นเกณฑ์ของ Control Sample + ใส่เกณฑ์ r ≥ 0.995 และสถานะ CCS */
+function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
+  const lo = rows.find((r) => /^Control ช่วงต่ำสุด/.test(r.label));
+  const hi = rows.find((r) => /^Control ช่วงสูงสุด/.test(r.label));
+  if (lo && hi && !rows.some((r) => /^Control Sample/.test(r.label))) {
+    rows = [...rows, { ...lo, key: `${lo.key}__sample`, label: "Control Sample", value: "", mediaUrls: [] }];
+  }
+  return rows.filter((r) => r !== lo && r !== hi).map((r) => {
+    const n = Number(r.value);
+    if (/^ค่า Correlation/.test(r.label) && r.value) return { ...r, standardText: `≥ ${R_MIN}`, abnormal: !(n >= R_MIN) };
+    if (/^Control Sample/.test(r.label) && lo && hi) {
+      return { ...r, standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
+    }
+    if (/^CCS Result/.test(r.label)) return { ...r, abnormal: r.abnormal || /^fail$/i.test(r.value.trim()) };
+    return r;
+  });
+}
 // analysed params only (%AI/CCS/...), drops SG/temperature; none matched = show all
 export const analysedParams = (g: ApprovalItemGroup) => {
   const hit = g.params.filter((p) => p.rows.some((r) => KEY_RE.test(r.label)));
   return hit.length ? hit : g.params;
 };
 
-function RowsView({ rows, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
-  if (!collapse) return <TileGrid rows={rows} />;
+function RowsView({ rows: raw, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
+  if (!collapse) return <TileGrid rows={raw} />;
+  const rows = withChecks(raw);
   const matched = rows.filter((r) => r.abnormal || KEY_RE.test(r.label));
   const key = matched.length ? matched : rows.slice(0, 4);
   const rest = rows.filter((r) => !key.includes(r));
@@ -247,7 +271,7 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
                             <h3 className="font-bold text-foreground break-words">{substance ?? param.parameterName}</h3>
                             {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
                           </div>
-                          <PassBadge rows={rows} />
+                          <PassBadge rows={withChecks(rows)} />
                         </div>
                         {i === 0 && param.remark && (
                           <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}</p>
