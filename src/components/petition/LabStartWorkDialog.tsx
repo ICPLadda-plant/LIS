@@ -74,7 +74,7 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
     [machines],
   );
   const groups = useMemo(
-    () => (petition ? buildSubstanceGroups(petition, commonNameToSlots) : []),
+    () => (petition ? buildSubstanceGroups(petition, commonNameToSlots, { labOnly: true }) : []),
     [petition, commonNameToSlots],
   );
 
