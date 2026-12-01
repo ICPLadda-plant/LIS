@@ -271,8 +271,8 @@ describe("LabTestingDetailPage", () => {
     expect(within(second).queryByDisplayValue("20.00")).not.toBeInTheDocument();
     const abamectinSummary = screen.getByRole("complementary", { name: "ABAMECTIN" });
     const emamectinSummary = screen.getByRole("complementary", { name: "EMAMECTIN" });
-    expect(within(within(abamectinSummary).getByText("Area Injection").closest("li")!).getByText("ครบแล้ว")).toBeInTheDocument();
-    expect(within(within(emamectinSummary).getByText("Area Injection").closest("li")!).getByText("ครบแล้ว")).toBeInTheDocument();
+    expect(within(within(abamectinSummary).getByText("Area Injection").closest("li")!).getByText(/^ครบ/)).toBeInTheDocument();
+    expect(within(within(emamectinSummary).getByText("Area Injection").closest("li")!).getByText(/^ครบ/)).toBeInTheDocument();
   });
 
   it("shows the FG %AI parameter for a production petition without an item code", async () => {

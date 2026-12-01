@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MediaThumbnails } from "@/components/lis/MediaThumbnails";
 import { cn } from "@/lib/utils";
+import { CCS_DIFFERENCE_LIMIT } from "@/lib/aiCalculation";
 import type { ApprovalFieldRow, ApprovalItemGroup } from "@/lib/qcApprovalRows";
 
 interface Props {
@@ -33,13 +34,18 @@ export function splitRowsBySubstance(rows: ApprovalFieldRow[]): { substance: str
 
 function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) {
   const pass = /^pass$/i.test(row.value.trim());
+  // หน้าออกผล: ค่าที่มีเกณฑ์/ผล Pass-Fail บอกสถานะ ผ่าน/ไม่ผ่าน
+  const judged = plain && !!row.value && (!!row.standardText || /^(pass|fail)$/i.test(row.value.trim()));
+  const aiOk = judged && !row.abnormal && /^%\s*AI/i.test(row.label);
   return (
-    <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5")}>
+    <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5", aiOk && "border-green-500/50 bg-green-50 dark:bg-green-950/20")}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-muted-foreground break-words">
           {row.label.replace(/\s*·\s*รายการที่ 1$/, "")}{row.unit ? ` (${row.unit})` : null}
         </p>
-        {row.abnormal ? (
+        {judged ? (
+          <Badge variant={row.abnormal ? "red-soft" : "green-soft"} className="shrink-0">{row.abnormal ? "ไม่ผ่าน" : "ผ่าน"}</Badge>
+        ) : row.abnormal ? (
           <Badge variant="red-soft" className="shrink-0 gap-1">
             <AlertTriangle className="h-3 w-3" /> ผิดปกติ
           </Badge>
@@ -47,13 +53,13 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
           <Badge variant="green-soft" className="shrink-0">ปกติ</Badge>
         )}
       </div>
-      <div className={cn("font-mono text-lg font-semibold break-words", row.abnormal ? "text-destructive" : pass ? "text-green-700 dark:text-green-300" : "text-foreground")}>
+      <div className={cn("font-mono text-lg font-semibold break-words", row.abnormal ? "text-destructive" : pass || aiOk ? "text-green-700 dark:text-green-300" : "text-foreground")}>
         {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
       </div>
       {row.standardText && (
         <p className="text-xs text-muted-foreground whitespace-pre-line break-words">เกณฑ์: {row.standardText}</p>
       )}
-      {row.statusText && <p className="text-xs text-amber-700 dark:text-amber-300">{row.statusText}</p>}
+      {row.statusText && <p className="text-xs font-medium text-orange-600 dark:text-orange-400">{row.statusText}</p>}
       {row.note && <p className="text-xs text-muted-foreground break-words">หมายเหตุ: {row.note}</p>}
     </div>
   );
@@ -71,7 +77,15 @@ const avgKey = (label: string) => {
   return m ? `${m[1].trim()} average`.toLowerCase() : null;
 };
 
-// ค่ารองใน "ดูรายละเอียดค่าทั้งหมด" — ตารางบรรทัดละค่า, ค่าย่อยรวมใต้ Average
+// บรรทัดที่รวมหลายค่า เรียงตามลำดับนี้ ที่เหลือบรรทัดละค่าต่อท้าย
+const LINES: [string, RegExp][] = [
+  ["เลขที่ Standard", /^เลขที่ Standard/i],
+  ["System suitability", /^Area (Average|%RSD)/i],
+  ["CCS", /^(Mid-level Standard Conc|CCS Conc|% Difference)/i],
+  ["% Sample", /^% Sample (Average|%RSD)/i],
+];
+
+// ค่ารองใน "ดูรายละเอียดค่าทั้งหมด" — ค่าที่เกี่ยวกันอยู่บรรทัดเดียว, ค่าย่อยรวมใต้ Average
 const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
   const avgLabels = new Set(all.map((r) => r.label.toLowerCase()).filter((l) => l.endsWith(" average")));
   const raws = new Map<string, string[]>();
@@ -81,6 +95,17 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
     raws.set(k, [...(raws.get(k) ?? []), r.value || "-"]);
     return false;
   });
+  const grouped = LINES.map(([title, re]) => ({ title, rows: rows.filter((r) => re.test(r.label)) })).filter((l) => l.rows.length);
+  const lines = [...grouped, ...rows.filter((r) => !grouped.some((l) => l.rows.includes(r))).map((r) => ({ title: "", rows: [r] }))];
+  const Value = ({ row }: { row: ApprovalFieldRow }) => (
+    <>
+      {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
+      {raws.get(row.label.toLowerCase()) && (
+        <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.join(" · ")}</p>
+      )}
+    </>
+  );
+  const name = (row: ApprovalFieldRow) => `${row.label}${row.unit ? ` (${row.unit})` : ""}`;
   return (
   <div className="overflow-x-auto">
     <table className="w-full text-sm">
@@ -92,17 +117,30 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
         </tr>
       </thead>
       <tbody className="divide-y divide-border">
-        {rows.map((row) => (
-          <tr key={row.key} className={cn(row.abnormal && "bg-destructive/5 text-destructive")}>
-            <td className="py-2 pr-3 break-words">{row.label}{row.unit ? ` (${row.unit})` : null}</td>
+        {lines.map(({ title, rows: line }) => (
+          <tr key={line[0].key} className={cn(line.some((r) => r.abnormal) && "bg-destructive/5 text-destructive")}>
+            <td className="py-2 pr-3 break-words align-top">{title || name(line[0])}</td>
             <td className="py-2 pr-3 font-mono">
-              {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
-              {raws.get(row.label.toLowerCase()) && (
-                <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.join(" · ")}</p>
+              {line.length === 1 ? <Value row={line[0]} /> : (
+                <div className="grid grid-cols-3 gap-x-6 gap-y-2">
+                  {line.map((r) => (
+                    <div key={r.key}>
+                      <p className="font-sans text-xs text-muted-foreground">{name(r)}</p>
+                      <Value row={r} />
+                    </div>
+                  ))}
+                </div>
               )}
             </td>
-            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words">
-              {[row.standardText, row.statusText, row.note].filter(Boolean).join(" · ") || "—"}
+            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words align-top space-y-1">
+              {line.some((r) => r.standardText || r.statusText || r.note) ? line.filter((r) => r.standardText || r.statusText || r.note).map((r) => (
+                <div key={r.key} className="flex items-center justify-end gap-2">
+                  <span>{line.length > 1 && r.standardText ? `${r.label} ` : ""}{[r.standardText, r.statusText, r.note].filter(Boolean).join(" · ")}</span>
+                  {r.standardText && r.value && (
+                    <Badge variant={r.abnormal ? "red-soft" : "green-soft"} className="shrink-0">{r.abnormal ? "ไม่ผ่าน" : "ผ่าน"}</Badge>
+                  )}
+                </div>
+              )) : "—"}
             </td>
           </tr>
         ))}
@@ -114,14 +152,46 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
 
 // ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
 const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
+const R_MIN = 0.995;
+// เกณฑ์ใบคำนวณ: Area %RSD ≤ 2, % Sample %RSD ≤ 5, |% Difference| ≤ CCS_DIFFERENCE_LIMIT
+const MAX_CHECKS: [RegExp, number, boolean?][] = [
+  [/^Area %RSD/i, 2],
+  [/^% Sample %RSD/i, 5],
+  [/^% Difference/i, CCS_DIFFERENCE_LIMIT, true],
+];
+
+/** ยุบ Control ต่ำสุด/สูงสุด เป็นเกณฑ์ของ Control Sample + ใส่เกณฑ์ r ≥ 0.995 และสถานะ CCS */
+function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
+  const lo = rows.find((r) => /^Control ช่วงต่ำสุด/.test(r.label));
+  const hi = rows.find((r) => /^Control ช่วงสูงสุด/.test(r.label));
+  if (lo && hi && !rows.some((r) => /^Control Sample/.test(r.label))) {
+    rows = [...rows, { ...lo, key: `${lo.key}__sample`, label: "Control Sample", value: "", mediaUrls: [] }];
+  }
+  // อุณหภูมิของค่า ถพ. ไม่แสดง (ยกเว้นผิดเกณฑ์)
+  return rows.filter((r) => r !== lo && r !== hi && !(/^อุณหภูมิ/.test(r.label) && !r.abnormal)).map((r) => {
+    const n = Number(r.value);
+    if (/^ค่าถพ/.test(r.label) && r.value && Number.isFinite(n)) return { ...r, value: n.toFixed(3) };
+    if (/^ค่า Correlation/.test(r.label) && r.value) return { ...r, standardText: `≥ ${R_MIN}`, abnormal: !(n >= R_MIN) };
+    if (/^Control Sample/.test(r.label) && lo && hi) {
+      return { ...r, standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
+    }
+    if (/^CCS Result/.test(r.label)) return { ...r, abnormal: r.abnormal || /^fail$/i.test(r.value.trim()) };
+    const max = MAX_CHECKS.find(([re]) => re.test(r.label));
+    if (max && r.value && Number.isFinite(n) && !r.standardText) {
+      return { ...r, standardText: `≤ ${max[1]}`, abnormal: r.abnormal || (max[2] ? Math.abs(n) : n) > max[1] };
+    }
+    return r;
+  });
+}
 // analysed params only (%AI/CCS/...), drops SG/temperature; none matched = show all
 export const analysedParams = (g: ApprovalItemGroup) => {
   const hit = g.params.filter((p) => p.rows.some((r) => KEY_RE.test(r.label)));
   return hit.length ? hit : g.params;
 };
 
-function RowsView({ rows, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
-  if (!collapse) return <TileGrid rows={rows} />;
+function RowsView({ rows: raw, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
+  if (!collapse) return <TileGrid rows={raw} />;
+  const rows = withChecks(raw);
   const matched = rows.filter((r) => r.abnormal || KEY_RE.test(r.label));
   const key = matched.length ? matched : rows.slice(0, 4);
   const rest = rows.filter((r) => !key.includes(r));
@@ -247,7 +317,7 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
                             <h3 className="font-bold text-foreground break-words">{substance ?? param.parameterName}</h3>
                             {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
                           </div>
-                          <PassBadge rows={rows} />
+                          <PassBadge rows={withChecks(rows)} />
                         </div>
                         {i === 0 && param.remark && (
                           <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}</p>
