@@ -101,14 +101,18 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
     <>
       {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
       {raws.get(row.label.toLowerCase()) && (
-        <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.join(" · ")}</p>
+        <p className="text-xs text-muted-foreground">
+          {raws.get(row.label.toLowerCase())!.map((v, i) => (
+            <span key={i} className="whitespace-nowrap">{i > 0 && " + "}ค่าที่ {i + 1}: {v} </span>
+          ))}
+        </p>
       )}
     </>
   );
   const name = (row: ApprovalFieldRow) => `${row.label}${row.unit ? ` (${row.unit})` : ""}`;
   return (
   <div className="overflow-x-auto">
-    <table className="w-full text-sm">
+    <table className="w-full text-sm [&_tbody_tr:last-child_td]:pb-0">
       <thead>
         <tr className="border-b border-border text-xs text-muted-foreground">
           <th className="py-2 pr-3 text-left font-medium">รายการ</th>
@@ -122,7 +126,7 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
             <td className="py-2 pr-3 break-words align-top">{title || name(line[0])}</td>
             <td className="py-2 pr-3 font-mono">
               {line.length === 1 ? <Value row={line[0]} /> : (
-                <div className="grid grid-cols-3 gap-x-6 gap-y-2">
+                <div className="grid grid-cols-[2fr_1fr_1fr] gap-x-12 gap-y-2">
                   {line.map((r) => (
                     <div key={r.key}>
                       <p className="font-sans text-xs text-muted-foreground">{name(r)}</p>
@@ -316,7 +320,7 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
                     const spec = rows.find((r) => /^%\s*AI/i.test(r.label))?.standardText;
                     const sub = [parts.length > 1 && `สารสำคัญที่ ${i + 1}`, spec && `ค่ามาตรฐาน ${spec}`].filter(Boolean).join(" · ");
                     return (
-                      <div key={`${x.seq}-${param.parameterId}-${substance ?? i}`} className="p-4 space-y-3">
+                      <div key={`${x.seq}-${param.parameterId}-${substance ?? i}`} className="px-4 pt-4 pb-2 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <h3 className="font-bold text-foreground break-words">{substance ?? param.parameterName}</h3>
