@@ -14,7 +14,7 @@ import { labReceivedBy } from "@/lib/receiveStatus";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import type { QCTestResult } from "@/types/petition.types";
 import { buildApprovalGroups } from "@/lib/qcApprovalRows";
-import LabResultGroups, { splitRowsBySubstance } from "@/components/petition/LabResultGroups";
+import LabResultGroups, { analysedParams, splitRowsBySubstance } from "@/components/petition/LabResultGroups";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useConfirm, releaseBodyPointerLock } from "@/context/ConfirmDialog";
@@ -193,10 +193,16 @@ export default function LabApprovalReviewPage() {
       [user?.name, user?.email].some((name) => name?.trim().toLowerCase() === analystName),
   );
   // นับผ่านต่อสาร (ยาผสมแยกสาร) แบบเดียวกับ section ในการ์ดผลการวิเคราะห์
-  const parts = groups.flatMap((g) => g.params.flatMap((p) => splitRowsBySubstance(p.rows)));
+  const parts = groups.flatMap((g) => analysedParams(g).flatMap((p) => splitRowsBySubstance(p.rows)));
   const passCount = parts.filter((s) => !s.rows.some((r) => r.abnormal)).length;
   const partNames = [...new Set(parts.map((s) => s.substance).filter(Boolean))].join(" และ ");
-  const analysts = new Set([petition.labCompletedBy, ...(petition.labCompletedSlips ?? []).map((s) => s.completedBy)].filter(Boolean)).size;
+  // ผู้บันทึกผลทุกคนของรายการ/ช่องที่แสดงอยู่ + ผู้ส่งผล
+  const shownKeys = new Set(groups.flatMap((g) => g.params.map((p) => `${g.seq}__${p.parameterId}`)));
+  const analysts = [...new Set([
+    ...results.filter((r) => shownKeys.has(`${r.itemSeq}__${r.parameterId}`)).flatMap((r) => [r.enteredBy?.name, r.updatedBy?.name]),
+    petition.labCompletedBy,
+    ...(petition.labCompletedSlips ?? []).filter((s) => groups.some((g) => s.itemSeqs.includes(g.seq))).map((s) => s.completedBy),
+  ].map((n) => n?.trim()).filter(Boolean))].join(", ") || "-";
   const pendingCount = slipMode ? waitingSlips.length : groups.length;
   const reviewFilled = isReviewFilled(currentReview);
   const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "-");
@@ -204,7 +210,7 @@ export default function LabApprovalReviewPage() {
   const kpis = [
     { label: "สถานะรวม", value: statusLabel, tone: petitionHasAbnormal ? "destructive" : "green" },
     { label: "ผลการตรวจ", value: `ผ่าน ${passCount} / ${parts.length}`, tone: passCount === parts.length ? "green" : "destructive" },
-    { label: "ผู้ตรวจวิเคราะห์", value: `${analysts} คน`, tone: "primary" },
+    { label: "ผู้ตรวจวิเคราะห์", value: analysts, tone: "primary" },
     { label: "รอการอนุมัติ", value: `${pendingCount} รายการ`, tone: "yellow" },
   ] as const;
   const toneClass = {
@@ -372,7 +378,7 @@ export default function LabApprovalReviewPage() {
               )}
 
               <div className="border-t border-border pt-3 text-xs text-muted-foreground space-y-0.5">
-                <p>ผู้ตรวจวิเคราะห์: {petition.labCompletedBy || "-"}</p>
+                <p>ผู้ตรวจวิเคราะห์: {analysts}</p>
                 <p>วันที่ตรวจ: {fmtDate(petition.labCompletedAt)}</p>
                 <p>ผู้อนุมัติ: {petition.labApprovedBy || "ยังไม่มีข้อมูล"}</p>
               </div>

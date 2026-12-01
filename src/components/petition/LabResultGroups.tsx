@@ -66,7 +66,12 @@ const TileGrid = ({ rows, plain }: { rows: ApprovalFieldRow[]; plain?: boolean }
 );
 
 // ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
-const KEY_RE = /^(%\s*AI|CCS|Correlation|Control)/i;
+const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
+// analysed params only (%AI/CCS/...), drops SG/temperature; none matched = show all
+export const analysedParams = (g: ApprovalItemGroup) => {
+  const hit = g.params.filter((p) => p.rows.some((r) => KEY_RE.test(r.label)));
+  return hit.length ? hit : g.params;
+};
 
 function RowsView({ rows, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
   if (!collapse) return <TileGrid rows={rows} />;
@@ -174,7 +179,8 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
               {g.unmatched ? (
                 <p className="p-4 text-sm text-muted-foreground italic">ไม่พบพารามิเตอร์ที่ตรงกับรายการทดสอบ</p>
               ) : (
-                g.params.flatMap((param) =>
+                // เฉพาะช่องที่มีค่าวิเคราะห์หลัก (%AI/CCS/...) — ไม่มีเลยค่อยแสดงทุกช่อง
+                analysedParams(g).flatMap((param) =>
                   splitRowsBySubstance(param.rows).map(({ substance, rows }, i, parts) => {
                     const spec = rows.find((r) => /^%\s*AI/i.test(r.label))?.standardText;
                     const sub = [parts.length > 1 && `สารสำคัญที่ ${i + 1}`, spec && `ค่ามาตรฐาน ${spec}`].filter(Boolean).join(" · ");
