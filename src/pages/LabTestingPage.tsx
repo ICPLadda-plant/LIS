@@ -177,7 +177,7 @@ export default function LabTestingPage() {
 
   // หัวหน้า assign แล้ว เจ้าหน้าที่ต้องกดรับงานก่อน จึงเริ่มนับเวลาวิเคราะห์
   const needsAccept = (p: Petition) =>
-    labWorkReceived(p) && !!p.assignedTo && !p.labCompletedAt
+    labWorkReceived(p) && (!!p.assignedTo || (isAdmin && !!p.adminOnly)) && !p.labCompletedAt
     // ผู้รับรายสารดูเฉพาะการเริ่มงานของตัวเอง (ผู้รับหลักยังไม่เริ่มก็เข้าไปคำนวณสารของตัวเองได้)
     && (isSecondaryAssignee(p, user)
       ? hasPendingOwnAccept(p, user)
