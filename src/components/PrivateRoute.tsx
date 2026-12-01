@@ -43,7 +43,19 @@ const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
     };
   }, []);
 
+  // GET /access-control ต้องมีผู้ใช้ที่ซิงก์แล้วและได้รับอนุมัติ ถ้าเรียกตอนยังไม่ล็อกอิน
+  // (หน้า /login) หรือยังซิงก์บัญชีไม่เสร็จ server จะตอบ 401/403 แล้วแจ้งเตือน admin
+  const identityReady =
+    DEV_MODE ||
+    (normalizeRoles(user).length > 0 &&
+      user?.status !== undefined &&
+      user?.status !== "inactive" &&
+      user?.approvalStatus !== "pending" &&
+      user?.approvalStatus !== "rejected" &&
+      !accessError);
+
   useEffect(() => {
+    if (!identityReady) return;
     let alive = true;
     if (!accessControl) {
       setMappingLoaded(false);
@@ -64,7 +76,7 @@ const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
     return () => {
       alive = false;
     };
-  }, [mappingVersion]);
+  }, [mappingVersion, identityReady]);
 
   if (DEV_MODE) {
     return <>{children}</>;

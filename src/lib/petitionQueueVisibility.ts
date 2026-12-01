@@ -2,6 +2,7 @@ import type { Petition } from '@/types/petition.types';
 import { isLabRecheckPending, labReceivedAt, qcReceivedAt } from './receiveStatus';
 import { hasLabTrack, requiresQcTrack } from './petitionRouting';
 import { isLabAwaitingSgConfirmation } from './sgConfirmation';
+import { itemSampleLabelNumbers } from './petitionSampler';
 
 const OPEN_TESTING_STATUSES: readonly Petition['status'][] = ['sampleSent', 'pendingReview', 'inProgress'];
 
@@ -91,7 +92,7 @@ export function isSendDateReached(petition: Petition, now: Date = new Date()): b
   return !day || day <= bangkokDayKey(now);
 }
 
-export type SendDayPetition = Petition & { sendDayKey?: string };
+export type SendDayPetition = Petition & { sendDayKey?: string; labLabelKey?: string };
 
 /**
  * แยกคำร้องเป็นหลาย card ตามวันที่ส่งตัวอย่าง: ตัวอย่างที่ส่งวันเดียวกันรวมใน card เดียว
@@ -118,4 +119,27 @@ export function splitPetitionBySendDay(petition: Petition): SendDayPetition[] {
 export function formatSendDayKey(day: string): string {
   const [y, m, d] = day.split('-');
   return d && m && y ? `${d}/${m}/${y}` : day;
+}
+
+/**
+ * หน้า Lab: แยก card ตามวันที่ส่ง แล้วแยกต่อตามเลขป้าย L (เช่น L167/L168 ส่งวันเดียวกันคนละ card)
+ * รายการที่ไม่มีเลข L อยู่กับ L แรกของวันนั้น
+ */
+export function splitPetitionBySendDayAndLabLabel(petition: Petition): SendDayPetition[] {
+  return splitPetitionBySendDay(petition).flatMap((card) => {
+    const items = card.items ?? [];
+    const byLabel = new Map<string, typeof items>();
+    items.forEach((item) => {
+      const label = itemSampleLabelNumbers(petition, item, ['lab'])[0] ?? '';
+      byLabel.set(label, [...(byLabel.get(label) ?? []), item]);
+    });
+    const labels = [...byLabel.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (labels.length <= 1) return [card];
+    const unlabeled = byLabel.get('') ?? [];
+    return labels.map((label, index) => ({
+      ...card,
+      items: index === 0 ? [...unlabeled, ...byLabel.get(label)!].sort((a, b) => a.seq - b.seq) : byLabel.get(label)!,
+      labLabelKey: label,
+    }));
+  });
 }

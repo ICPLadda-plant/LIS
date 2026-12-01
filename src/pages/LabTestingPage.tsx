@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react';
 import { deletePetition } from '@/hooks/usePetition';
-import { formatSendDayKey, isVisibleInAssignQueue, petitionSendDayKey, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
+import { formatSendDayKey, isVisibleInAssignQueue, petitionSendDayKey, splitPetitionBySendDayAndLabLabel, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import LabScanAcceptModal from '@/components/petition/LabScanAcceptModal';
 import LabStartWorkDialog from '@/components/petition/LabStartWorkDialog';
 import { isFreeAssignActive, type LabFreeAssignState } from '@/lib/labFreeAssign';
@@ -44,6 +44,7 @@ import StatusStepBadge from '@/components/lis/StatusStepBadge';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { isLabWorkAccepted, labReceivedAt, labReceivedBy, labTrackStatusBadge, labWorkReceived } from '@/lib/receiveStatus';
 import { normalizeRoles } from '@/lib/roles';
+import { toneBadge } from '@/lib/statusBadge';
 import { assigneeNamesForUser } from '@/lib/assignment';
 import { hasPendingOwnAccept, isPetitionAssignee, isSecondaryAssignee } from '@/lib/substanceAssignment';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
@@ -62,6 +63,24 @@ const labItemsFor = (petition: Petition) => (petition.items ?? []).filter(
   (item) => (isResearchAndDevelopmentPetition(petition) || shouldSendItemToLab(item))
     && !isItemLabelPending(petition, item, 'lab'),
 );
+
+// บันทึกผลทีละใบนำส่ง (เช่น L153 ก่อน L154): การ์ดที่ทุกรายการ Lab อยู่ในใบที่บันทึก/ออกผลแล้ว ถือว่าจบของการ์ดนั้น
+const slipSeqs = (petition: Petition, approvedOnly = false) => new Set((petition.labCompletedSlips ?? [])
+  .filter((s) => !approvedOnly || s.approvedAt)
+  .flatMap((s) => s.itemSeqs));
+const cardAllIn = (petition: Petition, seqs: Set<number>) => {
+  const items = labItemsFor(petition);
+  return items.length > 0 && items.every((item) => seqs.has(item.seq));
+};
+export const isCardLabSaved = (petition: Petition) => !!petition.labCompletedAt || cardAllIn(petition, slipSeqs(petition));
+export const isCardLabApproved = (petition: Petition) => !!petition.labApprovedAt || cardAllIn(petition, slipSeqs(petition, true));
+const cardStatusBadge = (petition: Petition) => {
+  if (!petition.labCompletedAt && !petition.labApprovedAt && petition.status !== 'approved' && petition.status !== 'rejected') {
+    if (isCardLabApproved(petition)) return toneBadge('warning', 'Lab ออกผลแล้ว');
+    if (isCardLabSaved(petition)) return toneBadge('warning', 'เจ้าหน้าที่บันทึกผลแล้วรออนุมัติ');
+  }
+  return labTrackStatusBadge(petition);
+};
 
 export default function LabTestingPage() {
   const navigate = useNavigate();
@@ -223,8 +242,8 @@ export default function LabTestingPage() {
     (b.sendDayKey ?? petitionSendDayKey(b) ?? '').localeCompare(a.sendDayKey ?? petitionSendDayKey(a) ?? '')
     || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
   const allPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
-    .flatMap(splitPetitionBySendDay)
-    .filter((p) => !p.labApprovedAt)
+    .flatMap(splitPetitionBySendDayAndLabLabel)
+    .filter((p) => !isCardLabApproved(p))
     // ตัวอย่างกลุ่มน้ำที่ QC ยังไม่ยืนยันค่า ถพ. ยังไม่ปล่อยมาให้ Lab
     .filter((p) => !isLabAwaitingSgConfirmation(p))
     .filter((p) => hasAssignableLabParameter(p, labParameters, groupMembership))
@@ -234,15 +253,15 @@ export default function LabTestingPage() {
     // ช่วงมอบหมายอิสระ งานที่ยังไม่รับตัวอย่างไปอยู่ในกล่อง "รอรับตัวอย่าง" แล้ว
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
-  const doneCount = allPetitions.filter((p) => !!p.labCompletedAt).length;
+  const doneCount = allPetitions.filter((p) => isCardLabSaved(p)).length;
   const isLabHead = isFullAccess;
   const isMine = (p: Petition) => isPetitionAssignee(p, user);
-  const activePetitions = allPetitions.filter((p) => !p.labCompletedAt);
+  const activePetitions = allPetitions.filter((p) => !isCardLabSaved(p));
   const mineCount = activePetitions.filter(isMine).length;
   const othersCount = activePetitions.length - mineCount;
   const petitions = allPetitions.filter((p) => {
-    if (tab === 'done') return !!p.labCompletedAt;
-    if (p.labCompletedAt) return false;
+    if (tab === 'done') return isCardLabSaved(p);
+    if (isCardLabSaved(p)) return false;
     if (!isLabHead) return true;
     return tab === 'others' ? !isMine(p) : isMine(p);
   });
@@ -250,7 +269,7 @@ export default function LabTestingPage() {
   const [abnormalMap, setAbnormalMap] = useState<Record<string, boolean>>({});
   // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
   const canChangeMachines = (p: Petition) =>
-    isLabWorkAccepted(p) && !p.labCompletedAt && labWorkReceived(p)
+    isLabWorkAccepted(p) && !isCardLabSaved(p) && labWorkReceived(p)
     && (isFullAccess || isPetitionAssignee(p, user));
 
   async function changeMachines(p: Petition, machines: PetitionAssignedMachine[]) {
@@ -467,11 +486,11 @@ export default function LabTestingPage() {
       className: 'align-top',
       card: 'status',
       cardCell: (p) => {
-        const b = labTrackStatusBadge(p);
+        const b = cardStatusBadge(p);
         return <StatusStepBadge label={b.label} variant={b.variant} status={p.status} />;
       },
       cell: (p) => {
-        const b = labTrackStatusBadge(p);
+        const b = cardStatusBadge(p);
         return (
           <div className="space-y-1">
             <StatusStepBadge label={b.label} variant={b.variant} status={p.status} />
@@ -551,13 +570,13 @@ export default function LabTestingPage() {
             )}
           <Button
             size="sm"
-            variant={p.labCompletedAt ? 'secondary' : 'primary'}
+            variant={isCardLabSaved(p) ? 'secondary' : 'primary'}
             onClick={(e) => {
               e.stopPropagation();
-              navigate(`/lab-testing/${p._id}`);
+              navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
             }}
           >
-            {p.labCompletedAt ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
+            {isCardLabSaved(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
           </Button>
           </div>
         ) : (
@@ -741,11 +760,11 @@ export default function LabTestingPage() {
         <ResponsiveDataTable
           columns={columns}
           data={petitions}
-          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}`}
+          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}:${p.labLabelKey ?? ''}`}
           isLoading={loading || !parametersLoaded}
           rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
           onRowClick={(p) => {
-            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`);
+            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
           }}
           emptyTitle="ไม่มีคำร้อง Lab ที่รอตรวจ"
         />

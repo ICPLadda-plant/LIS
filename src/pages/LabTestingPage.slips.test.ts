@@ -1,0 +1,34 @@
+import { describe, expect, it } from 'vitest';
+import type { Petition } from '@/types/petition.types';
+import { isCardLabApproved, isCardLabSaved } from './LabTestingPage';
+
+const card = (seq: number, slips: Petition['labCompletedSlips']) => ({
+  _id: 'p', status: 'inProgress', items: [{ seq, sendToLab: true }], labCompletedSlips: slips,
+}) as unknown as Petition;
+
+describe('LabTestingPage การ์ดตามใบนำส่ง', () => {
+  const slips = [{ slip: 'L153/69', itemSeqs: [1], completedAt: '2026-12-01' }];
+  it('การ์ด L153 บันทึกแล้ว → ย้ายไปแท็บเสร็จ, การ์ด L154 ยังทำต่อ', () => {
+    expect(isCardLabSaved(card(1, slips))).toBe(true);
+    expect(isCardLabSaved(card(2, slips))).toBe(false);
+  });
+  it('ออกผล L153 แล้ว → การ์ด L153 ออกจากหน้า Lab', () => {
+    expect(isCardLabApproved(card(1, slips))).toBe(false);
+    expect(isCardLabApproved(card(1, [{ ...slips[0], approvedAt: '2026-12-01' }]))).toBe(true);
+  });
+});
+
+describe('splitPetitionBySendDayAndLabLabel', () => {
+  it('L167/L168 ส่งวันเดียวกัน → แยก 2 การ์ด', async () => {
+    const { splitPetitionBySendDayAndLabLabel } = await import('@/lib/petitionQueueVisibility');
+    const p = {
+      _id: 'p', items: [
+        { seq: 1, batchNo: 'B-466', labelSampledDate: '2026-12-01T08:00:00+07:00', sendToLab: true },
+        { seq: 2, batchNo: 'B-467', labelSampledDate: '2026-12-01T08:00:00+07:00', sendToLab: true },
+      ],
+      sampleLabelNumbers: { year: 2569, lab: 'L167', groups: [{ key: 'B-466|', lab: 'L167' }, { key: 'B-467|', lab: 'L168' }] },
+    } as unknown as Petition;
+    const cards = splitPetitionBySendDayAndLabLabel(p);
+    expect(cards.map((c) => [c.labLabelKey, c.items.map((i) => i.seq)])).toEqual([['L167/69', [1]], ['L168/69', [2]]]);
+  });
+});
