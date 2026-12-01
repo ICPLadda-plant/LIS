@@ -292,6 +292,12 @@ describe("CoaCenterPage", () => {
     expect(screen.getByText("ชื่อสามัญซ้ำ 1 กลุ่ม")).toBeInTheDocument();
     expect(screen.getByText("Batch/วันที่ผลิตซ้ำ 1 กลุ่ม")).toBeInTheDocument();
     expect(screen.getByText("อนุมัติแล้ว 1 รายการ")).toBeInTheDocument();
+    expect(screen.getByText("งานที่ต้องดำเนินการ")).toBeInTheDocument();
+    expect(screen.getByText("ข้อมูลซ้ำที่ต้องตรวจสอบ")).toBeInTheDocument();
+    expect(screen.getByText("ภาพรวมเอกสาร")).toBeInTheDocument();
+    expect(screen.getByTestId("coa-action-required-section")).toBeInTheDocument();
+    expect(screen.getByTestId("coa-duplicate-check-section")).toBeInTheDocument();
+    expect(screen.getByTestId("coa-overview-section")).toBeInTheDocument();
     expect(screen.getAllByText("00022026 · P-2608-0002").length).toBeGreaterThan(0);
     expect(screen.getByText("00062026 · P-2608-0005")).toBeInTheDocument();
     expect(screen.getByText("แก้ไข Lot ใหม่")).toBeInTheDocument();

@@ -477,9 +477,15 @@ function CoaNotificationAlert({
             <p className="text-xs text-muted-foreground">เลือกดูรายการเพื่อดำเนินการต่อ หรือเทียบข้อมูลที่อาจซ้ำกัน</p>
           </div>
         </div>
-        <div className="mt-3 grid gap-3 xl:grid-cols-3">
+        {(pendingApprovalDocs.length > 0 || correctionDocs.length > 0 || duplicateRequestDocs.length > 0) && (
+          <section data-testid="coa-action-required-section" className="mt-4 space-y-2">
+            <div>
+              <h4 className="text-sm font-semibold text-foreground">งานที่ต้องดำเนินการ</h4>
+              <p className="text-xs text-muted-foreground">รายการที่ต้องเปิดตรวจ แก้ไข หรืออนุมัติต่อ</p>
+            </div>
+            <div className="grid gap-3 xl:grid-cols-3">
           {pendingApprovalDocs.length > 0 && (
-            <div className="rounded-md border bg-card p-3">
+            <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -492,7 +498,7 @@ function CoaNotificationAlert({
                   ดูรายการรออนุมัติ
                 </Button>
               </div>
-              <ul className="mt-3 space-y-2 text-xs text-foreground">
+              <ul className="mt-4 space-y-2 text-xs text-foreground">
                 {pendingApprovalPreviewDocs.map((doc) => (
                   <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
                     <div className="font-semibold">{coaNotificationLabel(doc)}</div>
@@ -506,7 +512,7 @@ function CoaNotificationAlert({
             </div>
           )}
           {correctionDocs.length > 0 && (
-            <div className="rounded-md border bg-card p-3">
+            <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -519,7 +525,7 @@ function CoaNotificationAlert({
                   ดูรายการต้องแก้ไข
                 </Button>
               </div>
-              <ul className="mt-3 space-y-2 text-xs text-foreground">
+              <ul className="mt-4 space-y-2 text-xs text-foreground">
                 {correctionPreviewDocs.map((doc) => (
                   <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
                     <div className="font-semibold">{coaNotificationLabel(doc)}</div>
@@ -531,7 +537,7 @@ function CoaNotificationAlert({
             </div>
           )}
           {duplicateRequestDocs.length > 0 && (
-            <div className="rounded-md border bg-card p-3">
+            <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -544,7 +550,7 @@ function CoaNotificationAlert({
                   ดูรายการใบซ้ำ
                 </Button>
               </div>
-              <ul className="mt-3 space-y-2 text-xs text-foreground">
+              <ul className="mt-4 space-y-2 text-xs text-foreground">
                 {duplicateRequestPreviewDocs.map((doc) => (
                   <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
                     <div className="font-semibold">{coaNotificationLabel(doc)}</div>
@@ -555,8 +561,18 @@ function CoaNotificationAlert({
               </ul>
             </div>
           )}
+            </div>
+          </section>
+        )}
+        {(duplicateCommonNameGroups.length > 0 || duplicateBatchProductionDateGroups.length > 0) && (
+          <section data-testid="coa-duplicate-check-section" className="mt-5 space-y-2 border-t pt-4">
+            <div>
+              <h4 className="text-sm font-semibold text-foreground">ข้อมูลซ้ำที่ต้องตรวจสอบ</h4>
+              <p className="text-xs text-muted-foreground">แยกตรวจชื่อสามัญ และคู่ Batch กับวันที่ผลิตก่อนใช้งาน</p>
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
           {duplicateCommonNameGroups.length > 0 && (
-            <div className="rounded-md border bg-card p-3">
+            <div className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -587,7 +603,7 @@ function CoaNotificationAlert({
             </div>
           )}
           {duplicateBatchProductionDateGroups.length > 0 && (
-            <div className="rounded-md border bg-card p-3">
+            <div className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -617,8 +633,18 @@ function CoaNotificationAlert({
               </details>
             </div>
           )}
+            </div>
+          </section>
+        )}
+        {(approvedDocs.length > 0 || dailyRequestSummaries.length > 0) && (
+          <section data-testid="coa-overview-section" className="mt-5 space-y-2 border-t pt-4">
+            <div>
+              <h4 className="text-sm font-semibold text-foreground">ภาพรวมเอกสาร</h4>
+              <p className="text-xs text-muted-foreground">สรุปเอกสารที่พร้อมใช้งาน และจำนวนคำขอรายวัน</p>
+            </div>
+            <div className="grid gap-3 lg:grid-cols-2">
           {approvedDocs.length > 0 && (
-            <div data-testid="coa-approved-summary" className="rounded-md border bg-card p-3">
+            <div data-testid="coa-approved-summary" className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                 <FileCheck2 className="h-4 w-4" />
                 สรุปข้อมูลที่ผ่านการอนุมัติ
@@ -651,7 +677,7 @@ function CoaNotificationAlert({
             </div>
           )}
           {dailyRequestSummaries.length > 0 && (
-            <div data-testid="coa-daily-request-summary" className="rounded-md border bg-card p-3">
+            <div data-testid="coa-daily-request-summary" className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                 <BellRing className="h-4 w-4" />
                 สรุปจำนวนคำขอแต่ละวัน
@@ -678,7 +704,9 @@ function CoaNotificationAlert({
               </details>
             </div>
           )}
-        </div>
+            </div>
+          </section>
+        )}
       </AlertDescription>
     </Alert>
   );
