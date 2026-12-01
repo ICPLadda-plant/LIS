@@ -16,7 +16,7 @@ import { isFieldAbnormal, expandFieldForItem, resolveFieldStandard, resolveStand
 import type { ConditionContext, ResolvedOutput, RenderFieldUnit } from '@/lib/parameterValidation';
 import { describeResolvedStandard, describeStandard, formatLabelToleranceRange, labelToleranceBadge } from '@/lib/standardOperators';
 import { cn } from '@/lib/utils';
-import { aiGridClass, aiSubstanceFromKey, calculateAi, calculatedAiFieldKind, findAiDensity, formatCalculatedAi } from '@/lib/aiCalculation';
+import { aiGridClass, aiSubstanceFromKey, calculateAi, calculatedAiFieldKind, findAiDensity, formatCalculatedAi, aiReportsTwoDecimals } from '@/lib/aiCalculation';
 import { TimerField } from '@/components/lis/TimerField';
 import { PhotoField } from '@/components/lis/PhotoField';
 import { PhaseBanner } from '@/components/lis/PhaseBanner';
@@ -1573,7 +1573,7 @@ export default function QCTestingDetailPage() {
                           field={effectiveField}
                           item={item}
                           itemGroupIds={idsFor(item)}
-                          value={aiFieldKind ? (calculatedAi?.[aiFieldKind] != null ? formatCalculatedAi(calculatedAi[aiFieldKind]) : aiFieldKind === 'ai' && calculatedAi?.sampleAverage != null ? '' : srcValues[unit.key] ?? '') : srcValues[unit.key] ?? ''}
+                          value={aiFieldKind ? (calculatedAi?.[aiFieldKind] != null ? formatCalculatedAi(calculatedAi[aiFieldKind], { twoDecimals: aiFieldKind === 'ai' && aiReportsTwoDecimals(item.commonName) }) : aiFieldKind === 'ai' && calculatedAi?.sampleAverage != null ? '' : srcValues[unit.key] ?? '') : srcValues[unit.key] ?? ''}
                           noteValue={srcValues[noteLabel] ?? ''}
                           hideStandard={(unit as { hiddenStandard?: boolean }).hiddenStandard === true}
                           saveInfo={saveInfoSrc?.[unit.key]}
@@ -1591,7 +1591,7 @@ export default function QCTestingDetailPage() {
                                 expandFieldForItem(candidate, item.commonName, { includeRestrictedStandards: canSeeRestrictedStandards, category: petitionCategory })
                                   .forEach((derivedUnit) => {
                                     const substance = aiSubstanceFromKey(derivedUnit.key);
-                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries), substance)[kind]));
+                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries), substance)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
                                   });
                               });
                             }
