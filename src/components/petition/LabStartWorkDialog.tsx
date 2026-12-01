@@ -22,6 +22,7 @@ import {
   buildSubstanceGroups,
   groupHasUnassignable,
   groupKeyOf,
+  baseGroupKey,
   sampleSeqLabel,
   type SubstanceGroup,
 } from '@/lib/labSubstanceGroups';
@@ -99,7 +100,7 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
   // ค่าตั้งต้นจากเครื่องที่บันทึกไว้แล้ว (เช่น Re-check): จับคู่แบบ first-fit กับ method ที่ต้องใช้เครื่อง
   function baselineForGroup(group: SubstanceGroup): Record<string, string> {
     const saved = (petition?.assignedMachines ?? []).filter(
-      (m) => groupKeyOf(m.sampleName ?? '', m.commonName ?? '') === group.groupKey,
+      (m) => groupKeyOf(m.sampleName ?? '', m.commonName ?? '') === baseGroupKey(group.groupKey),
     );
     const result: Record<string, string> = {};
     const used = new Set<string>();

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
 
@@ -18,24 +18,50 @@ type Props = {
   areaDerivedKeys?: { key: string; kind: "areaAverage" | "areaRsd" }[];
 };
 
+type Slot = { any?: string; bySubstance: Record<string, string> };
+type Daily = Record<string, Slot>;
+
 const baseLabel = (key: string) => key.split("::", 1)[0];
 const suffix = (key: string) => (key.includes("::") ? "::" + key.split("::")[1] : "");
 const AUTO = { autoFilled: true };
+const todayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 
-/** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3: ครั้งแรกของวันกรอกเอง รายการหรือสารถัดไปใช้ค่าที่กรอกไว้แล้ววันนี้ */
+// ค่าที่กรอกบนหน้าแล้ว (ยังไม่ต้องบันทึก) แชร์ให้ทุกก้อนบนหน้า เมื่อมีค่าใหม่จะแจ้งทุกก้อนให้เติมช่องที่ยังว่าง
+const local: { day: string; slots: Daily; version: number } = { day: "", slots: {}, version: 0 };
+const listeners = new Set<(v: number) => void>();
+function remember(label: string, substance: string, value: string, isArea: boolean) {
+  if (local.day !== todayKey()) { local.day = todayKey(); local.slots = {}; }
+  const slot = (local.slots[label] ??= { bySubstance: {} });
+  let changed = false;
+  if (!isArea && !slot.any) { slot.any = value; changed = true; }
+  if (substance && !slot.bySubstance[substance]) { slot.bySubstance[substance] = value; changed = true; }
+  return changed;
+}
+
+/** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3 / Control: กรอกครั้งแรกของวันเอง ก้อนหรือสารอื่นดึงค่าที่กรอกแล้วมาเติมให้ */
 export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "", areaDerivedKeys = [] }: Props) {
-  const done = useRef(false);
+  const [server, setServer] = useState<Daily | null>(null);
+  const [version, setVersion] = useState(local.version);
+  // ช่องที่ก้อนนี้เติมให้ไปแล้ว: ถ้าผู้ใช้ลบทิ้งเองจะไม่เติมซ้ำ
+  const filledRef = useRef(new Set<string>());
+  const name = commonName.trim().toLowerCase();
+  const subOf = (key: string, isArea: boolean) => (aiSubstanceFromKey(key) || (isArea ? name : "")).toLowerCase();
+
   useEffect(() => {
-    if (done.current) return;
-    done.current = true;
-    // ช่วง Control มาจากตารางเกณฑ์ตามชื่อยา จึงเติมได้ทันทีโดยไม่ต้องรอค่าของวัน
-    const missing = keys.filter((key) => {
-      if (!DAILY_CALIBRATION_LABELS.includes(baseLabel(key)) || String(values[key] ?? "").trim()) return false;
-      const bound = [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].indexOf(baseLabel(key));
-      const range = bound >= 0 ? controlRangeFor(aiSubstanceFromKey(key) || commonName) : undefined;
-      if (!range) return true;
-      onChange(key, range[bound], AUTO);
-      return false;
+    listeners.add(setVersion);
+    api.getDailyCalibration().catch(() => ({} as Daily)).then((d) => setServer(d ?? {}));
+    return () => { listeners.delete(setVersion); };
+  }, []);
+
+  // จดค่าที่กรอกไว้แล้วของก้อนนี้ แล้วแจ้งก้อนอื่น
+  useEffect(() => {
+    let changed = false;
+    keys.forEach((key) => {
+      const base = baseLabel(key);
+      const value = String(values[key] ?? "").trim();
+      if (!value || !DAILY_CALIBRATION_LABELS.includes(base)) return;
+      const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
+      if (remember(base, subOf(key, isArea), value, isArea)) changed = true;
     });
     if (!missing.length) return;
     api.getDailyCalibration().then((daily) => {

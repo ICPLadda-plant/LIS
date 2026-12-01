@@ -57,7 +57,7 @@ function sortAssignQueue(petitions: Petition[]): Petition[] {
 const formatThaiDate = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: 'numeric' })
     .format(new Date(iso));
-import { bangkokDayKey, isSendDateReached, isVisibleInAssignQueue, petitionSendDayKey, withItemsDueBy } from '@/lib/petitionQueueVisibility';
+import { bangkokDayKey, formatSendDayKey, isSendDateReached, isVisibleInAssignQueue, petitionSendDayKey, withItemsDueBy } from '@/lib/petitionQueueVisibility';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DEV_MODE, synthesizeDevAssignees } from '@/config/dev';
 import { isAssignedTo } from '@/lib/assignment';
@@ -1114,6 +1114,9 @@ function PetitionCard({
               </span>
               {sampleSeqLabel(group) && (
                 <span className="text-muted-foreground">#{sampleSeqLabel(group)}</span>
+              )}
+              {group.dayKey && (
+                <span className="text-muted-foreground">· ส่ง {formatSendDayKey(group.dayKey)}</span>
               )}
             </span>
           ))}
