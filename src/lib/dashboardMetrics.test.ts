@@ -479,6 +479,11 @@ describe("lab analyze worklist helpers", () => {
     expect(buildLabWorklist([split], "assignedToMe", { employeeId: "E9", name: "Z" }, NOW).map((p) => p._id)).toEqual(["split"]);
   });
 
+  it("treats น.ส. and นางสาว as the same person", () => {
+    const p = pet({ _id: "ns", status: "pending", assignedTo: { name: "น.ส.แก้ววิศา วาระเพียง" } as Petition["assignedTo"] });
+    expect(buildLabWorklist([p], "assignedToMe", { name: "นางสาวแก้ววิศา วาระเพียง" }, NOW).map((x) => x._id)).toEqual(["ns"]);
+  });
+
   it("buildLabWorklist returns my accepted in-progress lab work newest first", () => {
     expect(buildLabWorklist(list, "inProgress", { employeeId: "E1", name: "A" }, NOW).map((p) => p._id))
       .toEqual(["newer", "older"]);
