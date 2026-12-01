@@ -31,7 +31,8 @@ export function splitRowsBySubstance(rows: ApprovalFieldRow[]): { substance: str
   return [...bySubstance].map(([substance, rows]) => ({ substance, rows }));
 }
 
-function ResultTile({ row }: { row: ApprovalFieldRow }) {
+function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) {
+  const pass = /^pass$/i.test(row.value.trim());
   return (
     <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5")}>
       <div className="flex items-start justify-between gap-2">
@@ -42,11 +43,11 @@ function ResultTile({ row }: { row: ApprovalFieldRow }) {
           <Badge variant="red-soft" className="shrink-0 gap-1">
             <AlertTriangle className="h-3 w-3" /> ผิดปกติ
           </Badge>
-        ) : row.statusText ? null : (
+        ) : row.statusText || plain ? null : (
           <Badge variant="green-soft" className="shrink-0">ปกติ</Badge>
         )}
       </div>
-      <div className="font-mono text-lg font-semibold text-foreground break-words">
+      <div className={cn("font-mono text-lg font-semibold break-words", row.abnormal ? "text-destructive" : pass ? "text-green-700 dark:text-green-300" : "text-foreground")}>
         {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
       </div>
       {row.standardText && (
@@ -58,9 +59,9 @@ function ResultTile({ row }: { row: ApprovalFieldRow }) {
   );
 }
 
-const TileGrid = ({ rows }: { rows: ApprovalFieldRow[] }) => (
+const TileGrid = ({ rows, plain }: { rows: ApprovalFieldRow[]; plain?: boolean }) => (
   <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
-    {rows.map((row) => <ResultTile key={row.key} row={row} />)}
+    {rows.map((row) => <ResultTile key={row.key} row={row} plain={plain} />)}
   </div>
 );
 
@@ -74,11 +75,11 @@ function RowsView({ rows, collapse }: { rows: ApprovalFieldRow[]; collapse?: boo
   const rest = rows.filter((r) => !key.includes(r));
   return (
     <div className="space-y-3">
-      <TileGrid rows={key} />
+      <TileGrid rows={key} plain />
       {rest.length > 0 && (
         <details className="group">
-          <summary className="cursor-pointer text-sm font-medium text-primary">ดูรายละเอียดค่าทั้งหมด ({rest.length})</summary>
-          <div className="pt-3"><TileGrid rows={rest} /></div>
+          <summary className="cursor-pointer text-xs font-medium text-primary">ดูรายละเอียดค่าทั้งหมด ({rest.length})</summary>
+          <div className="pt-3"><TileGrid rows={rest} plain /></div>
         </details>
       )}
     </div>
@@ -98,6 +99,7 @@ const PassBadge = ({ rows }: { rows: ApprovalFieldRow[] }) =>
  * buildApprovalGroups (parameters ถูก scope ก่อนส่งเข้ามา ที่นี่แค่ render).
  */
 export default function LabResultGroups({ groups, renderGroupActions, collapseExtra }: Props) {
+  if (collapseExtra) return <CompactGroups groups={groups} />;
   return (
     <>
       {groups.map((g) => (
@@ -146,6 +148,57 @@ export default function LabResultGroups({ groups, renderGroupActions, collapseEx
             )}
           </CardContent>
         </Card>
+      ))}
+    </>
+  );
+}
+
+/** หน้าออกผล: หัวรายการ + การ์ด "ผลการวิเคราะห์" แบ่ง section ต่อสาร (ยาผสม) แสดงเฉพาะค่าหลัก */
+function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
+  return (
+    <>
+      {groups.map((g) => (
+        <section key={g.seq} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-foreground">รายการที่ {g.seq}: {g.sampleName}</h2>
+            {g.batchNo && <Badge variant="primary-soft">Batch: {g.batchNo}</Badge>}
+            {g.submissionNo && <Badge variant="primary-soft">ใบนำส่ง: {g.submissionNo}</Badge>}
+            {g.sampleId && <Badge variant="gray-soft" className="font-normal">{g.sampleId}</Badge>}
+          </div>
+          <Card className="overflow-hidden">
+            <CardHeader className="pb-3 border-b border-border">
+              <CardTitle className="text-base">ผลการวิเคราะห์</CardTitle>
+              <p className="text-xs text-muted-foreground">แสดงเฉพาะค่าหลักที่ใช้พิจารณาออกผล</p>
+            </CardHeader>
+            <CardContent className="p-0 divide-y divide-border">
+              {g.unmatched ? (
+                <p className="p-4 text-sm text-muted-foreground italic">ไม่พบพารามิเตอร์ที่ตรงกับรายการทดสอบ</p>
+              ) : (
+                g.params.flatMap((param) =>
+                  splitRowsBySubstance(param.rows).map(({ substance, rows }, i, parts) => {
+                    const spec = rows.find((r) => /^%\s*AI/i.test(r.label))?.standardText;
+                    const sub = [parts.length > 1 && `สารสำคัญที่ ${i + 1}`, spec && `ค่ามาตรฐาน ${spec}`].filter(Boolean).join(" · ");
+                    return (
+                      <div key={`${param.parameterId}-${substance ?? i}`} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="font-bold text-foreground break-words">{substance ?? param.parameterName}</h3>
+                            {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+                          </div>
+                          <PassBadge rows={rows} />
+                        </div>
+                        {i === 0 && param.remark && (
+                          <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}</p>
+                        )}
+                        <RowsView rows={rows} collapse />
+                      </div>
+                    );
+                  }),
+                )
+              )}
+            </CardContent>
+          </Card>
+        </section>
       ))}
     </>
   );

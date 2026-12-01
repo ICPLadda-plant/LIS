@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { FlaskConical, Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Circle } from "lucide-react";
+import { Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Circle, ArrowLeft } from "lucide-react";
 import LabReasonDialog from "@/components/petition/LabReasonDialog";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
@@ -14,13 +14,7 @@ import { labReceivedBy } from "@/lib/receiveStatus";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import type { QCTestResult } from "@/types/petition.types";
 import { buildApprovalGroups } from "@/lib/qcApprovalRows";
-import LabResultGroups from "@/components/petition/LabResultGroups";
-import LabCalculationForm, { hasCalculationData } from "@/components/petition/LabCalculationForm";
-import { buildLabResultReportPages } from "@/lib/labResultReport";
-import { buildLabCalculationPages } from "@/lib/labCalculation";
-import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecificGravity";
-import { standardNumbersForSubstance } from "@/lib/standardInUse";
-import type { StandardInUseItem } from "@/types/stock";
+import LabResultGroups, { splitRowsBySubstance } from "@/components/petition/LabResultGroups";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useConfirm, releaseBodyPointerLock } from "@/context/ConfirmDialog";
@@ -55,12 +49,6 @@ export default function LabApprovalReviewPage() {
   const { data: labRequests, refresh: refreshLabRequests } = useLabRequestsByPetition(id);
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [recheckOpen, setRecheckOpen] = useState(false);
-  // ผลที่เพิ่งบันทึกในหน้านี้ (คำร้องที่ไม่มีใบ L จะเก็บผลไว้ที่คำร้อง)
-  // ขวด standard ที่กำลังใช้งาน — เติมเลขที่ Standard ในใบคำนวณเมื่อยังไม่ได้บันทึก
-  const [standardsInUse, setStandardsInUse] = useState<StandardInUseItem[]>([]);
-  useEffect(() => {
-    api.getStandardsInUse().then((res) => setStandardsInUse(res?.items ?? [])).catch(() => {});
-  }, []);
   const [savedReview, setSavedReview] = useState<LabAgreementReview | null>(null);
   const currentReview = savedReview ?? currentAgreementReview(labRequests, petition?.labAgreementReview);
 
@@ -175,12 +163,6 @@ export default function LabApprovalReviewPage() {
   const waitingSeqs = new Set(waitingSlips.flatMap((s) => s.itemSeqs));
   const approvedSeqs = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
   const groups = slipMode ? allGroups.filter((g) => waitingSeqs.has(g.seq)) : allGroups.filter((g) => !approvedSeqs.has(g.seq));
-  // รายการที่มีค่าคำนวณ (Area Inj / % Sample) แสดงเป็นใบคำนวณผลวิเคราะห์ แบบเดียวกับหน้าผล Lab
-  const reportPages = buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership });
-  const densityOf = (seq: number) => resolveSpecificGravityForItem(results, petition.items, seq, findSgParameter(parameters));
-  const calcByGroup = groups.map((g) => ({ group: g, pages: buildLabCalculationPages(petition, reportPages, [g], densityOf).filter(hasCalculationData) }));
-  const tableGroups = calcByGroup.filter((c) => c.pages.length === 0).map((c) => c.group);
-  const calcPages = calcByGroup.flatMap((c) => c.pages);
   const myRoles = normalizeRoles(user);
   const ownSlip = (completedBy?: string) => {
     const name = completedBy?.trim().toLowerCase();
@@ -210,16 +192,20 @@ export default function LabApprovalReviewPage() {
     analystName &&
       [user?.name, user?.email].some((name) => name?.trim().toLowerCase() === analystName),
   );
-  const allRows = groups.flatMap((g) => g.params.flatMap((p) => p.rows));
-  const passCount = allRows.filter((r) => !r.abnormal).length;
+  // นับผ่านต่อสาร (ยาผสมแยกสาร) แบบเดียวกับ section ในการ์ดผลการวิเคราะห์
+  const parts = groups.flatMap((g) => g.params.flatMap((p) => splitRowsBySubstance(p.rows)));
+  const passCount = parts.filter((s) => !s.rows.some((r) => r.abnormal)).length;
+  const partNames = [...new Set(parts.map((s) => s.substance).filter(Boolean))].join(" และ ");
+  const analysts = new Set([petition.labCompletedBy, ...(petition.labCompletedSlips ?? []).map((s) => s.completedBy)].filter(Boolean)).size;
+  const pendingCount = slipMode ? waitingSlips.length : groups.length;
   const reviewFilled = isReviewFilled(currentReview);
   const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "-");
-  const statusLabel = petitionHasAbnormal ? "มีค่าผิดปกติ" : "พร้อมออกผล";
+  const statusLabel = petitionHasAbnormal ? "มีค่าผิดปกติ" : "พร้อมอนุมัติ";
   const kpis = [
     { label: "สถานะรวม", value: statusLabel, tone: petitionHasAbnormal ? "destructive" : "green" },
-    { label: "ผลการตรวจ", value: `ผ่าน ${passCount} / ${allRows.length}`, tone: passCount === allRows.length ? "green" : "destructive" },
-    { label: "ผู้วิเคราะห์", value: petition.labCompletedBy || "-", tone: "primary" },
-    { label: "รายการตัวอย่าง", value: `${groups.length} รายการ`, tone: "yellow" },
+    { label: "ผลการตรวจ", value: `ผ่าน ${passCount} / ${parts.length}`, tone: passCount === parts.length ? "green" : "destructive" },
+    { label: "ผู้ตรวจวิเคราะห์", value: `${analysts} คน`, tone: "primary" },
+    { label: "รอการอนุมัติ", value: `${pendingCount} รายการ`, tone: "yellow" },
   ] as const;
   const toneClass = {
     green: "border-t-green-600 text-green-700 dark:text-green-300",
@@ -228,27 +214,40 @@ export default function LabApprovalReviewPage() {
     yellow: "border-t-amber-500 text-amber-700 dark:text-amber-300",
   };
   const checklist = [
+    { ok: groups.length > 0, label: "ข้อมูลตัวอย่างครบถ้วน", hint: partNames ? `พบข้อมูล ${partNames}` : `${groups.length} รายการ` },
+    { ok: !petitionHasAbnormal, label: "ผลอยู่ในเกณฑ์", hint: `ผ่าน ${passCount} จาก ${parts.length} สาร` },
     { ok: reviewFilled, label: "ทบทวนข้อตกลงแล้ว", hint: reviewFilled ? "กรอกการทบทวนครบ" : "ต้องกรอกก่อนออกผล" },
-    { ok: !petitionHasAbnormal, label: "ผลอยู่ในเกณฑ์", hint: `ผ่าน ${passCount} จาก ${allRows.length} ค่า` },
     { ok: !isOwnAnalysis, label: "ผู้ออกผลไม่ใช่ผู้วิเคราะห์", hint: isOwnAnalysis ? "ต้องให้หัวหน้า Lab ท่านอื่นออกผล" : "ผ่าน" },
   ];
   const wholeBlocked = !slipMode && !canApproveLabWork(myRoles, isLabHeadTested(petition));
+  const startApprove = () => {
+    // ใบทบทวนกรอกครบแล้ว → ไปยืนยันออกผลเลย ไม่ต้องเปิดใบทบทวนซ้ำ
+    if (reviewFilled) { runApprove(); return; }
+    pendingApproveRef.current = true;
+    setReviewDialogOpen(true);
+  };
+  const showActions = canApproveLab && abnormalLoaded;
 
   return (
     <AppLayout title={petition.petitionNo}>
       <div className="space-y-6 pb-28 lg:pb-0">
         <PageHeader
-          onBack={() => navigate("/lab-approval")}
-          title={
-            <span className="inline-flex items-center gap-2">
-              <FlaskConical className="h-5 w-5 text-primary" />
-              ออกผล Lab {petition.petitionNo}
-            </span>
-          }
+          title="อนุมัติผลการตรวจ"
+          description={`ตรวจทานผลวิเคราะห์ก่อนอนุมัติและส่งต่อ · ${petition.petitionNo} · ผู้นำส่ง: ${petition.submittedBy?.name ?? "-"}`}
           actions={
-            <span className="text-sm text-muted-foreground">
-              ผู้นำส่ง: {petition.submittedBy?.name ?? "-"}
-            </span>
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" onClick={() => navigate("/lab-approval")} className="gap-1">
+                <ArrowLeft className="h-4 w-4" /> กลับรายการ
+              </Button>
+              {showActions && !slipMode && (<>
+                <Button variant="outline" size="sm" onClick={() => setRecheckOpen(true)} disabled={submitting} className="hidden lg:inline-flex border-destructive/40 text-destructive hover:bg-destructive/10">
+                  ส่งกลับแก้ไข
+                </Button>
+                <Button variant="primary" size="sm" onClick={startApprove} disabled={submitting || isOwnAnalysis || wholeBlocked} className="hidden lg:inline-flex">
+                  อนุมัติผล
+                </Button>
+              </>)}
+            </div>
           }
         />
 
@@ -275,14 +274,7 @@ export default function LabApprovalReviewPage() {
 
         <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] items-start">
           <div className="space-y-6 min-w-0">
-            {calcPages.length > 0 && (
-              <div className="space-y-6 overflow-x-auto">
-                {calcPages.map((page, i) => (
-                  <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
-                ))}
-              </div>
-            )}
-            <LabResultGroups groups={tableGroups} collapseExtra />
+            <LabResultGroups groups={groups} collapseExtra />
 
             <Card className="overflow-hidden">
               <CardHeader className="pb-3 bg-muted">
@@ -315,11 +307,11 @@ export default function LabApprovalReviewPage() {
           {/* แผงตรวจทานก่อนออกผล — desktop ติดขวา, mobile ปุ่มลอยล่างจอ */}
           <Card className="lg:sticky lg:top-4 overflow-hidden">
             <CardHeader className="pb-3 border-b border-border">
-              <CardTitle className="text-base">ตรวจทานก่อนออกผล</CardTitle>
+              <CardTitle className="text-base">ตรวจทานก่อนอนุมัติ</CardTitle>
             </CardHeader>
             <CardContent className="pt-4 space-y-4">
               <div className={cn("rounded-lg p-3", petitionHasAbnormal ? "bg-destructive/10" : "bg-primary/10")}>
-                <p className="text-xs text-muted-foreground">สถานะการออกผล</p>
+                <p className="text-xs text-muted-foreground">สถานะการอนุมัติ</p>
                 <p className={cn("text-lg font-bold inline-flex items-center gap-1.5", petitionHasAbnormal ? "text-destructive" : "text-primary")}>
                   {petitionHasAbnormal ? <AlertTriangle className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
                   {statusLabel}
@@ -338,7 +330,7 @@ export default function LabApprovalReviewPage() {
                 ))}
               </ul>
 
-              {canApproveLab && abnormalLoaded && (
+              {showActions && (
                 <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap justify-end gap-3 lg:static lg:z-auto lg:flex-col lg:p-0 lg:border-0 lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
                   {slipMode && waitingSlips.map((s) => (
                     <Button
@@ -359,12 +351,7 @@ export default function LabApprovalReviewPage() {
                   {!slipMode && (<>
                   <Button
                     variant="primary"
-                    onClick={() => {
-                      // ใบทบทวนกรอกครบแล้ว → ไปยืนยันออกผลเลย ไม่ต้องเปิดใบทบทวนซ้ำ
-                      if (reviewFilled) { runApprove(); return; }
-                      pendingApproveRef.current = true;
-                      setReviewDialogOpen(true);
-                    }}
+                    onClick={startApprove}
                     disabled={submitting || isOwnAnalysis || wholeBlocked}
                     className="gap-2 lg:w-full"
                   >
@@ -378,16 +365,16 @@ export default function LabApprovalReviewPage() {
                     className="gap-2 lg:w-full border-destructive/40 text-destructive hover:bg-destructive/10"
                   >
                     <RotateCcw className="h-4 w-4" />
-                    Re-check
+                    ส่งกลับแก้ไข (Re-check)
                   </Button>
                   </>)}
                 </div>
               )}
 
               <div className="border-t border-border pt-3 text-xs text-muted-foreground space-y-0.5">
-                <p>ผู้วิเคราะห์: {petition.labCompletedBy || "-"}</p>
-                <p>วันที่วิเคราะห์เสร็จ: {fmtDate(petition.labCompletedAt)}</p>
-                <p>ผู้ออกผล: {petition.labApprovedBy || "ยังไม่ออกผล"}</p>
+                <p>ผู้ตรวจวิเคราะห์: {petition.labCompletedBy || "-"}</p>
+                <p>วันที่ตรวจ: {fmtDate(petition.labCompletedAt)}</p>
+                <p>ผู้อนุมัติ: {petition.labApprovedBy || "ยังไม่มีข้อมูล"}</p>
               </div>
             </CardContent>
           </Card>
