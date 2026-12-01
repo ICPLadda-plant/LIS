@@ -321,7 +321,7 @@ const isStaleCalib = (doc, label, dayStart) => {
   return !at || new Date(at) < dayStart;
 };
 // ค่า r / Mid-level Standard / CCS Conc. ที่กรอกไว้แล้วในวันนี้ (เวลาไทย) — ครั้งแรกของวันต้องกรอกเอง
-// คืน { [label]: { any, bySubstance: { [สาร]: ค่า } } } โดยเลือกค่าแรกของวัน (ผลที่เริ่มกรอกวันนี้ เรียงเก่าสุดก่อน)
+// คืน { [label]: { any, bySubstance: { [สาร]: ค่า } } } โดยเลือกค่าล่าสุดของวัน
 router.get("/daily-calibration", async (req, res) => {
   try {
     const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
@@ -341,21 +341,30 @@ router.get("/daily-calibration", async (req, res) => {
       const names = new Map(petitions.flatMap((p) => (p.items || []).map((i) => [`${p._id}:${i.seq}`, i.commonName])));
       for (const d of docs) if (!d.commonName) d.commonName = names.get(`${d.petitionId}:${d.itemSeq}`) || "";
     }
-    const out = {};
+    // ใช้ค่าล่าสุดของวัน: เรียงตามเวลาที่กรอกแต่ละช่อง แล้วให้ค่าหลังทับค่าก่อน
+    const entries = [];
     for (const doc of docs) {
       for (const [key, raw] of Object.entries(flattenLegacyDottedValues(doc.values) || {})) {
         const value = String(raw ?? "").trim();
         if (!value) continue;
         if (isCalibLabel(key) && isStaleCalib(doc, key, dayStart)) continue;
+        const stamp = (doc.calibStamps || []).find((s) => s.label === key);
+        entries.push({ doc, key, value, at: new Date(stamp?.at ?? doc.enteredAt ?? 0).getTime() });
+      }
+    }
+    entries.sort((a, b) => a.at - b.at);
+    const out = {};
+    {
+      for (const { doc, key, value } of entries) {
         const [base, substance = ""] = key.split("::");
         const label = LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
         if (!label) continue;
         const slot = (out[label] ??= { bySubstance: {} });
         const isArea = AREA_LABELS.includes(label) || CONTROL_LABELS.includes(label) || label === "เลขที่ Standard";
         // Area Inj ต่างกันตามสาร → ไม่มีค่า any ใช้ได้เฉพาะสาร/ชื่อสามัญเดียวกัน
-        if (!isArea) slot.any ??= value;
+        if (!isArea) slot.any = value;
         const sub = (substance.trim() || (isArea ? String(doc.commonName ?? "").trim() : "")).toLowerCase();
-        if (sub) slot.bySubstance[sub] ??= value;
+        if (sub) slot.bySubstance[sub] = value;
       }
     }
     res.json(out);

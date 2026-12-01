@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { Button } from "@/components/ui/button";
 import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
 
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
@@ -32,9 +33,10 @@ const listeners = new Set<(v: number) => void>();
 function remember(label: string, substance: string, value: string, isArea: boolean) {
   if (local.day !== todayKey()) { local.day = todayKey(); local.slots = {}; }
   const slot = (local.slots[label] ??= { bySubstance: {} });
+  // ใช้ค่าที่กรอกล่าสุด: ค่าใหม่ทับค่าเดิม
   let changed = false;
-  if (!isArea && !slot.any) { slot.any = value; changed = true; }
-  if (substance && !slot.bySubstance[substance]) { slot.bySubstance[substance] = value; changed = true; }
+  if (!isArea && slot.any !== value) { slot.any = value; changed = true; }
+  if (substance && slot.bySubstance[substance] !== value) { slot.bySubstance[substance] = value; changed = true; }
   return changed;
 }
 
@@ -44,6 +46,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   const [version, setVersion] = useState(local.version);
   // ช่องที่ก้อนนี้เติมให้ไปแล้ว: ถ้าผู้ใช้ลบทิ้งเองจะไม่เติมซ้ำ
   const filledRef = useRef(new Set<string>());
+  // ค่าที่เห็นรอบก่อน: จดเฉพาะช่องที่ค่าเปลี่ยน ไม่ให้ค่าเก่าของก้อนอื่นทับค่าล่าสุด
+  const seenRef = useRef<Record<string, string>>({});
   const name = commonName.trim().toLowerCase();
   const subOf = (key: string, isArea: boolean) => (aiSubstanceFromKey(key) || (isArea ? name : "")).toLowerCase();
 
@@ -59,6 +63,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     keys.forEach((key) => {
       const base = baseLabel(key);
       const value = String(values[key] ?? "").trim();
+      if (seenRef.current[key] === value) return;
+      seenRef.current[key] = value;
       if (!value || !DAILY_CALIBRATION_LABELS.includes(base)) return;
       const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
       if (remember(base, subOf(key, isArea), value, isArea)) changed = true;
@@ -84,7 +90,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       else {
         const candidates = [aiSubstanceFromKey(key).toLowerCase(), isArea ? name : ""].filter(Boolean);
         const pick = (s?: Slot) => candidates.map((c) => s?.bySubstance?.[c]).find(Boolean) ?? (isArea ? undefined : s?.any);
-        value = pick(server[base]) ?? (local.day === todayKey() ? pick(local.slots[base]) : undefined);
+        // ค่าที่กรอกบนหน้านี้ใหม่กว่าค่าจากเซิร์ฟเวอร์ที่โหลดไว้ตอนเปิดหน้า
+        value = (local.day === todayKey() ? pick(local.slots[base]) : undefined) ?? pick(server[base]);
       }
       if (!value) return;
       filledRef.current.add(key);
@@ -106,5 +113,21 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [server, version, keys, values]);
-  return null;
+
+  // ล้างค่าประจำวันของก้อนนี้ให้กรอกใหม่ (ไม่เติมซ้ำ) ค่าที่กรอกใหม่จะถูกใช้กับก้อนถัดไป
+  const clear = () => {
+    keys.forEach((key) => { filledRef.current.add(key); onChange(key, ""); });
+    new Set(keys.filter((k) => [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].includes(baseLabel(k))).map(suffix)).forEach((sfx) => {
+      onChange(CCS_DIFFERENCE_LABEL + sfx, "");
+      onChange(CCS_RESULT_LABEL + sfx, "");
+    });
+    const areaSuffixes = new Set(keys.filter((k) => AREA_LABELS.includes(baseLabel(k))).map(suffix));
+    areaDerivedKeys.filter(({ key }) => areaSuffixes.has(suffix(key))).forEach(({ key }) => onChange(key, ""));
+  };
+  if (!keys.some((key) => String(values[key] ?? "").trim())) return null;
+  return (
+    <div className="flex justify-end">
+      <Button type="button" variant="outline" size="sm" onClick={clear}>ล้างค่า</Button>
+    </div>
+  );
 }
