@@ -45,7 +45,7 @@ import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { isLabWorkAccepted, labReceivedAt, labReceivedBy, labTrackStatusBadge, labWorkReceived } from '@/lib/receiveStatus';
 import { normalizeRoles } from '@/lib/roles';
 import { assigneeNamesForUser } from '@/lib/assignment';
-import { hasPendingOwnAccept, isPetitionAssignee } from '@/lib/substanceAssignment';
+import { hasPendingOwnAccept, isPetitionAssignee, isSecondaryAssignee } from '@/lib/substanceAssignment';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 import { isLabAwaitingSgConfirmation } from '@/lib/sgConfirmation';
@@ -178,7 +178,10 @@ export default function LabTestingPage() {
   // หัวหน้า assign แล้ว เจ้าหน้าที่ต้องกดรับงานก่อน จึงเริ่มนับเวลาวิเคราะห์
   const needsAccept = (p: Petition) =>
     labWorkReceived(p) && !!p.assignedTo && !p.labCompletedAt
-    && ((!isLabWorkAccepted(p) && (isFullAccess || isPetitionAssignee(p, user))) || hasPendingOwnAccept(p, user));
+    // ผู้รับรายสารดูเฉพาะการเริ่มงานของตัวเอง (ผู้รับหลักยังไม่เริ่มก็เข้าไปคำนวณสารของตัวเองได้)
+    && (isSecondaryAssignee(p, user)
+      ? hasPendingOwnAccept(p, user)
+      : !isLabWorkAccepted(p) && (isFullAccess || isPetitionAssignee(p, user)));
 
   // ผู้กดเริ่มงานเป็นคนเลือกเครื่องที่ใช้ (หัวหน้า assign แค่ผู้รับงาน)
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -206,6 +209,7 @@ export default function LabTestingPage() {
       setStartTarget(null);
       refresh();
       if (isAdmin) refreshAdminOnly();
+      navigate(`/lab-testing/${p._id}`);
     } catch (err: unknown) {
       toast.error((err as Error)?.message || 'เริ่มงานไม่สำเร็จ กรุณาลองใหม่');
     } finally {
