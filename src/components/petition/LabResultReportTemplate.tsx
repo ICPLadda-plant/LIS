@@ -4,6 +4,7 @@ import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
 // "Density (T30°C)" พิมพ์อุณหภูมิเป็นตัวห้อยตามตัวอย่างใบรายงาน
+
 function TestItem({ text }: { text: string }) {
   const m = /^(Density) \(T(.+)\)$/.exec(text);
   return m ? <>{m[1]} (T<sub>{m[2]}</sub>)</> : <>{text}</>;
@@ -11,38 +12,49 @@ function TestItem({ text }: { text: string }) {
 
 export const LAB_REPORT_CSS = `
 .lr-root, .lr-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
-.lr-page { width: 210mm; padding: 12mm; background: #fff; }
+/* ponytail: 283mm = A4 297mm ลบขอบกระดาษ default ของ print dialog (~6.35mm x2) กันล้นไปหน้า 2; ถ้าเนื้อหายาวเกินยังล้นได้ */
+.lr-page { width: 210mm; min-height: 283mm; padding: 10mm 12mm; background: #fff; display: flex; flex-direction: column; }
+.lr-page > .lr-results { flex: 1; }
+.lr-results thead tr { height: 1px; }
+.lr-dates { border: 0.8pt solid #000; }
+.lr-tbl.lr-dates td { border: 0; padding-top: 1.2mm; padding-bottom: 1.2mm; }
 .lr-page + .lr-page { margin-top: 6mm; page-break-before: always; break-before: page; }
 .lr-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 2.4mm; vertical-align: top; word-break: break-word; }
+.lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 1.6mm 2.4mm; vertical-align: top; word-break: break-word; line-height: 1.25; }
 .lr-nt { border-top: 0; }
+.lr-gap { margin-top: 1.5mm; }
 .lr-strong { font-weight: 700; }
 .lr-small { font-size: 9.5pt; line-height: 1.35; }
 .lr-center { text-align: center; }
 .lr-right { text-align: right; }
 .lr-italic { font-style: italic; }
-.lr-method { white-space: pre-line; }
+.lr-method { text-align: left; text-wrap: balance; }
+.lr-method-tech { text-align: left; }
 .lr-half { width: 50%; }
 .lr-logo { height: 16mm; margin-bottom: 1.5mm; }
 .lr-tbl td.lr-hd-mid { text-align: center; vertical-align: middle; font-weight: 700; font-size: 13pt; }
 .lr-title { text-align: center; font-weight: 700; font-size: 14pt; }
 .lr-results th { text-align: center; background: #f3f3f3; }
 .lr-muted { color: #555; }
-.lr-remark { margin-top: 5mm; font-size: 11pt; display: flex; gap: 1mm; }
+.lr-remark { margin-top: 3mm; font-size: 11pt; display: flex; gap: 1mm; }
   .lr-remark-fill { flex: 1; border-bottom: 1px dotted #000; min-height: 1em; }
   .lr-res { white-space: pre-line; }
-.lr-sign { margin-top: 10mm; text-align: center; font-size: 11pt; }
+.lr-sign { margin-top: 6mm; text-align: center; font-size: 11pt; }
 .lr-sigline { display: inline-block; border-bottom: 0.8pt dotted #000; min-width: 62mm; margin: 0 2mm; }
 .lr-sign-name { margin-top: 1mm; }
-.lr-sign-gap { margin-top: 8mm; }
-.lr-note { margin-top: 8mm; font-size: 9.5pt; }
+.lr-sign-gap { margin-top: 5mm; }
+.lr-note { margin-top: 5mm; font-size: 9.5pt; }
 .lr-note-ind { margin-left: 12mm; }
-.lr-foot { display: flex; justify-content: space-between; margin-top: 6mm; font-size: 9.5pt; color: #444; }
+.lr-foot { display: flex; justify-content: space-between; margin-top: 4mm; font-size: 9.5pt; color: #444; }
 @media screen { .lr-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
-.lr-root, .lr-root * { font-size: 12pt !important; }
-.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 10pt !important; }
-.lr-root .lr-header, .lr-root .lr-header * { font-size: 9pt !important; }
-.lr-root .lr-header td.lr-hd-mid { font-size: 10.5pt !important; }
+/* ponytail: ย่อตัวอักษรให้ใบปกติจบใน 1 หน้า A4 — ถ้าวิธีทดสอบยาวมากจนยังล้น ค่อยทำ auto-fit ตามความสูงจริง */
+.lr-root, .lr-root * { font-size: 13pt !important; }
+.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 11.5pt !important; }
+.lr-root .lr-header, .lr-root .lr-header * { font-size: 11pt !important; }
+.lr-root .lr-header td.lr-hd-mid { font-size: 12.5pt !important; }
+.lr-root td.lr-title { font-size: 14pt !important; padding-top: 2.4mm; padding-bottom: 2.4mm; }
+.lr-tbl td.lr-hd-no { position: relative; vertical-align: bottom; padding-top: 8mm; }
+.lr-hd-page { position: absolute; top: 2.4mm; right: 2.4mm; }
 .lr-root h1,
 .lr-root h2,
 .lr-root h3,
@@ -78,20 +90,27 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
                   </div>
                 </td>
                 <td className="lr-hd-mid">ห้องปฏิบัติการบริษัท ไอ ซี พี ลัดดา จำกัด</td>
-                <td style={{ width: "27%" }}>
-                  <div className="lr-right lr-small">หน้า {i + 1}/{pages.length}</div>
+                <td className="lr-hd-no" style={{ width: "27%" }}>
+                  {/* 1 ใบต่อ 1 ตัวอย่าง จึงเป็น 1/1 เสมอ */}
+                  <div className="lr-hd-page lr-small">หน้า 1/1</div>
                   <div className="lr-small">เลขที่รายงาน {page.reportNo}</div>
-                  <div className="lr-small">วันที่ {page.reportDate || "-"}</div>
+                  {/* วันที่ออกรายงาน = วันที่ทดสอบ */}
+                  <div className="lr-small">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
                 </td>
               </tr>
+            </tbody>
+          </table>
+
+          <table className="lr-tbl lr-gap">
+            <tbody>
               <tr>
-                <td colSpan={3} className="lr-title">รายงานผลการทดสอบ</td>
+                <td className="lr-title">รายงานผลการทดสอบ</td>
               </tr>
             </tbody>
           </table>
 
           {/* Customer + sample */}
-          <table className="lr-tbl lr-nt">
+          <table className="lr-tbl lr-gap">
             <tbody>
               <tr>
                 <td className="lr-half">
@@ -105,7 +124,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
                 <td className="lr-half">
                   <div className="lr-right lr-italic lr-small">ข้อมูลจากลูกค้า</div>
                   <div>ชื่อตัวอย่าง : {page.sample.name}</div>
-                  <div>แบทช์หมายเลข : {page.sample.batchNo}</div>
+                  <div>แบชนัมเบอร์ : {page.sample.batchNo}</div>
                   <div>วันที่ผลิต/นำเข้า : {page.sample.productionDate}</div>
                   <div>เลขที่ใบนำส่ง : {page.sample.submissionNo}</div>
                   <div>ผู้ผลิต/ผู้ขาย : {page.sample.manufacturer}</div>
@@ -115,7 +134,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
           </table>
 
           {/* Sample dates */}
-          <table className="lr-tbl lr-nt">
+          <table className="lr-tbl lr-gap lr-dates">
             <tbody>
               <tr>
                 <td className="lr-half">เลขที่ตัวอย่าง : {page.sample.sampleNo}</td>
@@ -143,14 +162,17 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
             </thead>
             <tbody>
               {page.rows.length ? (
-                page.rows.map((r, ri) => (
-                  <tr key={ri}>
-                    <td className="lr-center"><TestItem text={r.testItem} /></td>
-                    <td className="lr-center lr-res"><PrintMediaValue value={r.result} /></td>
-                    <td className="lr-center">{r.criteria}</td>
-                    <td className="lr-center lr-method">{r.method}</td>
-                  </tr>
-                ))
+                // ทุกสาร (ยาผสม +) และ Density พิมพ์ต่อบรรทัดในแถวเดียวกัน ไม่ขีดเส้นแบ่ง; วิธีทดสอบซ้ำแสดงครั้งเดียว
+                <tr>
+                  <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}><TestItem text={r.testItem} /></div>)}</td>
+                  <td className="lr-center lr-res">{page.rows.map((r, ri) => <div key={ri}><PrintMediaValue value={r.result} /></div>)}</td>
+                  <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}>{r.criteria || "\u00a0"}</div>)}</td>
+                  {/* ponytail: บรรทัดแรก = เทคนิค (GC/HPLC) จัดกลาง ที่เหลือ = อ้างอิง จัดเต็มบรรทัด; ถ้าสารเดียวมีหลายวิธีให้แยก technique/reference ใน data */}
+                  <td className="lr-method">{[...new Set(page.rows.map((r) => r.method).filter(Boolean))].map((m) => {
+                    const [tech, ...ref] = m.split("\n");
+                    return <div key={m}><div className="lr-method-tech">{tech}</div>{ref.length > 0 && <div>{ref.join(" ")}</div>}</div>;
+                  })}</td>
+                </tr>
               ) : (
                 <tr>
                   <td colSpan={4} className="lr-center lr-muted">ไม่พบผลทดสอบฝั่ง Lab</td>

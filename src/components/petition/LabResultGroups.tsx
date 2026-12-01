@@ -1,23 +1,157 @@
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MediaThumbnails } from "@/components/lis/MediaThumbnails";
 import { cn } from "@/lib/utils";
-import type { ApprovalItemGroup } from "@/lib/qcApprovalRows";
+import type { ApprovalFieldRow, ApprovalItemGroup } from "@/lib/qcApprovalRows";
 
 interface Props {
   groups: ApprovalItemGroup[];
   /** ปุ่ม/สถานะเพิ่มเติมที่หัวการ์ดของแต่ละรายการ (เช่น อนุมัติรายรายการ) */
   renderGroupActions?: (group: ApprovalItemGroup) => ReactNode;
+  /** แสดงเฉพาะค่าหลัก (+ค่าผิดปกติ) ที่เหลือพับไว้ใน "ดูรายละเอียดค่าทั้งหมด" */
+  collapseExtra?: boolean;
 }
 
+// ชื่อสารท้ายช่วงแรกของ label เช่น "Area Inj.1 — ABAMECTIN · รายการที่ 1"
+const SUBSTANCE_RE = /\s+—\s+([^—]+)$/;
+
+/** ยาผสม (มี ≥2 สาร) → แยกแถวเป็นกลุ่มต่อสาร และตัดชื่อสารออกจาก label; ยาเดี่ยวคืนกลุ่มเดียว */
+export function splitRowsBySubstance(rows: ApprovalFieldRow[]): { substance: string | null; rows: ApprovalFieldRow[] }[] {
+  const bySubstance = new Map<string | null, ApprovalFieldRow[]>();
+  rows.forEach((row) => {
+    const [head, ...rest] = row.label.split(" · ");
+    const name = head.match(SUBSTANCE_RE)?.[1].trim() ?? null;
+    const label = name ? [head.replace(SUBSTANCE_RE, ""), ...rest].join(" · ") : row.label;
+    bySubstance.set(name, [...(bySubstance.get(name) ?? []), { ...row, label }]);
+  });
+  const names = [...bySubstance.keys()].filter(Boolean);
+  if (names.length < 2) return [{ substance: null, rows }];
+  return [...bySubstance].map(([substance, rows]) => ({ substance, rows }));
+}
+
+function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) {
+  const pass = /^pass$/i.test(row.value.trim());
+  return (
+    <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5")}>
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-xs text-muted-foreground break-words">
+          {row.label}{row.unit ? ` (${row.unit})` : null}
+        </p>
+        {row.abnormal ? (
+          <Badge variant="red-soft" className="shrink-0 gap-1">
+            <AlertTriangle className="h-3 w-3" /> ผิดปกติ
+          </Badge>
+        ) : row.statusText || plain ? null : (
+          <Badge variant="green-soft" className="shrink-0">ปกติ</Badge>
+        )}
+      </div>
+      <div className={cn("font-mono text-lg font-semibold break-words", row.abnormal ? "text-destructive" : pass ? "text-green-700 dark:text-green-300" : "text-foreground")}>
+        {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
+      </div>
+      {row.standardText && (
+        <p className="text-xs text-muted-foreground whitespace-pre-line break-words">เกณฑ์: {row.standardText}</p>
+      )}
+      {row.statusText && <p className="text-xs text-amber-700 dark:text-amber-300">{row.statusText}</p>}
+      {row.note && <p className="text-xs text-muted-foreground break-words">หมายเหตุ: {row.note}</p>}
+    </div>
+  );
+}
+
+const TileGrid = ({ rows, plain }: { rows: ApprovalFieldRow[]; plain?: boolean }) => (
+  <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
+    {rows.map((row) => <ResultTile key={row.key} row={row} plain={plain} />)}
+  </div>
+);
+
+// "Area Inj.1" / "% Sample 2" -> "area average"
+const avgKey = (label: string) => {
+  const m = label.match(/^(.+?)\s*(?:Inj\.?\s*)?\d+$/i);
+  return m ? `${m[1].trim()} average`.toLowerCase() : null;
+};
+
+// ค่ารองใน "ดูรายละเอียดค่าทั้งหมด" — ตารางบรรทัดละค่า, ค่าย่อยรวมใต้ Average
+const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
+  const avgLabels = new Set(all.map((r) => r.label.toLowerCase()).filter((l) => l.endsWith(" average")));
+  const raws = new Map<string, string[]>();
+  const rows = all.filter((r) => {
+    const k = avgKey(r.label);
+    if (!k || !avgLabels.has(k)) return true;
+    raws.set(k, [...(raws.get(k) ?? []), r.value || "-"]);
+    return false;
+  });
+  return (
+  <div className="overflow-x-auto">
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="border-b border-border text-xs text-muted-foreground">
+          <th className="py-2 pr-3 text-left font-medium">รายการ</th>
+          <th className="py-2 pr-3 text-left font-medium">ค่า</th>
+          <th className="py-2 text-right font-medium">เกณฑ์ / หมายเหตุ</th>
+        </tr>
+      </thead>
+      <tbody className="divide-y divide-border">
+        {rows.map((row) => (
+          <tr key={row.key} className={cn(row.abnormal && "bg-destructive/5 text-destructive")}>
+            <td className="py-2 pr-3 break-words">{row.label}{row.unit ? ` (${row.unit})` : null}</td>
+            <td className="py-2 pr-3 font-mono">
+              {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
+              {raws.get(row.label.toLowerCase()) && (
+                <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.join(" · ")}</p>
+              )}
+            </td>
+            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words">
+              {[row.standardText, row.statusText, row.note].filter(Boolean).join(" · ") || "—"}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  );
+};
+
+// ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
+const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
+// analysed params only (%AI/CCS/...), drops SG/temperature; none matched = show all
+export const analysedParams = (g: ApprovalItemGroup) => {
+  const hit = g.params.filter((p) => p.rows.some((r) => KEY_RE.test(r.label)));
+  return hit.length ? hit : g.params;
+};
+
+function RowsView({ rows, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
+  if (!collapse) return <TileGrid rows={rows} />;
+  const matched = rows.filter((r) => r.abnormal || KEY_RE.test(r.label));
+  const key = matched.length ? matched : rows.slice(0, 4);
+  const rest = rows.filter((r) => !key.includes(r));
+  return (
+    <div className="space-y-3">
+      <TileGrid rows={key} plain />
+      {rest.length > 0 && (
+        <details className="group">
+          <summary className="cursor-pointer text-xs font-medium text-primary">ดูรายละเอียดค่าทั้งหมด ({rest.length})</summary>
+          <div className="pt-2"><RowsTable rows={rest} /></div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const PassBadge = ({ rows }: { rows: ApprovalFieldRow[] }) =>
+  rows.some((r) => r.abnormal) ? (
+    <Badge variant="red-soft" className="gap-1"><AlertTriangle className="h-3 w-3" /> มีค่าผิดปกติ</Badge>
+  ) : (
+    <Badge variant="green-soft" className="gap-1"><CheckCircle2 className="h-3 w-3" /> ผ่านเกณฑ์</Badge>
+  );
+
 /**
- * ตารางสรุปผลการทดสอบแบบ read-only (ช่อง/ค่าที่บันทึก/เกณฑ์/สถานะ/หมายเหตุ) ต่อรายการตัวอย่าง.
+ * สรุปผลการทดสอบแบบ read-only เป็นการ์ดย่อยต่อช่อง (ยาผสมแยกการ์ดต่อสาร) ต่อรายการตัวอย่าง.
  * ใช้ร่วมกันระหว่างหน้าออกผล Lab และ dialog ดูรายละเอียดผล Lab — โครงสร้าง groups มาจาก
  * buildApprovalGroups (parameters ถูก scope ก่อนส่งเข้ามา ที่นี่แค่ render).
  */
-export default function LabResultGroups({ groups, renderGroupActions }: Props) {
+export default function LabResultGroups({ groups, renderGroupActions, collapseExtra }: Props) {
+  if (collapseExtra) return <CompactGroups groups={groups} />;
   return (
     <>
       {groups.map((g) => (
@@ -39,66 +173,85 @@ export default function LabResultGroups({ groups, renderGroupActions }: Props) {
             ) : (
               g.params.map((param) => (
                 <div key={param.parameterId} className="space-y-2">
-                  <h3 className="text-sm font-semibold text-foreground border-b border-border pb-1">{param.parameterName}</h3>
+                  <div className="flex items-center justify-between gap-2 border-b border-border pb-1">
+                    <h3 className="text-sm font-semibold text-foreground">{param.parameterName}</h3>
+                    {collapseExtra && <PassBadge rows={param.rows} />}
+                  </div>
                   {param.remark && (
                     <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
                       <span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}
                     </p>
                   )}
-                  <div className="overflow-x-auto">
-                    <table className="w-full text-sm table-fixed">
-                      <colgroup>
-                        <col style={{ width: "24%" }} />
-                        <col style={{ width: "16%" }} />
-                        <col style={{ width: "26%" }} />
-                        <col style={{ width: "14%" }} />
-                        <col style={{ width: "20%" }} />
-                      </colgroup>
-                      <thead className="text-left text-xs text-muted-foreground">
-                        <tr>
-                          <th className="py-1 pr-3 font-medium">ช่อง</th>
-                          <th className="py-1 pr-3 font-medium">ค่าที่บันทึก</th>
-                          <th className="py-1 pr-3 font-medium">เกณฑ์มาตรฐาน</th>
-                          <th className="py-1 pr-3 font-medium">สถานะ</th>
-                          <th className="py-1 font-medium">หมายเหตุ</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {param.rows.map((row) => (
-                          <tr key={row.key} className={cn("border-t border-border align-top", row.abnormal && "bg-destructive/10")}>
-                            <td className="py-1.5 pr-3 break-words">
-                              {row.label}{row.unit ? <span className="text-muted-foreground"> ({row.unit})</span> : null}
-                            </td>
-                            <td className="py-1.5 pr-3 font-mono font-semibold break-words">
-                              {row.mediaUrls && row.mediaUrls.length > 0 ? (
-                                <MediaThumbnails urls={row.mediaUrls} />
-                              ) : (
-                                row.value || "-"
-                              )}
-                            </td>
-                            <td className="py-1.5 pr-3 text-muted-foreground break-words whitespace-pre-line">{row.standardText || "-"}</td>
-                            <td className="py-1.5 pr-3">
-                              {row.abnormal ? (
-                                <span className="inline-flex items-center gap-1 text-destructive">
-                                  <AlertTriangle className="h-3.5 w-3.5" /> ผิดปกติ
-                                </span>
-                              ) : row.statusText ? (
-                                <span className="text-amber-700 dark:text-amber-300">{row.statusText}</span>
-                              ) : (
-                                <span className="text-green-700 dark:text-green-300">ปกติ</span>
-                              )}
-                            </td>
-                            <td className="py-1.5 text-muted-foreground break-words">{row.note || "-"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                  {splitRowsBySubstance(param.rows).map(({ substance, rows }, _i, parts) =>
+                    parts.length === 1 ? (
+                      <RowsView key="all" rows={rows} collapse={collapseExtra} />
+                    ) : (
+                      <div key={substance ?? "common"} className="rounded-lg border bg-muted/30 p-3 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant={substance ? "primary-soft" : "gray-soft"}>{substance ? `สาร: ${substance}` : "ช่องรวม"}</Badge>
+                          {collapseExtra && <PassBadge rows={rows} />}
+                        </div>
+                        <RowsView rows={rows} collapse={collapseExtra} />
+                      </div>
+                    ),
+                  )}
                 </div>
               ))
             )}
           </CardContent>
         </Card>
+      ))}
+    </>
+  );
+}
+
+/** หน้าออกผล: หัวรายการ + การ์ด "ผลการวิเคราะห์" แบ่ง section ต่อสาร (ยาผสม) แสดงเฉพาะค่าหลัก */
+function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
+  return (
+    <>
+      {groups.map((g) => (
+        <section key={g.seq} className="space-y-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-bold text-foreground">รายการที่ {g.seq}: {g.sampleName}</h2>
+            {g.batchNo && <Badge variant="primary-soft">Batch: {g.batchNo}</Badge>}
+            {g.submissionNo && <Badge variant="primary-soft">ใบนำส่ง: {g.submissionNo}</Badge>}
+            {g.sampleId && <Badge variant="gray-soft" className="font-normal">{g.sampleId}</Badge>}
+          </div>
+          <Card className="overflow-hidden">
+            <CardHeader className="pb-3 border-b border-border">
+              <CardTitle className="text-base">ผลการวิเคราะห์</CardTitle>
+              <p className="text-xs text-muted-foreground">แสดงเฉพาะค่าหลักที่ใช้พิจารณาออกผล</p>
+            </CardHeader>
+            <CardContent className="p-0 divide-y divide-border">
+              {g.unmatched ? (
+                <p className="p-4 text-sm text-muted-foreground italic">ไม่พบพารามิเตอร์ที่ตรงกับรายการทดสอบ</p>
+              ) : (
+                // เฉพาะช่องที่มีค่าวิเคราะห์หลัก (%AI/CCS/...) — ไม่มีเลยค่อยแสดงทุกช่อง
+                analysedParams(g).flatMap((param) =>
+                  splitRowsBySubstance(param.rows).map(({ substance, rows }, i, parts) => {
+                    const spec = rows.find((r) => /^%\s*AI/i.test(r.label))?.standardText;
+                    const sub = [parts.length > 1 && `สารสำคัญที่ ${i + 1}`, spec && `ค่ามาตรฐาน ${spec}`].filter(Boolean).join(" · ");
+                    return (
+                      <div key={`${param.parameterId}-${substance ?? i}`} className="p-4 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <h3 className="font-bold text-foreground break-words">{substance ?? param.parameterName}</h3>
+                            {sub && <p className="text-xs text-muted-foreground">{sub}</p>}
+                          </div>
+                          <PassBadge rows={rows} />
+                        </div>
+                        {i === 0 && param.remark && (
+                          <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}</p>
+                        )}
+                        <RowsView rows={rows} collapse />
+                      </div>
+                    );
+                  }),
+                )
+              )}
+            </CardContent>
+          </Card>
+        </section>
       ))}
     </>
   );

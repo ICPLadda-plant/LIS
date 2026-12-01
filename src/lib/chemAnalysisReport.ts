@@ -19,6 +19,8 @@ export interface ChemReportSample {
 }
 
 export interface ChemReportSheet {
+  /** เลขรันรายวันมุมขวาบน (ลำดับที่ Lab รับตัวอย่างในวันนั้น) */
+  runNo?: string;
   customer: {
     recipientName: string;
     department: string;
@@ -174,6 +176,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
 
     sheets.push({
+      runNo: clean(petition.labDailyRunNo),
       customer: {
         recipientName: clean(first.customer.name),
         department: clean(first.customer.department),
