@@ -101,7 +101,11 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
     <>
       {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
       {raws.get(row.label.toLowerCase()) && (
-        <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.map((v, i) => `ค่าที่ ${i + 1}: ${v}`).join(" · ")}</p>
+        <p className="text-xs text-muted-foreground">
+          {raws.get(row.label.toLowerCase())!.map((v, i) => (
+            <span key={i} className="whitespace-nowrap">{i > 0 && " + "}ค่าที่ {i + 1}: {v} </span>
+          ))}
+        </p>
       )}
     </>
   );
