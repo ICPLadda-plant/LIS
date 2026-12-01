@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react';
 import { deletePetition } from '@/hooks/usePetition';
-import { formatSendDayKey, isVisibleInAssignQueue, petitionSendDayKey, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
+import { formatSendDayKey, isVisibleInAssignQueue, petitionSendDayKey, splitPetitionBySendDayAndLabLabel, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import LabScanAcceptModal from '@/components/petition/LabScanAcceptModal';
 import LabStartWorkDialog from '@/components/petition/LabStartWorkDialog';
 import { isFreeAssignActive, type LabFreeAssignState } from '@/lib/labFreeAssign';
@@ -242,7 +242,7 @@ export default function LabTestingPage() {
     (b.sendDayKey ?? petitionSendDayKey(b) ?? '').localeCompare(a.sendDayKey ?? petitionSendDayKey(a) ?? '')
     || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
   const allPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
-    .flatMap(splitPetitionBySendDay)
+    .flatMap(splitPetitionBySendDayAndLabLabel)
     .filter((p) => !isCardLabApproved(p))
     // ตัวอย่างกลุ่มน้ำที่ QC ยังไม่ยืนยันค่า ถพ. ยังไม่ปล่อยมาให้ Lab
     .filter((p) => !isLabAwaitingSgConfirmation(p))
@@ -760,7 +760,7 @@ export default function LabTestingPage() {
         <ResponsiveDataTable
           columns={columns}
           data={petitions}
-          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}`}
+          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}:${p.labLabelKey ?? ''}`}
           isLoading={loading || !parametersLoaded}
           rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
           onRowClick={(p) => {

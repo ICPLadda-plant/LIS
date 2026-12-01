@@ -17,3 +17,18 @@ describe('LabTestingPage การ์ดตามใบนำส่ง', () => {
     expect(isCardLabApproved(card(1, [{ ...slips[0], approvedAt: '2026-12-01' }]))).toBe(true);
   });
 });
+
+describe('splitPetitionBySendDayAndLabLabel', () => {
+  it('L167/L168 ส่งวันเดียวกัน → แยก 2 การ์ด', async () => {
+    const { splitPetitionBySendDayAndLabLabel } = await import('@/lib/petitionQueueVisibility');
+    const p = {
+      _id: 'p', items: [
+        { seq: 1, batchNo: 'B-466', labelSampledDate: '2026-12-01T08:00:00+07:00', sendToLab: true },
+        { seq: 2, batchNo: 'B-467', labelSampledDate: '2026-12-01T08:00:00+07:00', sendToLab: true },
+      ],
+      sampleLabelNumbers: { year: 2569, lab: 'L167', groups: [{ key: 'B-466|', lab: 'L167' }, { key: 'B-467|', lab: 'L168' }] },
+    } as unknown as Petition;
+    const cards = splitPetitionBySendDayAndLabLabel(p);
+    expect(cards.map((c) => [c.labLabelKey, c.items.map((i) => i.seq)])).toEqual([['L167/69', [1]], ['L168/69', [2]]]);
+  });
+});
