@@ -2606,6 +2606,12 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
             ) : (
               <>
               {/* ใบนำส่งของตัวเองกรอกครบ = ปุ่ม "บันทึก" ปิดผลใบนั้น (ไม่ใช่บันทึกแบบร่าง) แล้วการ์ดย้ายไปแท็บเสร็จแล้ว */}
+              {multiSlip && !petition.labCompletedAt && savedSlips.has(activeSlip) ? (
+              <Button variant="outline" disabled className="gap-2">
+                <CheckCircle2 className="h-4 w-4" />
+                บันทึกใบนำส่ง {activeSlip} แล้ว
+              </Button>
+              ) : (
               <Button
                 variant={isComplete || canSaveSlip ? 'primary' : 'outline'}
                 onClick={isComplete ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
@@ -2615,6 +2621,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
                 {isComplete || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
               </Button>
+              )}
               </>
             )}
           </div>
