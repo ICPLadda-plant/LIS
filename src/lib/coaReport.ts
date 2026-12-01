@@ -74,10 +74,10 @@ function isBromadiolone0005CommonName(commonName?: string): boolean {
   return /^BROMADIOLONE\s+0\.005%(?:\s|$)/.test(normalizeCommonName(commonName));
 }
 
-/** ใช้แบบฟอร์ม FM-QP-07-08-001 (ใบรายงานผลการทดสอบแบบเก่า): Cyper… ที่มีคำว่า TECH และ FIPRONIL 5% SC */
+/** ใช้แบบฟอร์ม FM-QP-07-08-001 (ใบรายงานผลการทดสอบแบบเก่า): Cyper… ที่ไม่มีคำว่า TECH และ FIPRONIL 5% SC */
 export function isLabTestReportCommonName(commonName?: string): boolean {
   const name = normalizeCommonName(commonName);
-  if (/CYPER/.test(name) && /\bTECH/.test(name)) return true;
+  if (/CYPER/.test(name) && !/\bTECH/.test(name)) return true;
   return /^FIPRONIL\s*5\s*%.*\bSC$/.test(name);
 }
 

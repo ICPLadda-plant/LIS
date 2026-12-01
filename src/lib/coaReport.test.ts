@@ -333,7 +333,7 @@ describe("buildCoaReportPages", () => {
     expect(pages[0].samples[0].waxBlockSizeCriteria).toBe("23.50-26.00 g");
   });
 
-  it.each(["CYPERMETHRIN TECH", "Alpha-Cypermethrin 95% Tech", "cypermethrin 92% technical", "FIPRONIL 5% SC", "Fipronil 5 % W/V SC"])(
+  it.each(["CYPERMETHRIN 35% EC", "Alpha-Cypermethrin 10% EC", "cypermethrin 25% w/v ec", "FIPRONIL 5% SC", "Fipronil 5 % W/V SC"])(
     "uses the FM-QP-07-08-001 lab test report form for %s",
     (commonName) => {
       expect(isLabTestReportCommonName(commonName)).toBe(true);
@@ -342,7 +342,7 @@ describe("buildCoaReportPages", () => {
     },
   );
 
-  it.each(["CYPERMETHRIN 35% EC", "FIPRONIL 50% SC", "FIPRONIL 0.3% GR", "FIPRONIL 5% EC", "Permethrin TECH"])(
+  it.each(["CYPERMETHRIN TECH", "Cypermethrin 92% Technical", "FIPRONIL 50% SC", "FIPRONIL 0.3% GR", "FIPRONIL 5% EC", "Permethrin TECH"])(
     "keeps %s off the lab test report form",
     (commonName) => {
       expect(isLabTestReportCommonName(commonName)).toBe(false);

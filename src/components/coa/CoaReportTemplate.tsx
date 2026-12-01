@@ -323,7 +323,7 @@ function blankDash(value?: string) {
   return value && value !== "-" ? value : "";
 }
 
-/** แบบฟอร์ม FM-QP-07-08-001 ใบรายงานผลการทดสอบ (ใช้กับ Cyper… TECH และ FIPRONIL 5% SC) */
+/** แบบฟอร์ม FM-QP-07-08-001 ใบรายงานผลการทดสอบ (ใช้กับ Cyper… ที่ไม่มี TECH และ FIPRONIL 5% SC) */
 function LabTestReportCoaPage({ page, index, total }: { page: CoaReportPage; index: number; total: number }) {
   const sample = page.samples[0];
   const rows = (sample?.rows || []).filter((row) => !/date\s*of\s*analysis/i.test(row.testItem || ""));
