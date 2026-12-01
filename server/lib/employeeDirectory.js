@@ -8,7 +8,8 @@ let cache = { rows: null, at: 0, pending: null };
 
 // ponytail: in-memory per process; move to shared cache if server scales out.
 async function fetchRows() {
-  if (cache.rows && Date.now() - cache.at < CACHE_TTL_MS) return cache.rows;
+  const fresh = cache.rows && Date.now() - cache.at < CACHE_TTL_MS;
+  if (fresh) return cache.rows;
   cache.pending ||= (async () => {
     try {
       const response = await fetch(EMPLOYEE_API_URL, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
@@ -23,7 +24,8 @@ async function fetchRows() {
       throw err;
     }
   })();
-  return cache.pending;
+  // มีรายชื่อเก่าอยู่แล้ว: ตอบทันที แล้วอัปเดตเบื้องหลัง ไม่ให้ผู้ใช้รอ HR
+  return cache.rows || cache.pending;
 }
 
 // Fetch the HR webhook and return active monthly employees (all departments),
