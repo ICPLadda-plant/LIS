@@ -15,6 +15,12 @@ import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import type { QCTestResult } from "@/types/petition.types";
 import { buildApprovalGroups } from "@/lib/qcApprovalRows";
 import LabResultGroups from "@/components/petition/LabResultGroups";
+import LabCalculationForm, { hasCalculationData } from "@/components/petition/LabCalculationForm";
+import { buildLabResultReportPages } from "@/lib/labResultReport";
+import { buildLabCalculationPages } from "@/lib/labCalculation";
+import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecificGravity";
+import { standardNumbersForSubstance } from "@/lib/standardInUse";
+import type { StandardInUseItem } from "@/types/stock";
 import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useConfirm, releaseBodyPointerLock } from "@/context/ConfirmDialog";
@@ -49,6 +55,11 @@ export default function LabApprovalReviewPage() {
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
   const [recheckOpen, setRecheckOpen] = useState(false);
   // ผลที่เพิ่งบันทึกในหน้านี้ (คำร้องที่ไม่มีใบ L จะเก็บผลไว้ที่คำร้อง)
+  // ขวด standard ที่กำลังใช้งาน — เติมเลขที่ Standard ในใบคำนวณเมื่อยังไม่ได้บันทึก
+  const [standardsInUse, setStandardsInUse] = useState<StandardInUseItem[]>([]);
+  useEffect(() => {
+    api.getStandardsInUse().then((res) => setStandardsInUse(res?.items ?? [])).catch(() => {});
+  }, []);
   const [savedReview, setSavedReview] = useState<LabAgreementReview | null>(null);
   const currentReview = savedReview ?? currentAgreementReview(labRequests, petition?.labAgreementReview);
 
@@ -163,6 +174,12 @@ export default function LabApprovalReviewPage() {
   const waitingSeqs = new Set(waitingSlips.flatMap((s) => s.itemSeqs));
   const approvedSeqs = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
   const groups = slipMode ? allGroups.filter((g) => waitingSeqs.has(g.seq)) : allGroups.filter((g) => !approvedSeqs.has(g.seq));
+  // รายการที่มีค่าคำนวณ (Area Inj / % Sample) แสดงเป็นใบคำนวณผลวิเคราะห์ แบบเดียวกับหน้าผล Lab
+  const reportPages = buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership });
+  const densityOf = (seq: number) => resolveSpecificGravityForItem(results, petition.items, seq, findSgParameter(parameters));
+  const calcByGroup = groups.map((g) => ({ group: g, pages: buildLabCalculationPages(petition, reportPages, [g], densityOf).filter(hasCalculationData) }));
+  const tableGroups = calcByGroup.filter((c) => c.pages.length === 0).map((c) => c.group);
+  const calcPages = calcByGroup.flatMap((c) => c.pages);
   const myRoles = normalizeRoles(user);
   const ownSlip = (completedBy?: string) => {
     const name = completedBy?.trim().toLowerCase();
@@ -262,7 +279,14 @@ export default function LabApprovalReviewPage() {
             </CardContent>
         </Card>
 
-        <LabResultGroups groups={groups} />
+        {calcPages.length > 0 && (
+          <div className="space-y-6 overflow-x-auto">
+            {calcPages.map((page, i) => (
+              <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
+            ))}
+          </div>
+        )}
+        <LabResultGroups groups={tableGroups} />
 
         {/* แผงตัดสิน — fixed bottom (เฉพาะผู้มีสิทธิ์ออกผล Lab) */}
         {canApproveLab && abnormalLoaded && (
