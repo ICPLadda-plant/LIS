@@ -474,6 +474,11 @@ describe("lab analyze worklist helpers", () => {
       .toEqual(["newer", "not-progress", "older"]);
   });
 
+  it("buildLabWorklist includes work assigned to me per substance", () => {
+    const split = pet({ _id: "split", status: "pending", substanceAssignments: [{ groupKey: "1", employeeId: "E9", name: "Z" }] as Petition["substanceAssignments"] });
+    expect(buildLabWorklist([split], "assignedToMe", { employeeId: "E9", name: "Z" }, NOW).map((p) => p._id)).toEqual(["split"]);
+  });
+
   it("buildLabWorklist returns my accepted in-progress lab work newest first", () => {
     expect(buildLabWorklist(list, "inProgress", { employeeId: "E1", name: "A" }, NOW).map((p) => p._id))
       .toEqual(["newer", "older"]);
