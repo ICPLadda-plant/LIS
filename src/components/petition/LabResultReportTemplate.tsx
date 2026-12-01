@@ -111,7 +111,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
                 <td className="lr-half">
                   <div className="lr-right lr-italic lr-small">ข้อมูลจากลูกค้า</div>
                   <div>ชื่อตัวอย่าง : {page.sample.name}</div>
-                  <div>แบทช์หมายเลข : {page.sample.batchNo}</div>
+                  <div>แบชนัมเบอร์ : {page.sample.batchNo}</div>
                   <div>วันที่ผลิต/นำเข้า : {page.sample.productionDate}</div>
                   <div>เลขที่ใบนำส่ง : {page.sample.submissionNo}</div>
                   <div>ผู้ผลิต/ผู้ขาย : {page.sample.manufacturer}</div>

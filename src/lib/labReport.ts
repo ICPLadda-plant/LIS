@@ -245,7 +245,7 @@ export function buildLabReportPages(
     const group = groupBySeq.get(item.seq);
     const requesterName = cleanText(requester?.fullName) || cleanText(petition.submittedBy?.name) || DASH;
     return {
-      reportNo: lr?.labRequestNo || petition.petitionNo,
+      reportNo: item.labReportNo || lr?.labRequestNo || petition.petitionNo,
       reportDate: reportedDate || DASH,
       customer: {
         name: requesterName,

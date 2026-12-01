@@ -64,6 +64,7 @@ export interface PetitionItem {
   sampleName: string;
   commonName?: string;
   batchNo: string;
+  labReportNo?: string;
   lotNo?: string;
   productionDate?: string | null;
   submissionNo?: string;

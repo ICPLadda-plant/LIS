@@ -7,6 +7,7 @@ const PetitionItemSchema = new mongoose.Schema(
     sampleName: { type: String, required: true },
     commonName: String,
     batchNo: String,
+    labReportNo: String, // เลขที่รายงานผล 10 หลัก กำหนดตอนหัวหน้า Lab ออกผล
     lotNo: String,
     productionDate: String,
     submissionNo: String,
