@@ -405,7 +405,7 @@ describe("BalanceRoomPage", () => {
     expect(screen.getAllByRole("button", { name: /แก้ไขค่า Control/ })).toHaveLength(2);
   });
 
-  it("warns on an individual value but only blocks saving when the mean exceeds control limits", async () => {
+  it("marks out-of-control values red but still allows saving", async () => {
     apiMock.getBalanceControlConfigs.mockResolvedValue([
       { scaleId: "scale-1", brand: "", model: "", weightCode: "", nominal: 10, mean: 10, sd: 0.01, updatedDate: "2026-11-17" },
       { scaleId: "scale-1", brand: "", model: "", weightCode: "", nominal: 500, mean: 500, sd: 0.01, updatedDate: "2026-11-17" },
@@ -424,11 +424,12 @@ describe("BalanceRoomPage", () => {
     const [first10] = screen.getAllByPlaceholderText("ครั้งที่ 1");
     fireEvent.change(first10, { target: { value: "10.05" } });
     await waitFor(() => expect(first10).toHaveAttribute("aria-invalid", "true"));
-    expect(screen.getAllByText(/ระบบจะตัดสินจากค่าเฉลี่ย/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/ยังกดบันทึกได้/).length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /บันทึกผล Calibrate/ })).toBeEnabled();
 
     fireEvent.change(first10, { target: { value: "10.10" } });
-    await waitFor(() => expect(screen.getByRole("button", { name: /บันทึกผล Calibrate/ })).toBeDisabled());
+    await waitFor(() => expect(first10).toHaveAttribute("aria-invalid", "true"));
+    expect(screen.getByRole("button", { name: /บันทึกผล Calibrate/ })).toBeEnabled();
 
     fireEvent.change(first10, { target: { value: "10.00" } });
     await waitFor(() => expect(first10).toHaveAttribute("aria-invalid", "false"));
