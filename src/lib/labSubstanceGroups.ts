@@ -3,6 +3,7 @@ import { readSlotMethods, type MethodDoc } from '@/lib/methodRegistry';
 import type { Petition, PetitionItem } from '@/types/petition.types';
 import { toDayKey } from '@/lib/petitionQueueVisibility';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
+import { itemSampleLabelNumbers } from '@/lib/petitionSampler';
 
 // One substance within a commonName (split by "+"), with the AND-set of method
 // codes the simple-method config assigned to it. `methods.length === 0` means
@@ -15,6 +16,7 @@ export type SubstanceSlot = {
 export type SubstanceGroup = {
   groupKey: string;       // `${sampleName.lower}||${commonName.lower}`
   dayKey?: string;        // วันที่ส่ง (เฉพาะคำร้องที่ตัวอย่างส่งคนละวัน)
+  labLabel?: string;      // เลขป้าย L (เฉพาะเมื่อวันเดียวกันมีหลายเลข L — แยกการ์ด/ผู้รับต่อเลข L)
   sampleName: string;
   commonName: string;
   items: PetitionItem[];
@@ -45,10 +47,11 @@ export function groupKeyOf(sampleName: string, commonName: string): string {
 }
 
 const DAY_KEY_SEPARATOR = '@@';
+const LABEL_KEY_SEPARATOR = '##';
 
-/** groupKey ที่ตัดส่วนวันที่ส่งออก (ใช้เทียบกับ groupKeyOf) */
+/** groupKey ที่ตัดส่วนวันที่ส่ง/เลข L ออก (ใช้เทียบกับ groupKeyOf) */
 export function baseGroupKey(groupKey: string): string {
-  return groupKey.split(DAY_KEY_SEPARATOR)[0];
+  return groupKey.split(DAY_KEY_SEPARATOR)[0].split(LABEL_KEY_SEPARATOR)[0];
 }
 
 // Sample-number label for a substance group, e.g. items with seq 1 and 2 → "1+2".
@@ -104,19 +107,36 @@ export function buildSubstanceGroups(
   const includeItem = (item: PetitionItem) => !options.labOnly || research || shouldSendItemToLab(item);
   const days = [...new Set(allItems.map((item) => toDayKey(item.labelSampledDate)).filter((d): d is string => Boolean(d)))].sort();
   const splitByDay = days.length > 1;
+  const labLabelOf = (item: PetitionItem) => itemSampleLabelNumbers(petition, item, ['lab'])[0] ?? '';
+  const dayOf = (item: PetitionItem) => (splitByDay ? (toDayKey(item.labelSampledDate) ?? days[0]) : undefined);
+  // แยกตามเลข L เฉพาะวัน/สารที่มีหลายเลข L — คำร้องที่วันละเลข L เดียว groupKey เหมือนเดิม (ไม่กระทบที่ assign ไว้)
+  const labelsByBucket = new Map<string, Set<string>>();
+  allItems.forEach((item) => {
+    if (!includeItem(item)) return;
+    const bucket = `${groupKeyOf(item.sampleName ?? '', item.commonName ?? '')}${DAY_KEY_SEPARATOR}${dayOf(item) ?? ''}`;
+    const set = labelsByBucket.get(bucket) ?? new Set<string>();
+    set.add(labLabelOf(item));
+    labelsByBucket.set(bucket, set);
+  });
   allItems.forEach((item) => {
     if (!includeItem(item)) return;
     const sampleName = (item.sampleName ?? '').trim();
     const commonName = (item.commonName ?? '').trim();
     // ส่งคนละวันแยกกลุ่ม เพื่อ assign คนละวันได้; รายการไม่มีวันที่ส่งรวมกับวันแรก
-    const dayKey = splitByDay ? (toDayKey(item.labelSampledDate) ?? days[0]) : undefined;
-    const key = dayKey ? `${groupKeyOf(sampleName, commonName)}${DAY_KEY_SEPARATOR}${dayKey}` : groupKeyOf(sampleName, commonName);
+    const dayKey = dayOf(item);
+    const base = groupKeyOf(sampleName, commonName);
+    const label = labLabelOf(item);
+    const splitByLabel = (labelsByBucket.get(`${base}${DAY_KEY_SEPARATOR}${dayKey ?? ''}`)?.size ?? 0) > 1;
+    const labLabel = splitByLabel && label ? label : undefined;
+    let key = dayKey ? `${base}${DAY_KEY_SEPARATOR}${dayKey}` : base;
+    if (splitByLabel) key += `${LABEL_KEY_SEPARATOR}${label}`;
     let group = groups.get(key);
     if (!group) {
       const slotMethods = commonNameToSlots.get(commonName.toLowerCase()) ?? [];
       group = {
         groupKey: key,
         dayKey,
+        labLabel,
         sampleName,
         commonName,
         items: [],

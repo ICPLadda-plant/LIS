@@ -29,3 +29,32 @@ describe('buildSubstanceGroups labOnly', () => {
     expect(buildSubstanceGroups(petition, new Map())).toHaveLength(2);
   });
 });
+
+describe('buildSubstanceGroups แยกตามเลข L', () => {
+  const it2 = (seq: number, batchNo: string, day: string) => ({
+    seq, batchNo, sampleName: 'S', commonName: 'X', labelSampledDate: `${day}T08:00:00+07:00`, sendToLab: true,
+  });
+  const labels = (groups: { key: string; lab?: string }[]) => ({ year: 2569, lab: 'L167', groups });
+
+  it('วันเดียวกันแต่คนละเลข L → แยกกลุ่ม', () => {
+    const petition = {
+      _id: 'p2',
+      sampleLabelNumbers: labels([{ key: 'B-466|', lab: 'L167' }, { key: 'B-467|', lab: 'L168' }]),
+      items: [it2(1, 'B-466', '2026-12-01'), it2(2, 'B-467', '2026-12-01')],
+    } as unknown as Petition;
+    const groups = buildSubstanceGroups(petition, new Map(), { labOnly: true });
+    expect(groups.map((g) => g.labLabel)).toEqual(['L167/69', 'L168/69']);
+    expect(groups.map((g) => g.items.map((i) => i.seq))).toEqual([[1], [2]]);
+  });
+
+  it('วันละเลข L เดียว → groupKey เหมือนเดิม (ไม่กระทบงานที่ assign ไว้)', () => {
+    const petition = {
+      _id: 'p3',
+      sampleLabelNumbers: labels([{ key: 'B-115|', lab: 'L153' }, { key: 'B-116|', lab: 'L154' }]),
+      items: [it2(1, 'B-115', '2026-11-30'), it2(2, 'B-116', '2026-12-01')],
+    } as unknown as Petition;
+    const groups = buildSubstanceGroups(petition, new Map(), { labOnly: true });
+    expect(groups.map((g) => g.groupKey)).toEqual(['s||x@@2026-11-30', 's||x@@2026-12-01']);
+    expect(groups.every((g) => !g.labLabel)).toBe(true);
+  });
+});

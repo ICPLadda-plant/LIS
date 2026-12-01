@@ -988,15 +988,15 @@ function AssignBoard({
   );
 }
 
-// คำร้องที่ตัวอย่างส่งคนละวัน แยกเป็นการ์ดละวัน (กลุ่มไม่มี dayKey = การ์ดเดียวเหมือนเดิม)
+// คำร้องที่ตัวอย่างส่งคนละวัน / คนละเลข L แยกเป็นการ์ดละวัน-เลข L (กลุ่มไม่มี dayKey/labLabel = การ์ดเดียวเหมือนเดิม)
 function splitGroupsByDay(groups: SubstanceGroup[]): { dayKey?: string; groups: SubstanceGroup[] }[] {
-  if (!groups.some((g) => g.dayKey)) return [{ groups }];
-  const byDay = new Map<string, SubstanceGroup[]>();
+  if (!groups.some((g) => g.dayKey || g.labLabel)) return [{ groups }];
+  const byCard = new Map<string, SubstanceGroup[]>();
   groups.forEach((g) => {
-    const day = g.dayKey ?? '';
-    byDay.set(day, [...(byDay.get(day) ?? []), g]);
+    const card = `${g.dayKey ?? ''}|${g.labLabel ?? ''}`;
+    byCard.set(card, [...(byCard.get(card) ?? []), g]);
   });
-  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dayKey, list]) => ({ dayKey: dayKey || undefined, groups: list }));
+  return [...byCard.entries()].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([card, list]) => ({ dayKey: card === '|' ? undefined : card, groups: list }));
 }
 
 interface PetitionCardProps {
