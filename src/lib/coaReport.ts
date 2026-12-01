@@ -3,7 +3,7 @@ import { isAiContentTestItem, resolveAiToleranceCriteria } from "@/lib/aiToleran
 import { isGrWpSpCommonName } from "@/lib/coaFormulation";
 import { formatDate as formatDisplayDate } from "@/lib/dateTime";
 
-export type CoaReportTemplateKind = "standard" | "grWpSp" | "liquid" | "bromadiolone0005";
+export type CoaReportTemplateKind = "standard" | "grWpSp" | "liquid" | "bromadiolone0005" | "labTestReport";
 
 export type CoaReportSample = CoaSampleSnapshot & {
   rows: CoaResultSnapshot[];
@@ -74,6 +74,13 @@ function isBromadiolone0005CommonName(commonName?: string): boolean {
   return /^BROMADIOLONE\s+0\.005%(?:\s|$)/.test(normalizeCommonName(commonName));
 }
 
+/** ใช้แบบฟอร์ม FM-QP-07-08-001 (ใบรายงานผลการทดสอบแบบเก่า): Cyper… ที่มีคำว่า TECH และ FIPRONIL 5% SC */
+export function isLabTestReportCommonName(commonName?: string): boolean {
+  const name = normalizeCommonName(commonName);
+  if (/CYPER/.test(name) && /\bTECH/.test(name)) return true;
+  return /^FIPRONIL\s*5\s*%.*\bSC$/.test(name);
+}
+
 function productLabel(sample: CoaSampleSnapshot): string {
   const tradeName = sample.sampleName?.trim();
   const commonName = sample.commonName?.trim();
@@ -135,6 +142,7 @@ function dateOfAnalysis(rows: CoaResultSnapshot[]): string {
 }
 
 function templateKindFor(samples: CoaReportSample[]): CoaReportTemplateKind {
+  if (samples.some((sample) => isLabTestReportCommonName(sample.commonName))) return "labTestReport";
   if (samples.some((sample) => isGrWpSpCommonName(sample.commonName))) return "grWpSp";
   if (samples.some((sample) => isBromadiolone0005CommonName(sample.commonName))) return "bromadiolone0005";
   if (samples.some((sample) => isLiquidCommonName(sample.commonName))) return "liquid";
@@ -181,7 +189,7 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
       template,
       coaNo: doc.coaNo || "-",
       revision: doc.revision || 0,
-      issueDate: template === "standard" ? formatDate(doc.approval?.approvedAt) : formatEnglishIssueDate(doc.approval?.approvedAt),
+      issueDate: template === "standard" || template === "labTestReport" ? formatDate(doc.approval?.approvedAt) : formatEnglishIssueDate(doc.approval?.approvedAt),
       petitionNo: doc.petitionNoSnapshot || "-",
       customer: doc.customerSnapshot || {},
       samples: group,
