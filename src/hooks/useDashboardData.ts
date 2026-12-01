@@ -114,7 +114,8 @@ export function useDashboardData(profile: DashboardProfile): DashboardData {
   const wantInventorySummary = roleIds.includes("lab-inventory");
 
   // Deductions are fetched from the last seven local calendar days without an aggregate endpoint.
-  const { data: petData, loading, refresh } = usePetitionList({ page: 1, limit: 200 });
+  // poll 10s ให้ตรงกับรอบแจ้งเตือน: งานที่เพิ่ง assign ขึ้นหน้า Home ภายในไม่กี่วินาที
+  const { data: petData, loading, refresh } = usePetitionList({ page: 1, limit: 200 }, { pollMs: 10_000 });
   const petitions = petData?.items ?? [];
   const ids = petitions.map((p) => p._id);
 
