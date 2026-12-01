@@ -116,7 +116,7 @@ beforeEach(() => {
   mocks.getParameters.mockReturnValue(new Promise<ParameterItem[]>(() => {}));
   mocks.getQCResults.mockReturnValue(new Promise(() => {}));
   mocks.buildApprovalGroups.mockReturnValue([]);
-  mocks.buildLabResultReportPages.mockReturnValue([{ reportNo: 'LR-1', rows: [{ testItem: 'AI', result: '1', criteria: '-', method: '-' }] }]);
+  mocks.buildLabResultReportPages.mockReturnValue([{ reportNo: 'LR-1', customer: {}, sample: { submissionNo: 'L1/69' }, rows: [{ testItem: 'AI', result: '1 % W/V', criteria: '-', method: '-' }] }]);
 });
 
 describe('LabResultDetailPage print action', () => {
