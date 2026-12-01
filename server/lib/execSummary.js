@@ -6,6 +6,8 @@ const MS_PER_MIN = 60000;
 const AT_RISK_RATIO = 0.8;
 const UNASSIGNED_ALERT_MIN = 24 * 60;
 const ACTION_QUEUE_LIMIT = 20;
+// "น.ส. ก" กับ "นางสาว ก" คือคนเดียวกัน — รวมเป็นแถวเดียว
+const personName = (name) => String(name || '').trim().replace(/^น\.?\s*ส\.?\s*/, 'นางสาว');
 
 const STAGE_ORDER = [
   'waitingReceive', 'pendingAssign', 'labTesting', 'qcTesting', 'waitingLabApprove', 'waitingFinal',
@@ -399,6 +401,7 @@ function buildStatsSection(closedPetitions, createdPetitions, { now, days, abnor
   const labByName = new Map();
   const qcByName = new Map();
   const push = (map, name, minutes) => {
+    name = personName(name);
     if (!name) return;
     if (!map.has(name)) map.set(name, []);
     map.get(name).push(minutes);
