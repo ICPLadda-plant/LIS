@@ -320,7 +320,7 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
                     const spec = rows.find((r) => /^%\s*AI/i.test(r.label))?.standardText;
                     const sub = [parts.length > 1 && `สารสำคัญที่ ${i + 1}`, spec && `ค่ามาตรฐาน ${spec}`].filter(Boolean).join(" · ");
                     return (
-                      <div key={`${x.seq}-${param.parameterId}-${substance ?? i}`} className="p-4 space-y-3">
+                      <div key={`${x.seq}-${param.parameterId}-${substance ?? i}`} className="px-4 pt-4 pb-2 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <h3 className="font-bold text-foreground break-words">{substance ?? param.parameterName}</h3>
