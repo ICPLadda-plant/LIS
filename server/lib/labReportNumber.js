@@ -30,4 +30,14 @@ async function nextLabDailyRunNo(now = new Date()) {
   return String(sequence).padStart(2, '0');
 }
 
-module.exports = { bangkokDateKey, formatLabReportNo, nextLabReportNos, nextLabDailyRunNo };
+// วางแผนเลขรันย้อนหลัง: rows ต้องเรียงตามเวลารับแล้ว ({ id, receivedAt }), counters = { 'run-<key>': sequence ล่าสุด }
+// คืน [{ id, runNo }] และแก้ counters เป็นค่าสุดท้ายของแต่ละวัน
+function planLabDailyRunNos(rows, counters) {
+  return rows.map(({ id, receivedAt }) => {
+    const key = `run-${bangkokDateKey(new Date(receivedAt))}`;
+    counters[key] = (counters[key] || 0) + 1;
+    return { id, runNo: String(counters[key]).padStart(2, '0') };
+  });
+}
+
+module.exports = { LabReportCounter, bangkokDateKey, formatLabReportNo, nextLabReportNos, nextLabDailyRunNo, planLabDailyRunNos };
