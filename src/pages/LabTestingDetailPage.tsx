@@ -2321,7 +2321,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                             });
                             return (
                               <>
-                                {dailyKeys.length > 0 && <DailyCalibrationPrefill keys={dailyKeys} values={phaseValues[k] ?? {}} onChange={onScalarChange} commonName={item.commonName ?? ''} areaDerivedKeys={areaDerivedKeys} />}
+                                {dailyKeys.length > 0 && <DailyCalibrationPrefill keys={dailyKeys} values={phaseValues[k] ?? {}} onChange={onScalarChange} commonName={item.commonName ?? ''} areaDerivedKeys={areaDerivedKeys} storageKey={`${petition._id}:${k}`} />}
                                 {renderEditGrid(phaseValues[k] ?? {}, onScalarChange, phaseSaves[k], true)}
                               </>
                             );
