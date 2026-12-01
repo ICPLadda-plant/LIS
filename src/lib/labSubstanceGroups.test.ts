@@ -58,3 +58,23 @@ describe('buildSubstanceGroups แยกตามเลข L', () => {
     expect(groups.every((g) => !g.labLabel)).toBe(true);
   });
 });
+
+describe('ยาสูตรผสมที่สารใช้คนละ method', () => {
+  const petition = {
+    _id: 'p4',
+    items: [{ seq: 1, sampleName: 'S', commonName: 'A 10% + B 5%', sendToLab: true }],
+  } as unknown as Petition;
+
+  it('A ใช้ GC, B ใช้ HPLC → แยกเป็นกลุ่มละสาร', () => {
+    const groups = buildSubstanceGroups(petition, new Map([['a 10% + b 5%', [['GC'], ['HPLC']]]]), { labOnly: true });
+    expect(groups.map((g) => g.substanceName)).toEqual(['A 10%', 'B 5%']);
+    expect(groups.map((g) => g.slots.map((s) => s.methods))).toEqual([[['GC']], [['HPLC']]]);
+    expect(new Set(groups.map((g) => g.groupKey)).size).toBe(2);
+  });
+
+  it('ทั้งสองสารใช้ method เดียวกัน → การ์ดเดียวเหมือนเดิม', () => {
+    const groups = buildSubstanceGroups(petition, new Map([['a 10% + b 5%', [['GC'], ['GC']]]]), { labOnly: true });
+    expect(groups).toHaveLength(1);
+    expect(groups[0].groupKey).toBe('s||a 10% + b 5%');
+  });
+});

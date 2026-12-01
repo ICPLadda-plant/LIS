@@ -16,6 +16,7 @@ export type SubstanceSlot = {
 export type SubstanceGroup = {
   groupKey: string;       // `${sampleName.lower}||${commonName.lower}`
   dayKey?: string;        // วันที่ส่ง (เฉพาะคำร้องที่ตัวอย่างส่งคนละวัน)
+  substanceName?: string; // สารเดียวในยาสูตรผสม (แยกการ์ดเมื่อสารใช้คนละ method)
   labLabel?: string;      // เลขป้าย L (เฉพาะเมื่อวันเดียวกันมีหลายเลข L — แยกการ์ด/ผู้รับต่อเลข L)
   sampleName: string;
   commonName: string;
@@ -48,10 +49,11 @@ export function groupKeyOf(sampleName: string, commonName: string): string {
 
 const DAY_KEY_SEPARATOR = '@@';
 const LABEL_KEY_SEPARATOR = '##';
+const SUBSTANCE_KEY_SEPARATOR = '$$';
 
 /** groupKey ที่ตัดส่วนวันที่ส่ง/เลข L ออก (ใช้เทียบกับ groupKeyOf) */
 export function baseGroupKey(groupKey: string): string {
-  return groupKey.split(DAY_KEY_SEPARATOR)[0].split(LABEL_KEY_SEPARATOR)[0];
+  return groupKey.split(DAY_KEY_SEPARATOR)[0].split(LABEL_KEY_SEPARATOR)[0].split(SUBSTANCE_KEY_SEPARATOR)[0];
 }
 
 // Sample-number label for a substance group, e.g. items with seq 1 and 2 → "1+2".
@@ -149,7 +151,36 @@ export function buildSubstanceGroups(
     }
     group.items.push(item);
   });
-  return Array.from(groups.values());
+  return Array.from(groups.values()).flatMap(splitBySubstanceMethod);
+}
+
+const methodSetKey = (methods: string[]) => [...methods].sort().join(',');
+
+/** ยาสูตรผสม (A+B) ที่สารใช้คนละ method เช่น A ใช้ GC, B ใช้ HPLC → แยกเป็นกลุ่มละสาร ให้ assign คนละคนได้ */
+export function hasMixedSubstanceMethods(slots: SubstanceSlot[]): boolean {
+  if (slots.length < 2 || slots.some((slot) => slot.methods.length === 0)) return false;
+  return new Set(slots.map((slot) => methodSetKey(slot.methods))).size > 1;
+}
+
+function splitBySubstanceMethod(group: SubstanceGroup): SubstanceGroup[] {
+  if (!hasMixedSubstanceMethods(group.slots)) return [group];
+  return group.slots.map((slot, idx) => ({
+    ...group,
+    groupKey: `${group.groupKey}${SUBSTANCE_KEY_SEPARATOR}${idx}`,
+    substanceName: slot.name,
+    slots: [slot],
+  }));
+}
+
+/** ลำดับสารในยาสูตรผสมจาก groupKey (ไม่ได้แยกตามสาร = undefined) */
+export function substanceIndexOfGroupKey(groupKey: string): number | undefined {
+  const [, idx] = groupKey.split(SUBSTANCE_KEY_SEPARATOR);
+  return idx === undefined ? undefined : Number(idx);
+}
+
+/** groupKey ที่ตัดส่วนสารออก (ใช้จับคู่กลุ่มที่สร้างโดยไม่รู้ method) */
+export function groupKeyWithoutSubstance(groupKey: string): string {
+  return groupKey.split(SUBSTANCE_KEY_SEPARATOR)[0];
 }
 
 // A group cannot be started when it has no substances, or any slot has no

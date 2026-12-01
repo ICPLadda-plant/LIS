@@ -6,7 +6,7 @@ import { pesticideTestMethod } from "@/lib/pesticideTestMethods";
 import { itemSubmissionNoText } from "@/lib/petitionSampler";
 import { formatLabResultText } from "@/lib/resultNumberFormat";
 import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
-import { buildSubstanceGroups } from "@/lib/labSubstanceGroups";
+import { buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
 
 export interface LabReportRow {
   testItem: string;
@@ -35,6 +35,8 @@ export interface LabReportPage {
   };
   rows: LabReportRow[];
   analystName: string;
+  /** ยาสูตรผสมที่ assign แยกตามสาร: ชื่อผู้วิเคราะห์ตามลำดับสาร (parseSubstances) */
+  substanceAnalystNames?: string[];
   labHeadName: string;
   remark: string;
 }
@@ -203,6 +205,16 @@ export function buildLabReportPages(
     const entry = key ? assignments.find((e) => e.groupKey === key) : undefined;
     return entry ? fullThaiTitle(entry.name) || analystName : analystName;
   };
+  const substanceAnalystsForItem = (item: PetitionItem): string[] | undefined => {
+    const key = groupKeyBySeq.get(item.seq);
+    if (!key) return undefined;
+    const names: string[] = [];
+    assignments.forEach((e) => {
+      const idx = substanceIndexOfGroupKey(e.groupKey);
+      if (idx !== undefined && groupKeyWithoutSubstance(e.groupKey) === key) names[idx] = fullThaiTitle(e.name);
+    });
+    return names.length ? names : undefined;
+  };
   const labHeadName = fullThaiTitle(petition.labApprovedBy) || DASH;
 
   return (petition.items ?? []).map((item) => {
@@ -238,6 +250,7 @@ export function buildLabReportPages(
       },
       rows: rowsForItem(group, item.commonName || item.sampleName),
       analystName: analystForItem(item),
+      substanceAnalystNames: substanceAnalystsForItem(item),
       labHeadName,
       remark: petition.conclusionNote || "",
     };

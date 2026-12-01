@@ -243,3 +243,24 @@ describe('analystName ตามผู้รับรายเลข L', () => {
     expect(pages.map((p) => p.analystName)).toEqual(['นางสาวเกศกนก  สิริเหล่าตระกูล', 'นางสาวรัตติยา ผ่องทอง']);
   });
 });
+
+describe('ใบคำนวณ: ผู้วิเคราะห์รายสาร', () => {
+  it('A กับ B คนละคน → ใบของแต่ละสารเป็นชื่อผู้รับสารนั้น', async () => {
+    const { buildLabReportPages } = await import('@/lib/labReport');
+    const { buildLabCalculationPages } = await import('@/lib/labCalculation');
+    const petition = {
+      _id: 'p', petitionNo: 'P-1',
+      items: [{ seq: 1, sampleName: 'S', commonName: 'ANILOFOS 1.5% + 2,4-D-BUTYL 3.76%', sendToLab: true }],
+      assignedTo: { employeeId: 'a', name: 'คนเอ' },
+      substanceAssignments: [
+        { groupKey: 's||anilofos 1.5% + 2,4-d-butyl 3.76%$$0', employeeId: 'a', name: 'คนเอ' },
+        { groupKey: 's||anilofos 1.5% + 2,4-d-butyl 3.76%$$1', employeeId: 'b', name: 'คนบี' },
+      ],
+    } as never;
+    const pages = buildLabReportPages(petition, [], []);
+    const calc = buildLabCalculationPages(petition, pages, [{ seq: 1, commonName: 'ANILOFOS 1.5% + 2,4-D-BUTYL 3.76%', params: [] }] as never);
+    expect(calc.map((p) => [p.sample.name, p.analystName])).toEqual(expect.arrayContaining([
+      ['ANILOFOS 1.5%', 'คนเอ'], ['2,4-D-BUTYL 3.76%', 'คนบี'],
+    ]));
+  });
+});
