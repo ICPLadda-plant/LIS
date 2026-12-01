@@ -1,3 +1,4 @@
+import { parseSubstances } from "@/lib/substances";
 import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
 import type { LabReportPage } from "@/lib/labReport";
 import type { ApprovalItemGroup } from "@/lib/qcApprovalRows";
@@ -31,7 +32,9 @@ export function buildLabCalculationPages(
       const ownRows = rows
         .filter((row) => !/\s—\s/.test(row.testItem) || suffix.test(row.testItem))
         .map((row) => ({ ...row, testItem: row.testItem.replace(suffix, "") }));
-      return { ...page, sample: { ...page.sample, name: substance.raw }, rows: [...ownRows, ...page.rows] };
+      // assign แยกตามสาร (A ใช้ GC, B ใช้ HPLC): ใบของแต่ละสารใช้ชื่อผู้รับสารนั้น
+      const substanceAnalyst = page.substanceAnalystNames?.[parseSubstances(group.commonName ?? "").indexOf(substance.raw)];
+      return { ...page, analystName: substanceAnalyst || page.analystName, sample: { ...page.sample, name: substance.raw }, rows: [...ownRows, ...page.rows] };
     });
   });
 }
