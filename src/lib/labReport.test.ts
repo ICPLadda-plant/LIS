@@ -163,6 +163,14 @@ describe("buildLabReportPages", () => {
     expect(page.rows[0].method).toBe("");
   });
 
+  it("BROMADIOLONE 0.005% แสดงผลและเกณฑ์ทศนิยม 5 ตำแหน่ง", () => {
+    const [page] = buildLabReportPages(petition, labRequests, [
+      { ...groups[0], commonName: "BROMADIOLONE 0.005%", params: [{ ...groups[0].params[0], rows: [{ ...groups[0].params[0].rows[0], value: "0.0044", standardText: "เกณฑ์กรม 0.004–0.006 %" }] }] },
+    ]);
+    expect(page.rows[0].result).toBe("0.00440 %W/W");
+    expect(page.rows[0].criteria).toBe("0.00400–0.00600 %");
+  });
+
   it.each([
     ["ผ่าน 48.13–51.88 · เกณฑ์กรม 47.50–52.50 %", "47.50–52.50 %"],
     ["ผ่านเกณฑ์ 25% 48.13–51.88\nเกณฑ์กรม 47.50–52.50 %", "47.50–52.50 %"],
