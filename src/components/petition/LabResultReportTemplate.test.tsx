@@ -53,6 +53,8 @@ describe("ACETOCHLOR 50% accredited layout", () => {
     expect(isAcetochlor50Page(acet)).toBe(true);
     expect(isAcetochlor50Page({ ...page, sample: { ...page.sample, name: "ACETOCHLOR 80% EC" } })).toBe(false);
     expect(isAcetochlor50Page(page)).toBe(false);
+    for (const name of ["CYPERMETHRIN 35% W/V EC (LIVE STOCK)", "FIPRONIL 5% SC"]) expect(isAcetochlor50Page({ ...page, sample: { ...page.sample, name } })).toBe(true);
+    expect(isAcetochlor50Page({ ...page, sample: { ...page.sample, name: "CYPERMETHRIN TECH" } })).toBe(false);
   });
 
   it("prints the FM-QP-07-08-001 form with accreditation logo and three signers", () => {

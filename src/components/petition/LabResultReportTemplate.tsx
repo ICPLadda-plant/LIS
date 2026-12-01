@@ -1,6 +1,7 @@
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import LAB_ACCREDITATION_URL from "@/assets/lab-accreditation-testing-0341.jpeg";
 import type { LabReportPage } from "@/lib/labReport";
+import { isLabTestReportCommonName } from "@/lib/coaReport";
 import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
@@ -11,9 +12,11 @@ function TestItem({ text }: { text: string }) {
   return m ? <>{m[1]} (T<sub>{m[2]}</sub>)</> : <>{text}</>;
 }
 
-/** ใบรายงานแบบ FM-QP-07-08-001 (มีโลโก้ ilac-MRA / BLA-DSS Testing No.0341) ใช้เฉพาะ ACETOCHLOR 50% */
+/** ใบรายงานแบบ FM-QP-07-08-001 (มีโลโก้ ilac-MRA / BLA-DSS Testing No.0341) ใช้กับ ACETOCHLOR 50%, CYPERMETHRIN ที่ไม่มี TECH และ FIPRONIL 5% SC */
 export function isAcetochlor50Page(page: LabReportPage): boolean {
-  return [page.sample.name, page.sample.fullName].some((n) => /acetochlor/i.test(n || "") && /(^|[^\d.])50\s*%/.test(n || ""));
+  return [page.sample.name, page.sample.fullName].some((n) => (
+    (/acetochlor/i.test(n || "") && /(^|[^\d.])50\s*%/.test(n || "")) || isLabTestReportCommonName(n)
+  ));
 }
 
 export const LAB_REPORT_CSS = `
