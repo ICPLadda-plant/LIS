@@ -490,3 +490,40 @@ test('POST / with replacePetitionNo overwrites the existing production petition 
   }
 });
 
+
+test('POST /:id/lab-slip-approve ออกผลเฉพาะใบนำส่งที่บันทึกแล้ว (L153 ก่อน L154)', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, auditCreate: PetitionAuditLog.create };
+  const doc = {
+    _id: 'p1', petitionNo: 'P-1', status: 'inProgress', reviewHistory: [],
+    labCompletedSlips: [{ slip: 'L153/69', itemSeqs: [1], completedAt: new Date(), completedBy: 'Analyst A' }],
+    markModified() {}, async save() { return this; },
+  };
+  PetitionAuditLog.create = async () => ({});
+  Petition.findById = async () => doc;
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const res = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L153/69' }, headers });
+      assert.equal(res.statusCode, 403);
+    });
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      const missing = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L154/69' }, headers });
+      assert.equal(missing.statusCode, 400);
+      const ok = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L153/69' }, headers });
+      assert.equal(ok.statusCode, 200);
+      assert.equal(doc.labCompletedSlips[0].approvedBy, 'Lab Head');
+      assert.ok(doc.labCompletedSlips[0].approvedAt);
+      const again = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L153/69' }, headers });
+      assert.equal(again.statusCode, 400);
+    });
+    const own = { ...doc, labCompletedSlips: [{ slip: 'L153/69', itemSeqs: [1], completedAt: new Date(), completedBy: 'Lab Head' }] };
+    Petition.findById = async () => own;
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      const res = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L153/69' }, headers });
+      assert.equal(res.statusCode, 409);
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.auditCreate;
+  }
+});
