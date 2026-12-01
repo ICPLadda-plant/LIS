@@ -127,8 +127,10 @@ function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
   if (lo && hi && !rows.some((r) => /^Control Sample/.test(r.label))) {
     rows = [...rows, { ...lo, key: `${lo.key}__sample`, label: "Control Sample", value: "", mediaUrls: [] }];
   }
-  return rows.filter((r) => r !== lo && r !== hi).map((r) => {
+  // อุณหภูมิของค่า ถพ. ไม่แสดง (ยกเว้นผิดเกณฑ์)
+  return rows.filter((r) => r !== lo && r !== hi && !(/^อุณหภูมิ/.test(r.label) && !r.abnormal)).map((r) => {
     const n = Number(r.value);
+    if (/^ค่าถพ/.test(r.label) && r.value && Number.isFinite(n)) return { ...r, value: n.toFixed(3) };
     if (/^ค่า Correlation/.test(r.label) && r.value) return { ...r, standardText: `≥ ${R_MIN}`, abnormal: !(n >= R_MIN) };
     if (/^Control Sample/.test(r.label) && lo && hi) {
       return { ...r, standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
