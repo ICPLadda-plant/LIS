@@ -238,6 +238,8 @@ function AccreditedPage({ page }: { page: LabReportPage }) {
             <td className="lr-hd-accr" style={{ width: "32%" }}>
               <div className="lr-hd-page lr-small">หน้า 1/1</div>
               <div className="lr-accr"><img src={LAB_ACCREDITATION_URL} alt="ilac-MRA / BLA-DSS Testing No.0341" /></div>
+              <div className="lr-small lr-center lr-gap">เลขที่รายงาน {page.reportNo}</div>
+              <div className="lr-small lr-center">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
             </td>
           </tr>
         </tbody>
@@ -308,8 +310,6 @@ function AccreditedPage({ page }: { page: LabReportPage }) {
             <tr>
               <td className="lr-center">
                 {page.rows.map((r, ri) => <div key={ri}><TestItem text={r.testItem} /></div>)}
-                <div className="lr-gap">เลขที่รายงาน {page.reportNo}</div>
-                <div>วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
               </td>
               <td className="lr-center lr-res">{page.rows.map((r, ri) => <div key={ri}><PrintMediaValue value={r.result} /></div>)}</td>
               <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}>{r.criteria || "\u00a0"}</div>)}</td>
@@ -336,7 +336,7 @@ function AccreditedPage({ page }: { page: LabReportPage }) {
         <div className="lr-sign-gap">ผู้ตรวจสอบ <span className="lr-sigline" /> หัวหน้าห้องปฏิบัติการ</div>
         <div className="lr-sign-name">( {page.labHeadName} )</div>
         <div className="lr-sign-gap">ผู้อนุมัติ <span className="lr-sigline" /> ผู้บริหารห้องปฏิบัติการ</div>
-        <div className="lr-sign-name">( {"\u00a0".repeat(40)} )</div>
+        <div className="lr-sign-name">( นางสาวสิริพิชญ์ สงสมพันธ์ )</div>
       </div>
 
       <div className="lr-note">
