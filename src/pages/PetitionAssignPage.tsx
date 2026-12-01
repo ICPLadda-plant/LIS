@@ -1099,7 +1099,7 @@ function PetitionCard({
           </div>
           <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
             {submissionNos.length > 0 && <>{petition.petitionNo} · </>}
-            {petition.submittedBy?.name ?? '-'} · {petitionDepartmentLabel(petition)}
+            {petitionDepartmentLabel(petition)}
           </div>
           {(() => {
             const batches = [...new Set(items.filter(shouldSendItemToLab).map((item) => item.batchNo?.trim()).filter(Boolean))];
@@ -1130,10 +1130,10 @@ function PetitionCard({
                 e.dataTransfer.setData('text/plain', petition._id);
                 onGroupDragStart(group.groupKey);
               } : undefined}
-              className="inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground"
+              className="inline-flex max-w-full flex-wrap items-center gap-1 rounded bg-muted px-2 py-1 text-xs font-medium text-foreground"
               title={group.substanceName || group.commonName || group.sampleName}
             >
-              <span className="truncate">
+              <span className="whitespace-normal break-words">
                 {group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
               </span>
               {sampleSeqLabel(group) && (
