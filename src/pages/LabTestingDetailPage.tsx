@@ -30,6 +30,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useArrivalFlash } from '@/hooks/useArrivalFlash';
 import { normalizeRoles } from '@/lib/roles';
 import { isAssignedTo } from '@/lib/assignment';
+import { isItemAssignee, isPetitionAssignee, itemAssignees } from '@/lib/substanceAssignment';
 import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStatus';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
@@ -1252,16 +1253,24 @@ export default function LabTestingDetailPage() {
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
   const isComplete = hasAllLabOwnedParams && validate().length === 0;
 
+  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
+  const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
+  // มอบหมายแยกวันที่ส่ง/เลข L/สาร: กรอกและบันทึกได้เฉพาะรายการที่ตัวเองเป็นผู้รับ
+  const canEditItem = (item: PetitionItem) => isFullAccess || isItemAssignee(petition, item, user);
+  const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
+
   // บันทึกทีละใบนำส่ง: คำร้องที่มีหลายใบ (เช่น L03/69, L04/69) ปิดผลใบที่กรอกครบก่อนได้
   const slipOf = (item: PetitionItem) => itemSubmissionNoText(petition, item, 'lab') || `รายการที่ ${item.seq}`;
   const savedSlips = new Set((petition.labCompletedSlips ?? []).map((s) => s.slip));
   const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
   const multiSlip = new Set(labItems.map(slipOf)).size > 1;
-  const activeLabItem = labItems.find((it) => it.seq === activeItemSeq) ?? labItems[0];
+  // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
+  const defaultLabItem = labItems.find(canEditItem) ?? labItems[0];
+  const activeLabItem = labItems.find((it) => it.seq === activeItemSeq) ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
   const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
-    && activeSlipItems.every((item) => matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
+    && activeSlipItems.every((item) => canEditItem(item) && matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
     && validate(activeSlipItems).length === 0;
 
   const handleSaveSlip = async () => {
@@ -1378,8 +1387,6 @@ export default function LabTestingDetailPage() {
     }
   };
 
-  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
-  const isAssigned = isFullAccess || isAssignedTo(petition.assignedTo, user);
   // ผล Lab ที่ออกแล้วแก้ไขได้จนกว่าคำร้องจะปิด Final Result; การกด
   // "แก้ไขผล Lab" จากหน้ารายการจึงต้องเปิดช่องกรอกจริงตามชื่อปุ่ม.
   // หัวหน้า Lab แก้ไขผลที่บันทึกแล้วได้ทุกช่วง (หลังออกผล/หลัง Final Result) ผ่าน "แก้ไข" + เหตุผล
@@ -1567,7 +1574,7 @@ export default function LabTestingDetailPage() {
 
         {/* Each Lab item */}
         {labItems.map((item) => {
-          if (labItems.length > 1 && item.seq !== (activeItemSeq ?? labItems[0].seq)) return null;
+          if (labItems.length > 1 && item.seq !== (activeLabItem?.seq ?? labItems[0].seq)) return null;
           const matchedParams = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
           const round = sampleRoundFor(petition, 'lab', item.seq);
           const itemCurrentPhase = (round ?? petition).currentPhase ?? 1;
@@ -1588,6 +1595,11 @@ export default function LabTestingDetailPage() {
                   {multiSlip && (
                     <Badge variant={isSlipSaved(item) ? 'green-soft' : 'gray-soft'} className="font-normal">
                       ใบนำส่ง {slipOf(item)}{isSlipSaved(item) ? ' · บันทึกผลแล้ว' : ''}
+                    </Badge>
+                  )}
+                  {itemAssigneeNames(item) && (
+                    <Badge variant={canEditItem(item) ? 'primary-soft' : 'gray-soft'} className="font-normal">
+                      ผู้รับงาน: {itemAssigneeNames(item)}
                     </Badge>
                   )}
                   {item.batchNo && (
@@ -1615,7 +1627,7 @@ export default function LabTestingDetailPage() {
                         role="tab"
                         size="lg"
                         className="h-12 px-5 text-base font-semibold"
-                        variant={item.seq === (activeItemSeq ?? labItems[0].seq) ? 'default' : 'outline'}
+                        variant={item.seq === (activeLabItem?.seq ?? labItems[0].seq) ? 'default' : 'outline'}
                         onClick={() => setActiveItemSeq(item.seq)}
                       >
                         {/^\d+$/.test(item.sampleId || '') ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, '0')}` : item.sampleId || `รายการที่ ${item.seq}`}
@@ -1713,7 +1725,7 @@ export default function LabTestingDetailPage() {
                             )}
                           </div>
                           {(() => {
-                            const fieldDisabled = isLocked || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
+                            const fieldDisabled = isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
 
                             // Render a single editable render-unit. `srcValues` is the
                             // value-object to read/display from; `onUnitChange` persists a
@@ -2252,7 +2264,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                           })()}
                           <ParameterRemarkField
                             value={remarkOf(item, param)}
-                            disabled={isLocked || viewOnly || isSlipSaved(item) || submitting}
+                            disabled={isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || submitting}
                             onSave={(remark) => saveRemark(item, param, remark)}
                           />
                         </div>

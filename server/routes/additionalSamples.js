@@ -37,7 +37,8 @@ function canTestSide(user, petition, side) {
   const roles = normalizeRoles(user);
   if (roles.includes('admin') || roles.includes(side + '-head')) return true;
   if (side === 'qc') return roles.includes('qc-staff');
-  return roles.includes('lab-analyze') && Boolean(user.employeeId) && user.employeeId === petition.assignedTo?.employeeId;
+  const ids = [petition.assignedTo?.employeeId, ...(petition.substanceAssignments || []).map((e) => e.employeeId)];
+  return roles.includes('lab-analyze') && Boolean(user.employeeId) && ids.includes(user.employeeId);
 }
 
 function canDeliver(user, petition) {
