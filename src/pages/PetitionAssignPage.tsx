@@ -1136,9 +1136,6 @@ function PetitionCard({
               <span className="whitespace-normal break-words">
                 {group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
               </span>
-              {sampleSeqLabel(group) && (
-                <span className="text-muted-foreground">#{sampleSeqLabel(group)}</span>
-              )}
               {group.dayKey && (
                 <span className="text-muted-foreground">· ส่ง {formatSendDayKey(group.dayKey)}</span>
               )}
