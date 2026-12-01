@@ -16,12 +16,13 @@ export const LAB_REPORT_CSS = `
 .lr-page { width: 210mm; min-height: 296mm; padding: 12mm; background: #fff; display: flex; flex-direction: column; }
 .lr-page > .lr-results { flex: 1; }
 .lr-results thead tr { height: 1px; }
-.lr-dates { border: 0.8pt solid #000; border-top: 0; }
+.lr-dates { border: 0.8pt solid #000; }
 .lr-tbl.lr-dates td { border: 0; padding-top: 1.2mm; padding-bottom: 1.2mm; }
 .lr-page + .lr-page { margin-top: 6mm; page-break-before: always; break-before: page; }
 .lr-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 1.6mm 2.4mm; vertical-align: top; word-break: break-word; line-height: 1.25; }
 .lr-nt { border-top: 0; }
+.lr-gap { margin-top: 1.5mm; }
 .lr-strong { font-weight: 700; }
 .lr-small { font-size: 9.5pt; line-height: 1.35; }
 .lr-center { text-align: center; }
@@ -51,6 +52,7 @@ export const LAB_REPORT_CSS = `
 .lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 11.5pt !important; }
 .lr-root .lr-header, .lr-root .lr-header * { font-size: 11pt !important; }
 .lr-root .lr-header td.lr-hd-mid { font-size: 12.5pt !important; }
+.lr-root td.lr-title { font-size: 14pt !important; padding-top: 2.4mm; padding-bottom: 2.4mm; }
 .lr-tbl td.lr-hd-no { position: relative; vertical-align: bottom; padding-top: 8mm; }
 .lr-hd-page { position: absolute; top: 2.4mm; right: 2.4mm; }
 .lr-root h1,
@@ -96,14 +98,19 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
                   <div className="lr-small">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
                 </td>
               </tr>
+            </tbody>
+          </table>
+
+          <table className="lr-tbl lr-gap">
+            <tbody>
               <tr>
-                <td colSpan={3} className="lr-title">รายงานผลการทดสอบ</td>
+                <td className="lr-title">รายงานผลการทดสอบ</td>
               </tr>
             </tbody>
           </table>
 
           {/* Customer + sample */}
-          <table className="lr-tbl lr-nt">
+          <table className="lr-tbl lr-gap">
             <tbody>
               <tr>
                 <td className="lr-half">
@@ -127,7 +134,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
           </table>
 
           {/* Sample dates */}
-          <table className="lr-tbl lr-nt lr-dates">
+          <table className="lr-tbl lr-gap lr-dates">
             <tbody>
               <tr>
                 <td className="lr-half">เลขที่ตัวอย่าง : {page.sample.sampleNo}</td>
