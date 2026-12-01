@@ -12,8 +12,8 @@ function TestItem({ text }: { text: string }) {
 
 export const LAB_REPORT_CSS = `
 .lr-root, .lr-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
-/* ponytail: สูงเกือบ 297mm (กันปัดเศษล้นไปหน้า 2) แล้วยืดตารางผลให้เต็มหน้า; ถ้าเนื้อหายาวเกินยังล้นได้ */
-.lr-page { width: 210mm; min-height: 296mm; padding: 12mm; background: #fff; display: flex; flex-direction: column; }
+/* ponytail: 283mm = A4 297mm ลบขอบกระดาษ default ของ print dialog (~6.35mm x2) กันล้นไปหน้า 2; ถ้าเนื้อหายาวเกินยังล้นได้ */
+.lr-page { width: 210mm; min-height: 283mm; padding: 10mm 12mm; background: #fff; display: flex; flex-direction: column; }
 .lr-page > .lr-results { flex: 1; }
 .lr-results thead tr { height: 1px; }
 .lr-dates { border: 0.8pt solid #000; }
