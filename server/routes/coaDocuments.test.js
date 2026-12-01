@@ -612,6 +612,34 @@ test('ERP enrichment keeps the inventory date when production requests provide m
   ]);
 });
 
+test('ERP enrichment keeps every Inventory Lot Description Batch and Product Date for one SO item', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-INVENTORY', Line: 10000, ItemNo: 'FG260709-002',
+    TradeName: 'Seaweed Extract', CommonName: 'PROTEIN HYDROLYSATE 40%', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [{
+      item_no: 'FG260709-002', lot_no: 'FG260905-004',
+      'Lot Description': '400S+002262-260868', 'Prod. Date': '28/08/2568', stock_qty: 100,
+    }, {
+      item_no: 'FG260709-002', lot_no: 'FG260905-005',
+      'Lot Description': '400S+002762-010969', 'Product Date': '01/09/2569', stock_qty: 100,
+    }],
+    mfRows: [],
+  });
+
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => ({
+    itemNo: sample.sampleId, tradeName: sample.sampleName, commonName: sample.commonName,
+    batchNo: sample.batchNo, productionDate: sample.productionDate,
+  })), [{
+    itemNo: 'FG260709-002', tradeName: 'Seaweed Extract', commonName: 'PROTEIN HYDROLYSATE 40%',
+    batchNo: '400S+002262', productionDate: '2025-08-28',
+  }, {
+    itemNo: 'FG260709-002', tradeName: 'Seaweed Extract', commonName: 'PROTEIN HYDROLYSATE 40%',
+    batchNo: '400S+002762', productionDate: '2026-09-01',
+  }]);
+});
+
 test('ERP enrichment uses the exact MF item formulation before pairing trade name with Batches', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MEDIFOS', Line: 10000, ItemNo: 'FC-MDFOS-15', TradeName: 'เมดิฟอส',
