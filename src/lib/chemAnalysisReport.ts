@@ -53,7 +53,7 @@ export interface ChemReportSheet {
 }
 
 const AI_PATTERN = /%\s*a\.?i\b|\bai\b|สารออกฤทธิ์|ปริมาณสาร/iu;
-const SG_PATTERN = /ถ\.?\s*พ\.?|ความถ่วงจำเพาะ|specific\s*gravity|\bs\.?g\.?\b/iu;
+const SG_PATTERN = /ถ\.?\s*พ\.?|ความถ่วงจำเพาะ|specific\s*gravity|density|\bs\.?g\.?\b/iu;
 
 const clean = (value?: string | null) => {
   const text = value?.trim() ?? "";

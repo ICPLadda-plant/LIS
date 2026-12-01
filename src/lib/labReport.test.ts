@@ -126,34 +126,41 @@ describe("buildLabReportPages", () => {
     expect(p.rows).toHaveLength(1); // qc row ถูกตัดออก
     expect(p.rows[0]).toEqual({
       testItem: "Glyphosate",
-      result: "48.20 % W/W",
+      result: "48.20 %W/W",
       criteria: "45.50-50.50",
       method: "HPLC\nJ. Henriet and H.H. Povlsen. 1988. Analysis of Technical and Formulated Pesticides. CIPAC Handbook. Vol. D. P. 100-105.",
     });
   });
 
-  it("เมื่อมี Density แสดงผลเป็น % W/V และคง Density ไว้ใต้ผล", () => {
+  it("เมื่อมี Density แสดงผลเป็น %W/V และแยก Density เป็นแถวของตัวเอง", () => {
     const densityGroups: ApprovalItemGroup[] = [{
       ...groups[0],
       params: [
         groups[0].params[0],
         {
           parameterId: "density", parameterName: "Density", scope: "lab", hasPhases: false,
-          rows: [{ key: "density", label: "Density", value: "1.05", standardText: "", abnormal: false, note: "", phase: 1 }],
+          rows: [
+            { key: "density", label: "ค่าถพ. — GLYPHOSATE", value: "1.06", standardText: "", abnormal: false, note: "", phase: 1 },
+            { key: "temp", label: "อุณหภูมิ", unit: "C", value: "30.00", standardText: "", abnormal: false, note: "", phase: 1 },
+          ],
         },
       ],
     }];
     const [page] = buildLabReportPages(petition, labRequests, densityGroups);
 
-    expect(page.rows[0].testItem).toBe("Glyphosate");
-    expect(page.rows[0].result).toBe("48.20 % W/V\nDensity : 1.050");
+    expect(page.rows.map((r) => [r.testItem, r.result])).toEqual([
+      ["Glyphosate", "48.20 %W/V"],
+      ["Density (T30°C)", "1.060 g/cm³"],
+    ]);
+    const printed = labReportPagesWithResults([{ ...page, sample: { ...page.sample, submissionNo: "L141/69" } }]);
+    expect(printed[0].rows).toHaveLength(2); // แถวอุณหภูมิไม่พิมพ์
   });
 
-  it("แถวที่ไม่ใช่สารออกฤทธิ์ยังแสดงวิธีทดสอบเป็น '-'", () => {
+  it("แถว Density เว้นช่องวิธีทดสอบว่างตามตัวอย่างใบรายงาน", () => {
     const [page] = buildLabReportPages(petition, labRequests, [
       { ...groups[0], params: [{ ...groups[0].params[0], parameterName: "ความหนาแน่น", rows: [{ ...groups[0].params[0].rows[0], label: "Density" }] }] },
     ]);
-    expect(page.rows[0].method).toBe("-");
+    expect(page.rows[0].method).toBe("");
   });
 
   it.each([
@@ -191,7 +198,7 @@ describe("buildLabReportPages", () => {
     const printPages = labReportPagesWithResults(lPages);
     expect(printPages).toHaveLength(1);
     expect(printPages[0].sample.name).toBe("Glyphosate");
-    expect(printPages[0].rows.map((r) => r.result)).toEqual(["48.20 % W/W"]);
+    expect(printPages[0].rows.map((r) => r.result)).toEqual(["48.20 %W/W"]);
   });
 
   it("ชื่อในข้อมูลลูกค้าใช้ชื่อผู้ขอบริการ ไม่ใช้ชื่อบริษัทผู้ส่งตัวอย่าง", () => {
