@@ -39,8 +39,16 @@ function submitterPeople(petition) {
 
 function labOwnerPeople(petition) {
   const assignee = petition?.assignedTo;
-  if (!assignee || assigneeSide(assignee) !== 'lab') return [];
-  return people(assignee);
+  const primary = assignee && assigneeSide(assignee) === 'lab' ? [assignee] : [];
+  // ผู้รับงานแยกตามสาร (substanceAssignments) ก็เป็นเจ้าของงาน Lab ด้วย
+  const secondary = (petition?.substanceAssignments || []).filter((entry) => entry?.employeeId);
+  const seen = new Set();
+  return people(primary, secondary).filter((p) => {
+    const key = p.employeeId || p.email || norm(p.name);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // ผู้ที่ทำงานฝั่ง QC ของคำขอนี้ = เจ้าของงาน QC (รับตัวอย่าง / บันทึกผล / ยืนยันผล)
@@ -99,9 +107,17 @@ function petitionNotices(petition, log) {
   const labOwner = labOwnerPeople(petition);
   const defaultLink = `/petition/${id}`;
   const out = [];
+  // แจ้งเตือนแค่งานตัวเอง: ฝั่งที่มีเจ้าของงานแล้ว (ผู้รับงาน Lab / ผู้ทำงาน QC)
+  // ส่งให้เจ้าของงานแทนการกระจายทั้งทีม — ทีมได้รับเฉพาะงานที่ยังไม่มีใครรับ
   const add = (variant, to, title, message, extra = {}) => {
-    const roles = (to.roles || []).filter(Boolean);
-    const list = to.people || [];
+    const owned = [];
+    const roles = (to.roles || []).filter(Boolean).filter((token) => {
+      const owners = token === 'qc' ? qcOwners : token === 'lab' ? labOwner : [];
+      if (!owners.length) return true;
+      owned.push(...owners);
+      return false;
+    });
+    const list = [...(to.people || []), ...owned];
     if (!roles.length && !list.length) return;
     out.push({ variant, to: { roles, people: list }, title, message: message || undefined, level: extra.level || levelForEvent(log), link: extra.link || defaultLink, ...extra });
   };
