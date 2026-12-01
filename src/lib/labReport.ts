@@ -133,9 +133,11 @@ function rowsForItem(group: ApprovalItemGroup | undefined, sampleName?: string):
       p.rows.forEach((r) => {
         if (isPbz && /sample\s*3\b/i.test(r.label)) return;
         const unit = r.unit ? ` (${r.unit})` : "";
+        // Density ต้องคงทศนิยมเดิม (ใบคำนวณแสดง 3 ตำแหน่ง) — ห้ามปัด 2 ตำแหน่งก่อน
+        const isDensity = /ถ\.?\s*พ|density/i.test(r.label);
         out.push({
           testItem: `${r.label}${unit}`,
-          result: r.value ? formatLabResultText(r.value) : DASH,
+          result: r.value ? (isDensity ? r.value : formatLabResultText(r.value)) : DASH,
           criteria: r.standardText ? labReportCriteriaText(r.standardText) : DASH,
           method: methodForRow(r.label, p.parameterName, sampleName || group.commonName),
         });
@@ -147,14 +149,14 @@ function rowsForItem(group: ApprovalItemGroup | undefined, sampleName?: string):
 // มี Density จึงรายงาน % W/V; ถ้าไม่มีให้รายงานค่าฐานน้ำหนัก % W/W
 function mergeDensityAndUnit(rows: LabReportRow[]): LabReportRow[] {
   const isDensity = (r: LabReportRow) => /ถพ|density/i.test(r.testItem);
-  const ai = rows.find((r) => (AI_CONTENT_PATTERN.test(r.testItem) || r.method !== DASH) && !isDensity(r));
+  const aiRows = rows.filter((r) => (AI_CONTENT_PATTERN.test(r.testItem) || r.method !== DASH) && !isDensity(r));
   const den = rows.find(isDensity);
   const unit = den?.result && den.result !== DASH ? "% W/V" : "% W/W";
-  const out = rows.filter((r) => !(ai && den && r === den));
-  if (ai) {
+  const out = rows.filter((r) => !(aiRows.length && den && r === den));
+  aiRows.forEach((ai) => {
     if (ai.result !== DASH) ai.result += ` ${unit}`;
     if (den && den.result !== DASH) ai.result += `\nDensity : ${Number.isFinite(Number(den.result)) ? Number(den.result).toFixed(3) : den.result}`;
-  }
+  });
   return out;
 }
 
@@ -258,11 +260,15 @@ export function buildLabReportPages(
 }
 
 /**
- * หน้าที่ควรพิมพ์ในใบรายงานผลการทดสอบ: ตัดตัวอย่างที่ไม่มีรายการทดสอบฝั่ง Lab ออก
- * (เช่น ตัวอย่างที่ส่ง QC อย่างเดียวในคำร้องเดียวกัน) — ผลจาก buildLabReportPages
- * ยังต้องเรียงตาม petition.items สำหรับเอกสารอื่น จึงกรองตอนพิมพ์แทน
+ * หน้าที่ควรพิมพ์ในใบรายงานผลการทดสอบ: เฉพาะตัวอย่างที่ส่ง Lab (เลขใบนำส่งขึ้นต้น L)
+ * และคำนวณ %AI แล้ว — แสดงเฉพาะแถว %AI (ค่า Report ของใบคำนวณ + Density บรรทัดล่าง)
+ * ผลจาก buildLabReportPages ยังต้องเรียงตาม petition.items สำหรับเอกสารอื่น จึงกรองตอนพิมพ์แทน
  */
 export function labReportPagesWithResults(pages: LabReportPage[]): LabReportPage[] {
-  return pages.filter((page) => page.rows.length > 0);
+  // shortcut: จับแถว %AI จากหน่วย "% W/V|W/W" ที่ mergeDensityAndUnit เติมให้
+  return pages
+    .filter((page) => /^L/i.test(page.sample.submissionNo.trim()))
+    .map((page) => ({ ...page, rows: page.rows.filter((row) => /% W\/[VW]/.test(row.result)) }))
+    .filter((page) => page.rows.length > 0);
 }
 

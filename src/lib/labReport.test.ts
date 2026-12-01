@@ -185,10 +185,13 @@ describe("buildLabReportPages", () => {
     expect(p.sample.condition).toBe("บกพร่อง");
   });
 
-  it("ใบรายงานผลการทดสอบพิมพ์เฉพาะตัวอย่างที่มีผลฝั่ง Lab", () => {
-    const printPages = labReportPagesWithResults(pages);
+  it("ใบรายงานผลการทดสอบพิมพ์เฉพาะตัวอย่างใบนำส่ง L ที่คำนวณ %AI แล้ว", () => {
+    expect(labReportPagesWithResults(pages)).toHaveLength(0); // SUB-1 ไม่ขึ้นต้น L
+    const lPages = pages.map((p) => ({ ...p, sample: { ...p.sample, submissionNo: "L172/69" } }));
+    const printPages = labReportPagesWithResults(lPages);
     expect(printPages).toHaveLength(1);
     expect(printPages[0].sample.name).toBe("Glyphosate");
+    expect(printPages[0].rows.map((r) => r.result)).toEqual(["48.20 % W/W"]);
   });
 
   it("ชื่อในข้อมูลลูกค้าใช้ชื่อผู้ขอบริการ ไม่ใช้ชื่อบริษัทผู้ส่งตัวอย่าง", () => {
