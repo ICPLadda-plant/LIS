@@ -26,6 +26,7 @@ import { currentAgreementReview, isReviewFilled } from "@/lib/labAgreementReview
 import type { LabAgreementReview } from "@/types/labRequest.types";
 import { normalizeRoles } from "@/lib/roles";
 import { canApproveLabWork, isLabHeadTested } from "@/lib/labApprover";
+import { labApprovalItems } from "@/pages/LabApproval";
 
 export default function LabApprovalReviewPage() {
   const { id } = useParams<{ id: string }>();
@@ -162,7 +163,11 @@ export default function LabApprovalReviewPage() {
   const waitingSlips = (petition.labCompletedSlips ?? []).filter((s) => !s.approvedAt);
   const waitingSeqs = new Set(waitingSlips.flatMap((s) => s.itemSeqs));
   const approvedSeqs = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
-  const groups = slipMode ? allGroups.filter((g) => waitingSeqs.has(g.seq)) : allGroups.filter((g) => !approvedSeqs.has(g.seq));
+  // เฉพาะ batch ที่ส่งมาออกผลจริง (ตรงกับหน้ารายการ) — รายการ batch เดียวกัน เช่น ค่า ถพ. ยังแสดงร่วม
+  const labSeqs = new Set(labApprovalItems(petition).map((i) => i.seq));
+  const labBatches = new Set(allGroups.filter((g) => labSeqs.has(g.seq)).map((g) => g.batchNo ?? g.seq));
+  const groups = (slipMode ? allGroups.filter((g) => waitingSeqs.has(g.seq)) : allGroups.filter((g) => !approvedSeqs.has(g.seq)))
+    .filter((g) => labBatches.has(g.batchNo ?? g.seq));
   const myRoles = normalizeRoles(user);
   const ownSlip = (completedBy?: string) => {
     const name = completedBy?.trim().toLowerCase();
