@@ -37,7 +37,7 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
     <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5")}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-muted-foreground break-words">
-          {row.label}{row.unit ? ` (${row.unit})` : null}
+          {row.label.replace(/\s*·\s*รายการที่ 1$/, "")}{row.unit ? ` (${row.unit})` : null}
         </p>
         {row.abnormal ? (
           <Badge variant="red-soft" className="shrink-0 gap-1">
@@ -205,17 +205,26 @@ export default function LabResultGroups({ groups, renderGroupActions, collapseEx
   );
 }
 
-/** หน้าออกผล: หัวรายการ + การ์ด "ผลการวิเคราะห์" แบ่ง section ต่อสาร (ยาผสม) แสดงเฉพาะค่าหลัก */
+/** หน้าออกผล: การ์ดเดียวต่อยา+batch (รวมหลายรายการ) แบ่ง section ต่อสาร (ยาผสม) แสดงเฉพาะค่าหลัก */
 function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
+  const merged = new Map<string, ApprovalItemGroup[]>();
+  groups.forEach((g) => {
+    const k = `${g.sampleName}|${g.batchNo ?? g.seq}`;
+    merged.set(k, [...(merged.get(k) ?? []), g]);
+  });
   return (
     <>
-      {groups.map((g) => (
+      {[...merged.values()].map((gs) => {
+        const g = gs[0];
+        const ids = [...new Set(gs.map((x) => x.sampleId).filter(Boolean))];
+        const subs = [...new Set(gs.map((x) => x.submissionNo).filter(Boolean))];
+        return (
         <section key={g.seq} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-bold text-foreground">รายการที่ {g.seq}: {g.sampleName}</h2>
+            <h2 className="text-lg font-bold text-foreground">{g.sampleName}</h2>
             {g.batchNo && <Badge variant="primary-soft">Batch: {g.batchNo}</Badge>}
-            {g.submissionNo && <Badge variant="primary-soft">ใบนำส่ง: {g.submissionNo}</Badge>}
-            {g.sampleId && <Badge variant="gray-soft" className="font-normal">{g.sampleId}</Badge>}
+            {subs.length > 0 && <Badge variant="primary-soft">ใบนำส่ง: {subs.join(", ")}</Badge>}
+            {ids.length > 0 && <Badge variant="gray-soft" className="font-normal">{ids.join(", ")}</Badge>}
           </div>
           <Card className="overflow-hidden">
             <CardHeader className="pb-3 border-b border-border">
@@ -223,16 +232,16 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
               <p className="text-xs text-muted-foreground">แสดงเฉพาะค่าหลักที่ใช้พิจารณาออกผล</p>
             </CardHeader>
             <CardContent className="p-0 divide-y divide-border">
-              {g.unmatched ? (
+              {gs.every((x) => x.unmatched) ? (
                 <p className="p-4 text-sm text-muted-foreground italic">ไม่พบพารามิเตอร์ที่ตรงกับรายการทดสอบ</p>
               ) : (
                 // เฉพาะช่องที่มีค่าวิเคราะห์หลัก (%AI/CCS/...) — ไม่มีเลยค่อยแสดงทุกช่อง
-                analysedParams(g).flatMap((param) =>
+                gs.flatMap((x) => analysedParams(x).map((param) => ({ x, param }))).flatMap(({ x, param }) =>
                   splitRowsBySubstance(param.rows).map(({ substance, rows }, i, parts) => {
                     const spec = rows.find((r) => /^%\s*AI/i.test(r.label))?.standardText;
                     const sub = [parts.length > 1 && `สารสำคัญที่ ${i + 1}`, spec && `ค่ามาตรฐาน ${spec}`].filter(Boolean).join(" · ");
                     return (
-                      <div key={`${param.parameterId}-${substance ?? i}`} className="p-4 space-y-3">
+                      <div key={`${x.seq}-${param.parameterId}-${substance ?? i}`} className="p-4 space-y-3">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <h3 className="font-bold text-foreground break-words">{substance ?? param.parameterName}</h3>
@@ -252,7 +261,8 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
             </CardContent>
           </Card>
         </section>
-      ))}
+        );
+      })}
     </>
   );
 }
