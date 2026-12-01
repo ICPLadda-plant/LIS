@@ -191,12 +191,62 @@ test('POST /:id/accept requires Lab receipt before starting work', async () => {
   }
 });
 
+test('POST /:id/accept starts work when only the received label has a sample number (other day pending)', async () => {
+  const originalFindOne = Petition.findOne;
+  const doc = {
+    status: 'inProgress',
+    labReceivedAt: new Date(),
+    assignedTo: { employeeId: 'E77', name: 'Analyst A' },
+    items: [
+      { seq: 1, sendToLab: true, sampleId: '3618' },
+      { seq: 2, sendToLab: true, sampleId: '3620' },
+      { seq: 3, sendToLab: true },
+    ],
+    markModified() {},
+    async save() { throw new Error('stop-after-accept'); },
+  };
+  try {
+    Petition.findOne = async () => doc;
+    const res = await withLabUser(ANALYST, undefined, (headers) => invoke('/:id/accept', 'post', {
+      params: { id: 'P-2611-0210' },
+      body: { machines: [] },
+      headers,
+    }));
+    assert.match(res.body.error.message, /stop-after-accept/);
+    assert.ok(doc.assignedTo.acceptedAt instanceof Date);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
+test('POST /:id/accept still blocks when no Lab item has a sample number yet', async () => {
+  const originalFindOne = Petition.findOne;
+  try {
+    Petition.findOne = async () => ({
+      status: 'inProgress',
+      labReceivedAt: new Date(),
+      assignedTo: { employeeId: 'E77', name: 'Analyst A' },
+      items: [{ seq: 1, sendToLab: true }],
+    });
+    const res = await withLabUser(ANALYST, undefined, (headers) => invoke('/:id/accept', 'post', {
+      params: { id: 'P-2611-0210' },
+      body: { machines: [] },
+      headers,
+    }));
+    assert.equal(res.statusCode, 409);
+    assert.match(res.body.error.message, /เลือกเลขตัวอย่างก่อนเริ่มงาน/);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('POST /:id/accept saves the machines chosen by the person starting work', async () => {
   const originalFindOne = Petition.findOne;
   const doc = {
     status: 'inProgress',
     labReceivedAt: new Date(),
     assignedTo: { employeeId: 'E77', name: 'Analyst A' },
+    items: [{ seq: 1, sendToLab: true, sampleId: '3618' }],
     markModified() {},
     async save() { throw new Error('stop-after-accept'); },
   };

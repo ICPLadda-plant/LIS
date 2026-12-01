@@ -2015,7 +2015,9 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
       return res.status(409).json({ error: { message: 'Lab ต้องรับตัวอย่างก่อนจึงจะเริ่มงานได้' } });
     }
     // คำร้องเฉพาะ Admin ไม่ต้องเลือกเลขตัวอย่าง
-    if (!doc.adminOnly && labItems(doc).some((item) => !isValidLabSampleNumber(String(item.sampleId || '').trim(), doc.adminOnly))) {
+    // รับทีละป้าย/ทีละวัน: ต้องมีเลขอย่างน้อยหนึ่งรายการ รายการวันอื่นที่ยังไม่รับยังไม่มีเลขได้ (ตรงกับ setLabSampleNumbers)
+    const numberedLabIds = labItems(doc).map((item) => String(item.sampleId || '').trim()).filter(Boolean);
+    if (!doc.adminOnly && (!numberedLabIds.length || numberedLabIds.some((sampleId) => !isValidLabSampleNumber(sampleId, doc.adminOnly)))) {
       return res.status(409).json({ error: { message: 'กรุณาสแกนรับตัวอย่างและเลือกเลขตัวอย่างก่อนเริ่มงาน' } });
     }
     const name = user.name || user.email;
