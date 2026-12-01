@@ -326,11 +326,13 @@ router.get("/daily-calibration", async (req, res) => {
   try {
     const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
     const CONTROL_LABELS = ["Control Sample", "Control ช่วงต่ำสุด", "Control ช่วงสูงสุด"];
-    const LABELS = ["ค่า Correlation coefficient ( r ) ที่ได้", "Mid-level Standard Conc. (mg/mL)", "CCS Conc. (mg/mL)", ...AREA_LABELS, ...CONTROL_LABELS];
+    const LABELS = ["ค่า Correlation coefficient ( r ) ที่ได้", "Mid-level Standard Conc. (mg/mL)", "CCS Conc. (mg/mL)", "เลขที่ Standard", ...AREA_LABELS, ...CONTROL_LABELS];
     const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
     const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
-    // ใช้ enteredAt: ผลเก่าที่แค่ถูกแก้วันนี้ (updatedAt) ต้องไม่ถูกนับเป็นค่าของวันนี้
-    const docs = await QCTestResult.find({ enteredAt: { $gte: dayStart } }).sort({ enteredAt: 1 }).select("values commonName petitionId itemSeq").limit(300).lean();
+    // ใช้ enteredAt หรือ calibStamps: ผล %AI ของ Lab มักไม่มี enteredAt แต่มี stamp ของค่าประจำวัน
+    // ผลเก่าที่แค่ถูกแก้ช่องอื่นวันนี้ (updatedAt) ต้องไม่ถูกนับเป็นค่าของวันนี้
+    const docs = await QCTestResult.find({ $or: [{ enteredAt: { $gte: dayStart } }, { "calibStamps.at": { $gte: dayStart } }] })
+      .sort({ enteredAt: 1, updatedAt: 1 }).select("values commonName petitionId itemSeq enteredAt calibStamps").limit(300).lean();
     // ผลฝั่ง Lab มักไม่ได้บันทึก commonName → ดึงจากรายการในคำร้องแทน
     const missingIds = [...new Set(docs.filter((d) => !d.commonName && d.petitionId).map((d) => String(d.petitionId)))]
       .filter((id) => mongoose.Types.ObjectId.isValid(id));
@@ -349,7 +351,7 @@ router.get("/daily-calibration", async (req, res) => {
         const label = LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
         if (!label) continue;
         const slot = (out[label] ??= { bySubstance: {} });
-        const isArea = AREA_LABELS.includes(label) || CONTROL_LABELS.includes(label);
+        const isArea = AREA_LABELS.includes(label) || CONTROL_LABELS.includes(label) || label === "เลขที่ Standard";
         // Area Inj ต่างกันตามสาร → ไม่มีค่า any ใช้ได้เฉพาะสาร/ชื่อสามัญเดียวกัน
         if (!isArea) slot.any ??= value;
         const sub = (substance.trim() || (isArea ? String(doc.commonName ?? "").trim() : "")).toLowerCase();

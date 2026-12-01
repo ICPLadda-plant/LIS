@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
 import { api } from "@/lib/api";
-import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL } from "@/lib/aiCalculation";
+import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
 
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
 const CONTROL_LABELS_LIST = [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL];
 // Area Inj และ Control Sample ต่างกันตามสาร จึงใช้ค่าแรกของวันเฉพาะสารเดียวกันเท่านั้น
-const SUBSTANCE_ONLY_LABELS = [...AREA_LABELS, ...CONTROL_LABELS_LIST];
-export const DAILY_CALIBRATION_LABELS = [CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, ...AREA_LABELS, ...CONTROL_LABELS_LIST];
+const SUBSTANCE_ONLY_LABELS = [STANDARD_NO_LABEL, ...AREA_LABELS, ...CONTROL_LABELS_LIST];
+export const DAILY_CALIBRATION_LABELS = [CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, ...AREA_LABELS, ...CONTROL_LABELS_LIST];
 
 type Props = {
   keys: string[];
@@ -52,7 +52,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
         return true;
       });
       // เติม Mid-level / CCS แล้วคำนวณ % Difference และผล CCS ต่อทันที
-      new Set(filled.filter((key) => baseLabel(key) !== CORRELATION_LABEL && !AREA_LABELS.includes(baseLabel(key))).map(suffix)).forEach((sfx) => {
+      new Set(filled.filter((key) => ![CORRELATION_LABEL, STANDARD_NO_LABEL, ...AREA_LABELS].includes(baseLabel(key))).map(suffix)).forEach((sfx) => {
         const ccs = calculateCcsFromValues(next, sfx.slice(2));
         onChange(CCS_DIFFERENCE_LABEL + sfx, ccs.difference == null ? "" : ccs.difference.toFixed(2), AUTO);
         onChange(CCS_RESULT_LABEL + sfx, ccs.result, AUTO);
