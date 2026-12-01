@@ -1713,7 +1713,7 @@ export default function LabTestingDetailPage() {
                     </Badge>
                   )}
                   {item.batchNo && (
-                    <Badge variant="blue-soft" className="font-normal">
+                    <Badge variant="blue-soft" className="font-normal text-[17px]">
                       Batch: {item.batchNo}
                     </Badge>
                   )}
@@ -1723,7 +1723,7 @@ export default function LabTestingDetailPage() {
                     </Badge>
                   )}
                   {item.sampleId && (
-                    <Badge variant="primary-soft" className="font-normal text-xs">
+                    <Badge variant="yellow-soft" className="font-normal text-[17px]">
                       {item.sampleId}
                     </Badge>
                   )}
