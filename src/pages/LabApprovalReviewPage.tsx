@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Circle, ArrowLeft } from "lucide-react";
+import { Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Circle } from "lucide-react";
 import LabReasonDialog from "@/components/petition/LabReasonDialog";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
@@ -249,21 +249,8 @@ export default function LabApprovalReviewPage() {
         <PageHeader
           title="อนุมัติผลการตรวจ"
           description={`ตรวจทานผลวิเคราะห์ก่อนอนุมัติและส่งต่อ · ${petition.petitionNo} · ผู้นำส่ง: ${petition.submittedBy?.name ?? "-"}`}
-          actions={
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" size="sm" onClick={() => navigate("/lab-approval")} className="gap-1">
-                <ArrowLeft className="h-4 w-4" /> กลับรายการ
-              </Button>
-              {showActions && !slipMode && (<>
-                <Button variant="outline" size="sm" onClick={() => setRecheckOpen(true)} disabled={submitting} className="hidden lg:inline-flex border-destructive/40 text-destructive hover:bg-destructive/10">
-                  ส่งกลับแก้ไข
-                </Button>
-                <Button variant="primary" size="sm" onClick={startApprove} disabled={submitting || isOwnAnalysis || wholeBlocked} className="hidden lg:inline-flex">
-                  อนุมัติผล
-                </Button>
-              </>)}
-            </div>
-          }
+          onBack={() => navigate("/lab-approval")}
+          backLabel="กลับรายการ"
         />
 
         <div className="flex flex-wrap items-center gap-2">
