@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Petition } from "@/types/petition.types";
+import { Html5Qrcode } from "html5-qrcode";
 import ScannerPage from "./ScannerPage";
 
 const { patchMock, fetchPetitionMock } = vi.hoisted(() => ({
@@ -75,5 +76,33 @@ describe("ScannerPage ผู้นำส่ง", () => {
     expect(screen.getByTestId("deliverer-picker")).toBeInTheDocument();
     expect(screen.queryByTestId("scanner-preset-deliverer")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ยืนยัน" })).toBeDisabled();
+  });
+
+  it("เปิดกล้องที่หน้ายืนยันแล้วสแกนหลายใบเข้าคิว ส่งรวมครั้งเดียว", async () => {
+    let onScan: ((text: string) => void) | undefined;
+    vi.mocked(Html5Qrcode).mockImplementation(function () {
+      return {
+        start: vi.fn(async (_src: unknown, _cfg: unknown, cb: (text: string) => void) => { onScan = cb; }),
+        stop: vi.fn(async () => {}),
+        getState: () => 2,
+      } as unknown as Html5Qrcode;
+    } as never);
+    fetchPetitionMock.mockImplementation(async (code: string) =>
+      petition({ _id: code, petitionNo: code, sampledBy: { employeeId: "7", name: "ผู้สุ่ม" } }));
+    patchMock.mockImplementation(async (url: string) => ({ data: { data: petition({ _id: url }) } }));
+    render(<ScannerPage />);
+    await scan("P-1");
+
+    fireEvent.click(screen.getByRole("button", { name: "เปิดกล้องสแกนใบถัดไป" }));
+    await waitFor(() => expect(onScan).toBeDefined());
+    onScan!("P-2");
+    await screen.findByText("เพิ่ม P-2 เข้าคิวแล้ว");
+    onScan!("P-2");
+    onScan!("P-3");
+    await screen.findByText("เพิ่ม P-3 เข้าคิวแล้ว");
+    expect(screen.getByText("ทั้งหมด 3 ตัวอย่าง")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "ยืนยันส่ง 3 รายการ" }));
+    await waitFor(() => expect(patchMock.mock.calls.map((c) => c[0])).toEqual(["/petitions/P-1/deliver", "/petitions/P-2/deliver", "/petitions/P-3/deliver"]));
   });
 });
