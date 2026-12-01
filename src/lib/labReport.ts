@@ -7,6 +7,7 @@ import { itemSubmissionNoText } from "@/lib/petitionSampler";
 import { formatLabResultText } from "@/lib/resultNumberFormat";
 import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
 import { buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
+import { labReceivedAt } from "@/lib/receiveStatus";
 
 export interface LabReportRow {
   testItem: string;
@@ -79,7 +80,7 @@ const HEAD_CRITERIA_LABEL = "เกณฑ์กรม";
 // ช่วงผ่านอัตโนมัติ (เกณฑ์ 25%) ใช้ภายในตอนอนุมัติผลเท่านั้น ห้ามพิมพ์ลงใบรายงาน
 const AUTO_PASS_CRITERIA_PATTERN = /ผ่าน(?:เกณฑ์)?\s*(?:25\s*%|[\d±])|ฉลาก\s*±/u;
 
-function numericCriteriaParts(text: string): string[] {
+function numericCriteriaParts(text: string, digits = 2): string[] {
   return text
     .split(/\s*(?:·|\|)\s*/u)
     .map((part) =>
@@ -88,24 +89,24 @@ function numericCriteriaParts(text: string): string[] {
         .replace(/\s*([-–—])\s*/g, "$1")
         .replace(/\s+/g, " ")
         .trim()
-        .replace(/\d+(?:[.,]\d+)?/g, (value) => Number(value.replace(",", ".")).toFixed(2)),
+        .replace(/\d+(?:[.,]\d+)?/g, (value) => Number(value.replace(",", ".")).toFixed(digits)),
     )
     .filter((part) => /\d/.test(part));
 }
 
-function labReportCriteriaText(standardText: string): string {
+function labReportCriteriaText(standardText: string, digits = 2): string {
   const raw = standardText.trim();
   if (!raw) return "";
 
   // เกณฑ์กรมแสดงได้ตามปกติ แต่ตัดช่วงผ่านอัตโนมัติ (เกณฑ์ 25%) ที่อยู่ก่อนหน้าออก
   const headIndex = raw.lastIndexOf(HEAD_CRITERIA_LABEL);
   if (headIndex >= 0) {
-    const headParts = numericCriteriaParts(raw.slice(headIndex + HEAD_CRITERIA_LABEL.length));
+    const headParts = numericCriteriaParts(raw.slice(headIndex + HEAD_CRITERIA_LABEL.length), digits);
     return headParts[0] || DASH;
   }
   if (AUTO_PASS_CRITERIA_PATTERN.test(raw)) return DASH;
 
-  const numericParts = numericCriteriaParts(raw);
+  const numericParts = numericCriteriaParts(raw, digits);
   if (!numericParts.length) return raw;
   return numericParts.join(" · ");
 }
@@ -127,6 +128,8 @@ function rowsForItem(group: ApprovalItemGroup | undefined, sampleName?: string):
   const out: LabReportRow[] = [];
   // PACLOBUTRAZOL ใช้แค่ Sample 1/2 (Internal standard) — ไม่แสดงแถว Sample 3
   const isPbz = isPaclobutrazolItem(sampleName || group.commonName);
+  // ponytail: BROMADIOLONE 0.005% ความเข้มข้นต่ำ ต้องแสดงผล/เกณฑ์ 5 ตำแหน่ง; ถ้ามียาอื่นแบบนี้ค่อยย้ายเป็นตาราง
+  const digits = /bromadiolone/i.test(`${sampleName} ${group.commonName}`) ? 5 : undefined;
   group.params
     .filter((p) => p.scope === "lab" || /ถ\.?\s*พ|density/i.test(p.parameterName))
     .forEach((p) => {
@@ -137,8 +140,14 @@ function rowsForItem(group: ApprovalItemGroup | undefined, sampleName?: string):
         const isDensity = /ถ\.?\s*พ|density/i.test(r.label);
         out.push({
           testItem: `${r.label}${unit}`,
-          result: r.value ? (isDensity ? r.value : formatLabResultText(r.value)) : DASH,
-          criteria: r.standardText ? labReportCriteriaText(r.standardText) : DASH,
+          result: r.value
+            ? isDensity
+              ? r.value
+              : digits && Number.isFinite(Number(r.value))
+                ? Number(r.value).toFixed(digits)
+                : formatLabResultText(r.value)
+            : DASH,
+          criteria: r.standardText ? labReportCriteriaText(r.standardText, digits) : DASH,
           method: methodForRow(r.label, p.parameterName, sampleName || group.commonName),
         });
       });
@@ -206,6 +215,9 @@ export function buildLabReportPages(
   groups.forEach((g) => groupBySeq.set(g.seq, g));
 
   const reportedDate = buddhistDate(petition.labApprovedAt);
+  // เลขที่รายงาน 10 หลัก = เลขรันมุมขวาใบรายงานผลการวิเคราะห์ (2 หลัก) + วันที่ Lab รับ ddmmyyyy (พ.ศ.)
+  const receivedDate = buddhistDate(labReceivedAt(petition)).replace(/\//g, "");
+  const dailyReportNo = petition.labDailyRunNo && receivedDate ? `${petition.labDailyRunNo}${receivedDate}` : "";
   // ผู้วิเคราะห์: คนที่กดเสร็จ ถ้ายังไม่เสร็จใช้คนที่ได้รับ assign
   const analystName = fullThaiTitle(petition.assignedTo?.name || petition.labCompletedBy) || DASH;
   // มอบหมายแยกตามสาร/เลข L: ใช้ผู้รับของกลุ่มที่รายการนั้นอยู่ เช่น L153 คนหนึ่ง L154 อีกคน
@@ -237,7 +249,7 @@ export function buildLabReportPages(
     const group = groupBySeq.get(item.seq);
     const requesterName = cleanText(requester?.fullName) || cleanText(petition.submittedBy?.name) || DASH;
     return {
-      reportNo: lr?.labRequestNo || petition.petitionNo,
+      reportNo: dailyReportNo || item.labReportNo || lr?.labRequestNo || petition.petitionNo,
       reportDate: reportedDate || DASH,
       customer: {
         name: requesterName,

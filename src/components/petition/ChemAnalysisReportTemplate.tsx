@@ -8,7 +8,8 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-root, .ca-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: 14pt; line-height: 1.15; }
 .ca-page { width: 210mm; height: 297mm; padding: 4mm 16mm 3mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
 .ca-page + .ca-page { margin-top: 6mm; page-break-before: always; break-before: page; }
-.ca-head { display: grid; grid-template-columns: 35mm 1fr; align-items: center; min-height: 20mm; }
+.ca-head { display: grid; grid-template-columns: 35mm 1fr auto; align-items: center; min-height: 20mm; }
+.ca-run { align-self: start; font-size: 16pt !important; font-weight: 700; }
 .ca-brand { text-align: left; }
 .ca-logo { display: block; width: 27mm; height: auto; margin: 0; }
 .ca-brand-name { width: 35mm; margin-top: 1mm; white-space: nowrap; text-align: center; font-size: 9pt !important; }
@@ -92,6 +93,7 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
           <div className="ca-brand-name">บริษัท ไอ ซี พี ลัดดา จำกัด</div>
         </div>
         <span className="ca-company">บริษัท ไอ ซี พี ลัดดา จำกัด</span>
+        <span className="ca-run">{sheet.runNo}</span>
       </div>
       <div className="ca-title">รายงานผลการวิเคราะห์</div>
       <div className="ca-sub">(สำหรับส่วนห้องปฏิบัติการเคมีวิเคราะห์)</div>

@@ -45,6 +45,7 @@ const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels } =
 const { sendProductionCancel } = require('../lib/productionCallback');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
+const { nextLabReportNos, nextLabDailyRunNo } = require('../lib/labReportNumber');
 const User = require('../models/User');
 
 // คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
@@ -1070,6 +1071,11 @@ router.post('/:id/lab-approve', serializePetitionWrite(async (req, res) => {
     const now = new Date();
     doc.labApprovedAt = now;
     doc.labApprovedBy = actor;
+    const unnumbered = (doc.items || []).filter((item) => shouldSendItemToLab(item) && !item.labReportNo);
+    if (unnumbered.length) {
+      const nos = await nextLabReportNos(unnumbered.length, now);
+      unnumbered.forEach((item, i) => { item.labReportNo = nos[i]; });
+    }
     doc.reviewHistory.push({ action: 'lab-approve', reviewedBy: actor, reviewedAt: now });
     const aiResults = await labAiResults(doc);
 
@@ -1583,6 +1589,8 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
       [`${side}ReceivedBy`]: actor,
       [`${side}ReceivedAt`]: now,
     };
+    // ponytail: ถ้าบันทึกชนกัน (409) เลขที่จองไว้จะข้าม — ยอมรับได้ ถ้าต้องไม่ข้ามเลยค่อยย้ายไปจองหลังบันทึกสำเร็จ
+    if (side === 'lab' && !before.labDailyRunNo) update.labDailyRunNo = await nextLabDailyRunNo(now);
     if (before.status === 'sampleSent' || before.status === 'deliveringQC') {
       // Lab assign ได้ก่อนตัวอย่างมาถึง — ใบที่มีผู้รับงานแล้วถือว่ากำลังดำเนินการทันทีที่รับตัวอย่าง
       update.status = before.assignedTo?.employeeId ? 'inProgress' : 'pendingReview';

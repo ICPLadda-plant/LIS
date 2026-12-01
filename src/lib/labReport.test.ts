@@ -102,6 +102,8 @@ describe("buildLabReportPages", () => {
   it("map ข้อมูลลูกค้า/ตัวอย่าง หน้าแรกถูกต้อง", () => {
     const p = pages[0];
     expect(p.reportNo).toBe("LR-001");
+    expect(buildLabReportPages({ ...petition, labDailyRunNo: "03" }, labRequests, groups)[0].reportNo)
+      .toBe(`03${buddhistDate(petition.labReceivedAt).replace(/\//g, "")}`);
     expect(p.reportDate).toBe("15/01/2569");
     expect(p.customer.name).toBe("คุณเอ"); // reportCustomerName ว่าง → requester.fullName
     expect(p.customer.company).toBe("บริษัท ไอ ซี พี ลัดดา จำกัด");
@@ -161,6 +163,14 @@ describe("buildLabReportPages", () => {
       { ...groups[0], params: [{ ...groups[0].params[0], parameterName: "ความหนาแน่น", rows: [{ ...groups[0].params[0].rows[0], label: "Density" }] }] },
     ]);
     expect(page.rows[0].method).toBe("");
+  });
+
+  it("BROMADIOLONE 0.005% แสดงผลและเกณฑ์ทศนิยม 5 ตำแหน่ง", () => {
+    const [page] = buildLabReportPages(petition, labRequests, [
+      { ...groups[0], commonName: "BROMADIOLONE 0.005%", params: [{ ...groups[0].params[0], rows: [{ ...groups[0].params[0].rows[0], value: "0.0044", standardText: "เกณฑ์กรม 0.004–0.006 %" }] }] },
+    ]);
+    expect(page.rows[0].result).toBe("0.00440 %W/W");
+    expect(page.rows[0].criteria).toBe("0.00400–0.00600 %");
   });
 
   it.each([

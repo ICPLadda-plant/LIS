@@ -7,10 +7,10 @@ import {
 
 const Line = ({ label, value }: { label: string; value?: string }) =>
   value ? (
-    <p className="text-sm py-0.5">
-      <span className="text-grey-500">{label}: </span>
-      <span className="text-black-600 font-medium">{value}</span>
-    </p>
+    <div className="rounded-lg border bg-card p-3">
+      <p className="text-xs text-muted-foreground">{label}</p>
+      <p className="text-sm font-medium text-foreground break-words">{value}</p>
+    </div>
   ) : null;
 
 function joinLabels<T extends string>(keys: T[] | undefined, map: Record<T, string>): string {
@@ -19,7 +19,8 @@ function joinLabels<T extends string>(keys: T[] | undefined, map: Record<T, stri
 
 export default function LabAgreementReviewView({ data }: { data: LabAgreementReview }) {
   return (
-    <div className="space-y-1">
+    <div className="space-y-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
       {data.personnel && (
         <Line
           label="บุคลากร"
@@ -48,7 +49,8 @@ export default function LabAgreementReviewView({ data }: { data: LabAgreementRev
           value={data.acceptable ? 'พร้อมรับงาน' : `ไม่พร้อมรับงาน (${data.notAcceptableReason || '-'})`} />
       )}
       <Line label="หมายเหตุ" value={data.remark} />
-      <p className="text-xs text-grey-500 pt-2">
+    </div>
+      <p className="text-xs text-muted-foreground">
         โดย {data.reviewedBy} ·{' '}
         {formatDateTime(data.reviewedAt)}
       </p>
