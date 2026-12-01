@@ -1609,7 +1609,11 @@ async function setLabSampleNumbers(doc, mappings) {
   const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
   const items = labItems(doc);
   if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
-  const picked = items.map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }));
+  // รับทีละป้าย/ทีละวัน: ตรวจเฉพาะรายการที่ส่งเลขมาหรือมีเลขแล้ว รายการวันอื่นใส่ตอนรับรอบนั้น
+  const picked = items
+    .map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }))
+    .filter(({ item, sampleId }) => bySeq.has(Number(item.seq)) || sampleId);
+  if (!picked.length) throw new Error('กรุณาเลือกเลขตัวอย่าง');
   if (picked.some(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly))) {
     throw new Error(doc.adminOnly
       ? 'กรุณาเลือกเลขตัวอย่าง Admin (A1, A2, ...) ให้ครบทุกตัวอย่าง'
