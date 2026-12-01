@@ -287,6 +287,7 @@ interface PetitionBase {
   receivedBy?: string;
   labReceivedAt?: string | null;
   labReceivedBy?: string;
+  labDailyRunNo?: string;
   qcReceivedAt?: string | null;
   qcReceivedBy?: string;
   /** รับตัวอย่างทีละป้าย: key = กลุ่มใน sampleLabelNumbers.groups; ฝั่งนั้นนับว่ารับแล้วเมื่อครบทุกป้าย */

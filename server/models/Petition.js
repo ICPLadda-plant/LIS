@@ -174,6 +174,7 @@ const PetitionSchema = new mongoose.Schema(
     receivedBy: String,
     labReceivedAt: Date,
     labReceivedBy: String,
+    labDailyRunNo: String, // เลขรันรายวัน 01.. ตามลำดับที่ Lab รับตัวอย่าง แสดงมุมขวาใบรายงานผลการวิเคราะห์
     qcReceivedAt: Date,
     qcReceivedBy: String,
     // รับตัวอย่างทีละป้าย (คำขอที่มีหลายเลขป้ายต่อฝั่ง): key = กลุ่มใน sampleLabelNumbers.groups

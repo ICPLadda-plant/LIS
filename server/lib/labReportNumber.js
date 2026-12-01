@@ -22,4 +22,12 @@ async function nextLabReportNos(count, now = new Date()) {
   return Array.from({ length: count }, (_, i) => formatLabReportNo(sequence - count + 1 + i, date));
 }
 
-module.exports = { bangkokDateKey, formatLabReportNo, nextLabReportNos };
+// เลขรันรายวันมุมขวาใบรายงานผลการวิเคราะห์: ตัวอย่างแรกที่ Lab รับในวันนั้น = 01 แล้วเริ่มใหม่ทุกวัน (เวลาไทย)
+async function nextLabDailyRunNo(now = new Date()) {
+  const { sequence } = await LabReportCounter.findOneAndUpdate(
+    { date: `run-${bangkokDateKey(now)}` }, { $inc: { sequence: 1 } }, { upsert: true, new: true },
+  ).lean();
+  return String(sequence).padStart(2, '0');
+}
+
+module.exports = { bangkokDateKey, formatLabReportNo, nextLabReportNos, nextLabDailyRunNo };
