@@ -1288,7 +1288,8 @@ export default function LabTestingDetailPage() {
       await autosaves.flush();
       const updated = await api.completeLabSlip(petition._id, activeSlip, activeSlipItems.map((it) => it.seq), user?.name ?? 'system');
       setRequestedPetition(updated);
-      toast.success(`บันทึกผลใบนำส่ง ${activeSlip} เรียบร้อย`);
+      toast.success(`บันทึกผลใบนำส่ง ${activeSlip} เรียบร้อย — รอหัวหน้า Lab ออกผล`);
+      navigate('/lab-testing');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'บันทึกผลไม่สำเร็จ');
     } finally {
@@ -2607,20 +2608,15 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
               </>
             ) : (
               <>
-              {canSaveSlip && (
-                <Button variant="primary" onClick={handleSaveSlip} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey} className="gap-2">
-                  {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-                  บันทึกใบนำส่ง {activeSlip}
-                </Button>
-              )}
+              {/* ใบนำส่งของตัวเองกรอกครบ = ปุ่ม "บันทึก" ปิดผลใบนั้น (ไม่ใช่บันทึกแบบร่าง) แล้วการ์ดย้ายไปแท็บเสร็จแล้ว */}
               <Button
-                variant={isComplete ? 'primary' : 'outline'}
-                onClick={isComplete ? handleSubmitResult : handleSaveDraft}
+                variant={isComplete || canSaveSlip ? 'primary' : 'outline'}
+                onClick={isComplete ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
                 disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}
                 className="gap-2"
               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-                {isComplete ? 'บันทึก' : 'บันทึกแบบร่าง'}
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+                {isComplete || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
               </Button>
               </>
             )}
