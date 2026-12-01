@@ -612,12 +612,20 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
         const confirmedLabelDate = EXTERNAL_LABEL_PRODUCTION_DATES.get(
           `${source.externalCoaRequest?.saleOrderNo}:${sample.itemSeq}`,
         );
+        const explicitInventoryBatches = sourceData.stockCandidates
+          .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productDate)
+          .filter((candidate, index, rows) => rows.findIndex((row) => (
+            row.batchNo === candidate.batchNo && row.productionDate === candidate.productionDate
+          )) === index);
         const sameProductionBatches = (sourceData.erpLotDescription ? sourceData.stockCandidates : [])
           .filter((candidate) => candidate.productionDate === resolved.productionDate && candidate.batchNo)
-          .filter((candidate, index, rows) => rows.findIndex((row) => row.batchNo === candidate.batchNo) === index)
-          .sort((left, right) => left.batchNo.localeCompare(right.batchNo, undefined, { numeric: true }));
-        const batches = sameProductionBatches.length > 1
-          ? sameProductionBatches
+          .filter((candidate, index, rows) => rows.findIndex((row) => row.batchNo === candidate.batchNo) === index);
+        const inventoryBatches = (explicitInventoryBatches.length ? explicitInventoryBatches : sameProductionBatches)
+          .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productionDate)
+          .sort((left, right) => left.productionDate.localeCompare(right.productionDate)
+            || left.batchNo.localeCompare(right.batchNo, undefined, { numeric: true }));
+        const batches = inventoryBatches.length
+          ? inventoryBatches
           : requestBatches.length
             ? requestBatches
             : [resolved];
@@ -631,13 +639,16 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           : '';
         return batches.map((batch) => {
           const batchNo = batch.batchNo || sample.batchNo;
+          const inventoryBatch = inventoryBatches.includes(batch);
           return {
             ...sample,
             commonName: resolved.commonName || sample.commonName,
             lotNo: batch.lotNo || sample.lotNo,
             batchNo,
             productionDate: batchNo
-              ? requestedInventoryDate || confirmedLabelDate || batch.productionDate || sample.productionDate
+              ? inventoryBatch
+                ? batch.productionDate
+                : requestedInventoryDate || confirmedLabelDate || batch.productionDate || sample.productionDate
               : undefined,
           };
         });

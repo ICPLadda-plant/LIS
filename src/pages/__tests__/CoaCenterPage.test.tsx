@@ -37,7 +37,7 @@ vi.mock("@/lib/api", () => ({
           createdBy: { name: "COA Creator", email: "creator@example.com", role: "lab-staff" },
           customerSnapshot: { name: "Customer A" },
           selectedItemSeqs: [1],
-          sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade A", commonName: "Common A", batchNo: "B-001", lotNo: "L-001", productionDate: "2026-08-01" }],
+          sampleSnapshots: [{ itemSeq: 1, sampleId: "ITEM-1", sampleName: "Trade A", commonName: "Common A", batchNo: "B-001", lotNo: "L-001", productionDate: "2026-08-01" }],
           resultSnapshots: [],
           print: { printCount: 0 },
           createdAt: new Date().toISOString(),
@@ -262,12 +262,14 @@ describe("CoaCenterPage", () => {
     expect(screen.getByRole("columnheader", { name: "Document No" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "COA No" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "ชื่อลูกค้า" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Item No." })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "ชื่อการค้า" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "ชื่อสามัญ" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "BATCH No. (แบช + วันที่ผลิตตามฉลาก)" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "สถานะ" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "พิมพ์" })).not.toBeInTheDocument();
     expect(screen.getByText("Customer A")).toBeInTheDocument();
+    expect(screen.getAllByText("ITEM-1").length).toBeGreaterThan(0);
     expect(screen.getByText("Trade A")).toBeInTheDocument();
     expect(screen.getAllByText("Common A").length).toBeGreaterThan(0);
     expect(screen.getAllByText("B-001 / 01/08/2026").length).toBeGreaterThan(0);

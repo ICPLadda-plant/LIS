@@ -988,13 +988,14 @@ export default function CoaCenterPage() {
       doc.coaNo,
       workflowStageLabels[workflowStageFor(doc)],
       customerName(doc),
+      joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleId)),
       joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName)),
       joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName)),
       joinValues(doc.sampleSnapshots?.map((sample) => sample.lotNo)),
       joinValues(doc.sampleSnapshots?.map(batchProductionLabel)),
     ].join(" ").toLowerCase().includes(query)), query, (doc) => {
       const samples = doc.sampleSnapshots ?? [];
-      const codes = [doc.coaNo, doc.petitionNoSnapshot, ...samples.flatMap((sample) => [sample.lotNo, sample.batchNo])];
+      const codes = [doc.coaNo, doc.petitionNoSnapshot, ...samples.flatMap((sample) => [sample.sampleId, sample.lotNo, sample.batchNo])];
       return {
         primary: codes.some((code) => code?.trim()) ? codes : samples.map((sample) => sample.sampleName || sample.commonName),
         secondary: [
@@ -1081,6 +1082,7 @@ export default function CoaCenterPage() {
     showDocumentColumn,
     true,
     showCustomerColumn,
+    true,
     true,
     showCompanyColumn,
     showCommonNameColumn,
@@ -1284,6 +1286,7 @@ export default function CoaCenterPage() {
                   {showDocumentColumn && <th className="px-4 py-3">Document No</th>}
                   <th className="px-4 py-3">COA No</th>
                   {showCustomerColumn && <th className="px-4 py-3">ชื่อลูกค้า</th>}
+                  <th className="px-4 py-3">Item No.</th>
                   <th className="px-4 py-3">ชื่อการค้า</th>
                   {showCompanyColumn && <th className="px-4 py-3">ชื่อลูกค้า</th>}
                   {showCommonNameColumn && <th className="px-4 py-3">ชื่อสามัญ</th>}
@@ -1338,6 +1341,7 @@ export default function CoaCenterPage() {
                       </div>
                     </td>
                     {showCustomerColumn && <td className="px-4 py-3">{customerName(doc)}</td>}
+                    <td className="px-4 py-3 font-medium">{joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleId))}</td>
                     <td className="px-4 py-3">{joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName))}</td>
                     {showCompanyColumn && <td className="px-4 py-3">{customerName(doc)}</td>}
                     {showCommonNameColumn && <td className="px-4 py-3">{joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName))}</td>}

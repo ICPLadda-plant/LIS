@@ -154,11 +154,17 @@ function itemCodeFromRow(row) {
     || '';
 }
 
-function productionDateFromRow(row, fallback = '') {
-  const actualProductionDate = pick(row, [
+function explicitProductionDateFromRow(row) {
+  return normalizeIsoDate(pick(row, [
     'production_date', 'productionDate',
     'mfg_date', 'manufacture_date',
-  ]);
+    'Product Date', 'ProductDate', 'product_date', 'productDate',
+    'Prod. Date', 'Prod Date', 'prod_date', 'prodDate',
+  ]));
+}
+
+function productionDateFromRow(row, fallback = '') {
+  const actualProductionDate = explicitProductionDateFromRow(row);
   const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
   const registeringDate = pick(row, ['registering_date', 'registeringDate']);
@@ -225,6 +231,11 @@ function lotFromRow(row) {
     'lot_no', 'lotNo', 'LotNo', 'Lot No.', 'Lot No', 'lot', 'Lot',
     'batch_no', 'batchNo', 'BatchNo', 'Batch No.', 'Batch No',
   ]) || batchFromRow(row);
+}
+
+function inventoryLotSnapshot(row) {
+  const snapshot = lotSnapshot(lotFromRow(row), productionDateFromRow(row));
+  return { ...snapshot, productionDate: explicitProductionDateFromRow(row) || snapshot.productionDate };
 }
 
 function rowMatchesItem(row, normalizedItemNo) {
@@ -297,9 +308,10 @@ function isFgLotDescription(lotNo) {
 function lotSnapshot(lotNo, fallbackDate = '') {
   const value = text(lotNo);
   const labeledLot = value.match(/^(?:.+)-([^-]+)-[0-3]\d[01]\d\d{2}$/);
+  const batchWithDate = value.match(/^(.+)-[0-3]\d[01]\d\d{2}$/);
   return {
     lotNo: value,
-    batchNo: labeledLot ? labeledLot[1] : value,
+    batchNo: labeledLot ? labeledLot[1] : batchWithDate ? batchWithDate[1] : value,
     productionDate: lotDate(value) || normalizeIsoDate(fallbackDate),
   };
 }
@@ -1048,8 +1060,8 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     .sort((left, right) => {
       const rightLot = lotFromRow(right);
       const leftLot = lotFromRow(left);
-      const rightDate = lotSnapshot(rightLot, productionDateFromRow(right)).productionDate;
-      const leftDate = lotSnapshot(leftLot, productionDateFromRow(left)).productionDate;
+      const rightDate = inventoryLotSnapshot(right).productionDate;
+      const leftDate = inventoryLotSnapshot(left).productionDate;
       return rightDate.localeCompare(leftDate)
         || productionDateFromRow(right).localeCompare(productionDateFromRow(left))
         || Number(right.stock_qty_base || right.stock_qty || 0) - Number(left.stock_qty_base || left.stock_qty || 0);
@@ -1078,7 +1090,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const mfBatch = batchFromRow(mf);
   const mfDate = mfDateMatch?.productionDate || productionDateFromRow(mf);
   const matchingStock = stockCandidates.find((row) => {
-    const snapshot = lotSnapshot(lotFromRow(row), productionDateFromRow(row));
+    const snapshot = inventoryLotSnapshot(row);
     return (requestedLot && normalizeBatch(snapshot.lotNo) === normalizeBatch(requestedLot))
       || (requestedBatch && normalizeBatch(snapshot.batchNo) === normalizeBatch(requestedBatch));
   });
@@ -1086,10 +1098,10 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const newestFgStock = stockCandidates.find((row) => isFgLotDescription(lotFromRow(row)));
   const stock = matchingStock || datedStock || newestFgStock || stockCandidates[0];
   const newestFgLot = newestFgStock
-    ? lotSnapshot(lotFromRow(newestFgStock), productionDateFromRow(newestFgStock))
+    ? inventoryLotSnapshot(newestFgStock)
     : null;
   const matchingStockLot = matchingStock
-    ? lotSnapshot(lotFromRow(matchingStock), productionDateFromRow(matchingStock))
+    ? inventoryLotSnapshot(matchingStock)
     : null;
   const requestedFgInventoryDate = /^FG/i.test(requestedBatch)
     ? matchingStockLot?.productionDate || ''
@@ -1102,17 +1114,17 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     requestedBatch && normalizeBatch(snapshot.batchNo) === normalizeBatch(requestedBatch)
   )) || lotDescriptionCandidates[0] || null;
   const stockErpLot = stock && suffixDatedLotFromRow(stock)
-    ? lotSnapshot(lotFromRow(stock), productionDateFromRow(stock))
+    ? inventoryLotSnapshot(stock)
     : null;
   const authoritativeErpLot = strictLotDescriptionDate ? lotDescriptionErpLot || stockErpLot : stockErpLot;
   const erpStockProductionDate = stock
-    ? lotSnapshot(lotFromRow(stock), productionDateFromRow(stock)).productionDate
+    ? inventoryLotSnapshot(stock).productionDate
     : '';
   const petitionStock = normalizedPetitionItemNo && normalizedPetitionItemNo !== normalizedItemNo
     ? stockCandidates.find((row) => rowMatchesItem(row, normalizedPetitionItemNo))
     : null;
   const petitionStockProductionDate = petitionStock
-    ? lotSnapshot(lotFromRow(petitionStock), productionDateFromRow(petitionStock)).productionDate
+    ? inventoryLotSnapshot(petitionStock).productionDate
     : '';
   const requestedInventoryProductionDate = source?.status === 'requested' && source?.externalCoaRequest
     ? erpStockProductionDate
@@ -1154,7 +1166,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
       productionDate: erpProductionDate,
     }
     : stock
-      ? lotSnapshot(lotFromRow(stock), productionDateFromRow(stock))
+      ? inventoryLotSnapshot(stock)
       : mfBatch
         ? lotSnapshot(mfBatch, mfDate)
         : { lotNo: '', batchNo: '', productionDate: '' };
@@ -1170,13 +1182,18 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
       sampleId: itemNo,
       condition: text(source.externalCoaRequest?.packingSize || source.sampleSnapshots?.[0]?.condition),
     },
-    stockCandidates: stockCandidates.slice(0, 10).map((row) => ({
-      lotNo: lotFromRow(row),
-      batchNo: lotSnapshot(lotFromRow(row), productionDateFromRow(row)).batchNo,
-      productionDate: lotSnapshot(lotFromRow(row), productionDateFromRow(row)).productionDate,
-      quantity: Number(row.stock_qty_base || row.stock_qty || 0),
-      itemNo: itemCodeFromRow(row),
-    })),
+    stockCandidates: stockCandidates.slice(0, 10).map((row) => {
+      const snapshot = inventoryLotSnapshot(row);
+      return {
+        lotNo: snapshot.lotNo,
+        batchNo: snapshot.batchNo,
+        productionDate: snapshot.productionDate,
+        productDate: explicitProductionDateFromRow(row),
+        quantity: Number(row.stock_qty_base || row.stock_qty || 0),
+        itemNo: itemCodeFromRow(row),
+        lotDescription: lotDescriptionFromRow(row),
+      };
+    }),
     mfCandidates: [
       ...(mfDateMatch ? [mfDateMatch.row] : []),
       ...matchingMfRows.filter((row) => row !== mfDateMatch?.row),
