@@ -48,7 +48,7 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-qc .ca-sign .ca-val { flex: 0 0 58mm; }
 .ca-sign-qc { justify-content: flex-start; }
 .ca-cb { display: inline-block; width: 5mm; height: 5mm; margin-right: 1.5mm; border: 0.8pt solid #000; vertical-align: -1mm; text-align: center; line-height: 4.5mm; font-weight: 700; }
-.ca-check-row { display: grid; grid-template-columns: 20mm 5mm 30mm minmax(0, 1fr); align-items: end; column-gap: 1.5mm; margin-top: 1.2mm; }
+.ca-check-row { display: grid; grid-template-columns: 20mm 5mm max-content minmax(0, 1fr); align-items: end; column-gap: 1.5mm; margin-top: 1.2mm; }
 .ca-check-row-simple { grid-template-columns: 5mm max-content minmax(0, 1fr); }
 .ca-check-heading { align-self: center; white-space: nowrap; }
 .ca-check-row .ca-cb { margin-right: 0; align-self: center; }
