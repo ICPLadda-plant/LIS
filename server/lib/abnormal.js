@@ -158,4 +158,13 @@ function isLabelToleranceAbnormal(std, rawSpec, value) {
   return s === "review" || s === "fail";
 }
 
-module.exports = { isEnumAbnormal, isNumericAbnormal, isFieldAbnormal, parseLabelPercent, resolveLabelTolerance, isLabelToleranceAbnormal };
+// %AI ฝั่ง Lab ตัดสินด้วยเกณฑ์กรม (headRange) เท่านั้น — ไม่ใช้ช่วงผ่าน 25% ของ QC
+function isLabLabelToleranceAbnormal(std, rawSpec, value) {
+  const r = resolveLabelTolerance(std, rawSpec, value);
+  if (r.status === "none") return false;
+  if (!r.headRange) return r.status === "review" || r.status === "fail";
+  const num = typeof value === "number" ? value : Number(value);
+  return !(num >= r.headRange[0] && num <= r.headRange[1]);
+}
+
+module.exports = { isEnumAbnormal, isNumericAbnormal, isFieldAbnormal, parseLabelPercent, resolveLabelTolerance, isLabelToleranceAbnormal, isLabLabelToleranceAbnormal };

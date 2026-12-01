@@ -192,8 +192,14 @@ export function calculatedAiFieldKind(label: string): keyof AiCalculationResult 
   return null;
 }
 
-export function formatCalculatedAi(value: number | null) {
+/** ผล %AI รายงานทศนิยม 2 ตำแหน่งทุกสาร ยกเว้น BROMADIOLONE (ค่าน้อยมาก ใช้เลขนัยสำคัญ) */
+export function aiReportsTwoDecimals(commonName?: string | null) {
+  return !/BROMADIOLONE/i.test(commonName ?? '');
+}
+
+export function formatCalculatedAi(value: number | null, options: { twoDecimals?: boolean } = {}) {
   if (value == null) return '';
+  if (options.twoDecimals) return value.toFixed(2);
   const absolute = Math.abs(value);
   if (absolute === 0 || absolute >= 1) return value.toFixed(2);
   const leadingDecimalZeros = Math.max(0, Math.ceil(-Math.log10(absolute)) - 1);

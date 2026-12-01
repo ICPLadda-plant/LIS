@@ -16,6 +16,7 @@ import {
   resolveFieldStandard,
   resolveStandard,
   resolveLabelTolerance,
+  resolveLabLabelTolerance,
 } from '@/lib/parameterValidation';
 import { describeResolvedStandard, describeStandard, formatLabelToleranceRange, labelToleranceBadge } from '@/lib/standardOperators';
 import { itemSubmissionNoText } from '@/lib/petitionSampler';
@@ -121,8 +122,9 @@ export default function PetitionView({ petition: p, hideMissingStandardBadge = f
             .filter(({ value }) => value != null && String(value).trim() !== '')
             .map(({ value, valueIndex }) => {
               // label-% tolerance unit: resolve per saved value → range text + status chip.
+              // %AI ฝั่ง Lab = เกณฑ์กรม, ฝั่ง QC = 25% + เกณฑ์กรม
               const lt = unit.labelTolerance
-                ? resolveLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, value)
+                ? (param.scope === 'lab' ? resolveLabLabelTolerance : resolveLabelTolerance)(unit.labelTolerance.std, unit.labelTolerance.rawSpec, value)
                 : null;
               const rowStandard = lt ? formatLabelToleranceRange(lt, unit.field.unit ?? '') : standard;
               return {

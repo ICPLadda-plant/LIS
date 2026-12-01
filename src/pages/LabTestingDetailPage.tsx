@@ -43,7 +43,7 @@ import { TimerField } from '@/components/lis/TimerField';
 import { PhaseBanner } from '@/components/lis/PhaseBanner';
 import { ReferenceFieldDisplay } from '@/components/lis/ReferenceFieldDisplay';
 import { getPetitionCategory, itemGroupKey, matchParametersForItem, visibleEnumOptions } from '@/lib/petitionTestItems';
-import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
+import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
 import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, isAiSetFieldLabel, stripAiSubstanceSuffix } from '@/lib/aiSubstanceFields';
 import { PBZ_ROWS, isPaclobutrazolItem } from '@/lib/paclobutrazolFields';
 import { PaclobutrazolGrid } from '@/components/petition/PaclobutrazolGrid';
@@ -370,6 +370,46 @@ function formatLabLabelToleranceRange(rv: ReturnType<typeof resolveLabelToleranc
   return formatLabelToleranceRange(rv, unit);
 }
 
+/**
+ * ช่องกรอกที่เก็บค่าที่กำลังพิมพ์ไว้ในตัวเอง แล้วค่อยส่งขึ้นหน้าเมื่อหยุดพิมพ์ (BUFFER_MS) หรือออกจากช่อง —
+ * หน้ากรอกผลคำนวณใหม่ทั้งหน้าทุกครั้งที่ค่าเปลี่ยน (หลายร้อย ms บนเครื่องช้า) ถ้าส่งทุกตัวอักษร
+ * การพิมพ์จะกระตุกและตัวเลขที่พิมพ์เร็วจะไม่ขึ้น
+ */
+const BUFFER_MS = 250;
+function BufferedInput({ value, onCommit, readOnly, ...rest }: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChange'> & { value: string; onCommit: (val: string) => void }) {
+  const [draft, setDraft] = useState(value);
+  const dirty = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const latest = useRef({ draft: value, onCommit });
+  latest.current.onCommit = onCommit;
+  // ค่าจาก server/ช่องอื่นเปลี่ยน → ใช้ค่านั้น เฉพาะตอนที่ไม่มีค่าที่พิมพ์ค้างอยู่
+  useEffect(() => { if (!dirty.current) { setDraft(value); latest.current.draft = value; } }, [value]);
+  const commit = () => {
+    clearTimeout(timer.current);
+    if (!dirty.current) return;
+    dirty.current = false;
+    latest.current.onCommit(latest.current.draft);
+  };
+  useEffect(() => () => commit(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <Input
+      {...rest}
+      readOnly={readOnly}
+      value={draft}
+      onChange={(e) => {
+        if (readOnly) return;
+        dirty.current = true;
+        latest.current.draft = e.target.value;
+        setDraft(e.target.value);
+        clearTimeout(timer.current);
+        timer.current = setTimeout(commit, BUFFER_MS);
+      }}
+      onBlur={(e) => { commit(); rest.onBlur?.(e); }}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(); rest.onKeyDown?.(e); }}
+    />
+  );
+}
+
 interface TestFieldProps {
   field: ParameterValueField;
   item: PetitionItem;
@@ -506,11 +546,12 @@ function TestField({
         <div className="text-xs text-muted-foreground italic py-1">แนบรูปภาพ (ยังไม่รองรับในเวอร์ชันนี้)</div>
       ) : (
         <div className="flex items-center gap-2">
-          <Input
+          <BufferedInput
             type={field.type === 'number' || field.type === 'float' ? 'number' : 'text'}
             step={field.type === 'float' ? 'any' : undefined}
             value={strVal}
-            onChange={(e) => !readOnly && onChange(e.target.value)}
+            onCommit={(val) => !readOnly && onChange(val)}
+            readOnly={readOnly}
             // เลื่อนเมาส์ (wheel) ห้ามเปลี่ยนค่าตัวเลข — พิมพ์อย่างเดียว: blur ทิ้งโฟกัสตอน scroll
             onWheel={(e) => {
               if (field.type === 'number' || field.type === 'float') {
@@ -1929,7 +1970,7 @@ export default function LabTestingDetailPage() {
                                     field={effectiveField}
                                     item={item}
                                     itemGroupIds={idsFor(item)}
-                                    value={ccsFieldKind ? (ccsFieldKind === 'difference' && calculatedCcs?.difference != null ? calculatedCcs.difference.toFixed(2) : calculatedCcs?.result ?? '') : aiFieldKind ? (calculatedAi?.[aiFieldKind] != null ? formatCalculatedAi(calculatedAi[aiFieldKind]) : aiFieldKind === 'ai' && calculatedAi?.sampleAverage != null ? '' : srcValues[unit.key] ?? '') : srcValues[unit.key] ?? ''}
+                                    value={ccsFieldKind ? (ccsFieldKind === 'difference' && calculatedCcs?.difference != null ? calculatedCcs.difference.toFixed(2) : calculatedCcs?.result ?? '') : aiFieldKind ? (calculatedAi?.[aiFieldKind] != null ? formatCalculatedAi(calculatedAi[aiFieldKind], { twoDecimals: aiFieldKind === 'ai' && aiReportsTwoDecimals(item.commonName) }) : aiFieldKind === 'ai' && calculatedAi?.sampleAverage != null ? '' : srcValues[unit.key] ?? '') : srcValues[unit.key] ?? ''}
                                     noteValue={srcValues[noteLabel] ?? ''}
                                     saveInfo={fixedControl ? undefined : saveInfoSrc?.[unit.key]}
                                     noteSaveInfo={saveInfoSrc?.[noteLabel]}
@@ -1965,7 +2006,7 @@ export default function LabTestingDetailPage() {
                                           expandAiAwareFieldForItem(candidate, item.commonName, { category: petitionCategory }, true)
                                             .forEach((derivedUnit) => {
                                     const substance = aiSubstanceFromKey(derivedUnit.key);
-                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries, hasSgParam), substance)[kind]));
+                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries, hasSgParam), substance)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
                                   });
                                         });
                                         if ([MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].includes(unit.key.split('::')[0])) {
@@ -2044,7 +2085,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                     if (calculatedAiFieldKind(candidate.label) !== 'ai') return;
                                     expandAiAwareFieldForItem(candidate, item.commonName, { category: petitionCategory }, true).forEach((derivedUnit) => {
                                       const substance = aiSubstanceFromKey(derivedUnit.key);
-                                      onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(mczNext, aiDensity(mczNext, condCtx, substance, densityEntries, hasSgParam), substance).ai));
+                                      onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(mczNext, aiDensity(mczNext, condCtx, substance, densityEntries, hasSgParam), substance).ai, { twoDecimals: aiReportsTwoDecimals(item.commonName) }));
                                     });
                                   });
                                 };
@@ -2088,7 +2129,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                     if (calculatedAiFieldKind(candidate.label) !== 'ai') return;
                                     expandAiAwareFieldForItem(candidate, item.commonName, { category: petitionCategory }, true).forEach((derivedUnit) => {
                                       const substance = aiSubstanceFromKey(derivedUnit.key);
-                                      onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(pbzNext, aiDensity(pbzNext, condCtx, substance, densityEntries, hasSgParam), substance).ai));
+                                      onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(pbzNext, aiDensity(pbzNext, condCtx, substance, densityEntries, hasSgParam), substance).ai, { twoDecimals: aiReportsTwoDecimals(item.commonName) }));
                                     });
                                   });
                                 };
