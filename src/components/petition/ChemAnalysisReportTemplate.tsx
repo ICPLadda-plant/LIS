@@ -116,10 +116,10 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
             <tr className="ca-ai-row">
               <td className="ca-group" rowSpan={3}>ข้อมูลห้องปฏิบัติการเคมี</td>
               <td className="ca-rowhead" rowSpan={3}>1. สารออกฤทธิ์ (%AI)</td>
-              {columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.ai ?? ""}</td>)}
+              {columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.ai[0] ?? ""}</td>)}
             </tr>
-            <tr className="ca-ai-row">{columns.map((_, index) => <td key={index} className="ca-cell" />)}</tr>
-            <tr className="ca-ai-row">{columns.map((_, index) => <td key={index} className="ca-cell" />)}</tr>
+            <tr className="ca-ai-row">{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.ai[1] ?? ""}</td>)}</tr>
+            <tr className="ca-ai-row">{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.ai.slice(2).join(", ") ?? ""}</td>)}</tr>
             <tr>
               <td className="ca-group" rowSpan={4}>ข้อมูลจากลูกค้า</td>
               <td className="ca-rowhead">2. ความถ่วงจำเพาะ (ถ.พ.)</td>

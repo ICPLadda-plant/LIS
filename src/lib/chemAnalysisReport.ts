@@ -10,7 +10,8 @@ import { labReceivedAt } from "@/lib/receiveStatus";
 export const CHEM_REPORT_SAMPLES_PER_SHEET = 7;
 
 export interface ChemReportSample {
-  ai: string;
+  /** %AI ทีละสาร (ยาผสมมีหลายค่า) — ฟอร์มมี 3 บรรทัดต่อตัวอย่าง */
+  ai: string[];
   sg: string;
   batchNo: string;
   productionDate: string;
@@ -88,6 +89,14 @@ function aiRow(rows: LabReportRow[], item: PetitionItem): LabReportRow | undefin
   );
 }
 
+// ยาผสม (A + B) มีแถว %AI หลายแถว: รายงาน Lab ต่อหน่วย "% W/V|W/W" เฉพาะแถวสารออกฤทธิ์ ถ้าไม่เจอใช้แถวเดียวแบบเดิม
+function aiRows(rows: LabReportRow[], item: PetitionItem): LabReportRow[] {
+  const withUnit = rows.filter((row) => /%\s*W\/[VW]/i.test(row.result));
+  if (withUnit.length) return withUnit;
+  const single = aiRow(rows, item);
+  return single ? [single] : [];
+}
+
 // ทดสอบครั้งที่ = 1 + จำนวนครั้งที่ Lab ขอตัวอย่างเพิ่มสำหรับรายการนี้
 function testRound(petition: Petition, item: PetitionItem): number {
   const retests = (petition.additionalSampleRequests ?? []).filter((request) => (
@@ -143,15 +152,15 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     const first = chunk[0].page;
     const samples = chunk.map(({ item, page }) => {
       const rows = page.rows ?? [];
-      const ai = aiRow(rows, item);
+      const ai = aiRows(rows, item);
       const sg = findRow(rows, SG_PATTERN);
       return {
-        ai: aiValue(ai?.result),
+        ai: ai.map((row) => aiValue(row.result)),
         sg: formatSpecificGravity(clean(item.sgConfirmedValue) || clean(sg?.result)),
         batchNo: clean(page.sample.batchNo),
         productionDate: clean(page.sample.productionDate),
         testRound: String(testRound(petition, item)),
-        criteria: clean(ai?.criteria),
+        criteria: unique(ai.map((row) => row.criteria)).join(" · "),
         outcome: itemOutcome(petition, item),
       };
     });

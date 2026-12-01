@@ -38,7 +38,7 @@ describe("buildChemAnalysisSheets", () => {
       { seq: 3, side: "qc", status: "rejected", by: "หัวหน้า QC", at: "2026-11-02T03:00:00Z" },
     ]);
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1 % W/V\nDensity : 1.050"), page("B2", "32.9"), page("B3", "30.0")]);
-    expect(sheet.lab.samples.map((s) => s.ai)).toEqual(["35.1", "32.9", "30.0"]);
+    expect(sheet.lab.samples.map((s) => s.ai)).toEqual([["35.1"], ["32.9"], ["30.0"]]);
     expect(sheet.lab.samples[0].sg).toBe("1.050");
     expect(sheet.qc.passBatches).toBe("B1");
     expect(sheet.qc.failBatches).toBe("B2, B3");
@@ -65,9 +65,21 @@ describe("buildChemAnalysisSheets", () => {
   it("รายการที่ QC ยังไม่ตัดสินจะไม่ถูกติ๊กผ่าน/ไม่ผ่านในส่วนของ QC", () => {
     const p = { ...petition(1), status: "pending", labApprovedAt: "2026-11-02T01:00:00Z" } as unknown as Petition;
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1")]);
-    expect(sheet.lab.samples[0].ai).toBe("35.1");
+    expect(sheet.lab.samples[0].ai).toEqual(["35.1"]);
     expect(sheet.qc.passBatches).toBe("");
     expect(sheet.qc.failBatches).toBe("");
+  });
+
+  it("ยาผสม 2 สารแสดง %AI 2 ค่าและเกณฑ์ทั้ง 2 สาร", () => {
+    const mixed = page("B1", "");
+    mixed.rows = [
+      { testItem: "ANILOFOS + 2,4-D", result: "27.48 % W/W", criteria: "26.45-29.23", method: "-" },
+      { testItem: "ANILOFOS + 2,4-D", result: "ใส สีเหลือง", criteria: "-", method: "-" },
+      { testItem: "ANILOFOS + 2,4-D", result: "66.10 % W/W", criteria: "63.22-69.88", method: "-" },
+    ];
+    const [sheet] = buildChemAnalysisSheets(petition(1), [mixed]);
+    expect(sheet.lab.samples[0].ai).toEqual(["27.48", "66.10"]);
+    expect(sheet.lab.criteria).toBe("26.45-29.23 · 63.22-69.88");
   });
 
   it("ใช้เวลาที่ Lab สแกนรับเป็นเวลาส่งตัวอย่างบนใบรายงาน", () => {
