@@ -44,7 +44,7 @@ export function bangkokDayKey(date: Date): string {
   return BANGKOK_DAY.format(date);
 }
 
-function toDayKey(value?: string | null): string | null {
+export function toDayKey(value?: string | null): string | null {
   const raw = value?.trim();
   if (!raw) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;

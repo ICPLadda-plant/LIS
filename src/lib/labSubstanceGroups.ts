@@ -1,6 +1,7 @@
 import { parseSubstances } from '@/lib/substances';
 import { readSlotMethods, type MethodDoc } from '@/lib/methodRegistry';
 import type { Petition, PetitionItem } from '@/types/petition.types';
+import { toDayKey } from '@/lib/petitionQueueVisibility';
 
 // One substance within a commonName (split by "+"), with the AND-set of method
 // codes the simple-method config assigned to it. `methods.length === 0` means
@@ -12,6 +13,7 @@ export type SubstanceSlot = {
 
 export type SubstanceGroup = {
   groupKey: string;       // `${sampleName.lower}||${commonName.lower}`
+  dayKey?: string;        // วันที่ส่ง (เฉพาะคำร้องที่ตัวอย่างส่งคนละวัน)
   sampleName: string;
   commonName: string;
   items: PetitionItem[];
@@ -39,6 +41,13 @@ function pickField(item: MasterItemRaw, keys: string[]): string {
 
 export function groupKeyOf(sampleName: string, commonName: string): string {
   return `${(sampleName || '').trim().toLowerCase()}||${(commonName || '').trim().toLowerCase()}`;
+}
+
+const DAY_KEY_SEPARATOR = '@@';
+
+/** groupKey ที่ตัดส่วนวันที่ส่งออก (ใช้เทียบกับ groupKeyOf) */
+export function baseGroupKey(groupKey: string): string {
+  return groupKey.split(DAY_KEY_SEPARATOR)[0];
 }
 
 // Sample-number label for a substance group, e.g. items with seq 1 and 2 → "1+2".
@@ -86,15 +95,21 @@ export function buildSubstanceGroups(
   commonNameToSlots: Map<string, SlotMethods>,
 ): SubstanceGroup[] {
   const groups = new Map<string, SubstanceGroup>();
-  (petition.items ?? []).forEach((item) => {
+  const allItems = petition.items ?? [];
+  const days = [...new Set(allItems.map((item) => toDayKey(item.labelSampledDate)).filter((d): d is string => Boolean(d)))].sort();
+  const splitByDay = days.length > 1;
+  allItems.forEach((item) => {
     const sampleName = (item.sampleName ?? '').trim();
     const commonName = (item.commonName ?? '').trim();
-    const key = groupKeyOf(sampleName, commonName);
+    // ส่งคนละวันแยกกลุ่ม เพื่อ assign คนละวันได้; รายการไม่มีวันที่ส่งรวมกับวันแรก
+    const dayKey = splitByDay ? (toDayKey(item.labelSampledDate) ?? days[0]) : undefined;
+    const key = dayKey ? `${groupKeyOf(sampleName, commonName)}${DAY_KEY_SEPARATOR}${dayKey}` : groupKeyOf(sampleName, commonName);
     let group = groups.get(key);
     if (!group) {
       const slotMethods = commonNameToSlots.get(commonName.toLowerCase()) ?? [];
       group = {
         groupKey: key,
+        dayKey,
         sampleName,
         commonName,
         items: [],
