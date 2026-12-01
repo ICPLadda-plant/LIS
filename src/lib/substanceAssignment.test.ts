@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupsForEmployee, isInAssignPool, isPetitionAssignee, unassignedGroups } from './substanceAssignment';
+import { groupsForEmployee, hasPendingOwnAccept, isInAssignPool, isPetitionAssignee, isSecondaryAssignee, unassignedGroups } from './substanceAssignment';
 
 const A = { groupKey: 'a' };
 const B = { groupKey: 'b' };
@@ -25,5 +25,12 @@ describe('substanceAssignment', () => {
     const p = { assignedTo: who('E1'), substanceAssignments: [{ ...who('E1'), groupKey: 'a' }] };
     expect(unassignedGroups(p, groups)).toEqual([B]);
     expect(isInAssignPool(p, groups)).toBe(true);
+  });
+
+  it('ผู้รับรายสารเริ่มงานแล้ว แม้ผู้รับหลักยังไม่เริ่ม ก็ไม่ต้องกดเริ่มงานซ้ำ', () => {
+    const p = { assignedTo: who('E1'), substanceAssignments: [{ ...who('E1'), groupKey: 'a' }, { ...who('E2'), groupKey: 'b', acceptedAt: '2026-12-01T02:48:11Z' }] };
+    expect(isSecondaryAssignee(p, who('E2'))).toBe(true);
+    expect(isSecondaryAssignee(p, who('E1'))).toBe(false);
+    expect(hasPendingOwnAccept(p, who('E2'))).toBe(false);
   });
 });
