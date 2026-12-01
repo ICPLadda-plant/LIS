@@ -83,6 +83,12 @@ const LAB_HEAD_KPI_BY_FILTER: Record<LabHeadWorklistFilter, KpiId> = {
   completedToday: "completedToday",
 };
 
+const LAB_TABLE_TITLE: Record<LabWorklistFilter, string> = {
+  assignedToMe: "งานของฉัน",
+  inProgress: "งานที่กำลังดำเนินการ",
+  completedToday: "เสร็จวันนี้",
+};
+
 const LAB_HEAD_TABLE_TITLE: Record<LabHeadWorklistFilter, string> = {
   all: "งานที่กำลังดำเนินการ",
   waitingReceive: "รอรับ",
@@ -114,7 +120,8 @@ function isQcStaffFilter(id: KpiId): id is QcStaffWorklistFilter {
 export default function RoleDashboard() {
   const { user } = useAuth();
   const roles = normalizeRoles(user);
-  const [labFilter, setLabFilter] = useState<LabWorklistFilter>("inProgress");
+  // เริ่มที่ "งานของฉัน" เพื่อให้งานที่เพิ่งถูก assign (ยังไม่กดรับ) เห็นทันที
+  const [labFilter, setLabFilter] = useState<LabWorklistFilter>("assignedToMe");
   const [labPage, setLabPage] = useState(1);
   const [labHeadFilter, setLabHeadFilter] = useState<LabHeadWorklistFilter>("all");
   const [labHeadPage, setLabHeadPage] = useState(1);
@@ -392,7 +399,7 @@ export default function RoleDashboard() {
         <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,65fr)_35fr]">
           <ActionTable
             petitions={isLabAnalyze ? labPageData.pageRows : isQcStaff ? qcStaffPageData.pageRows : petitions}
-            title={isLabAnalyze ? "งานที่กำลังดำเนินการ" : isQcStaff ? QC_STAFF_TABLE_TITLE[qcStaffFilter] : undefined}
+            title={isLabAnalyze ? LAB_TABLE_TITLE[labFilter] : isQcStaff ? QC_STAFF_TABLE_TITLE[qcStaffFilter] : undefined}
             emptyMessage={isLabAnalyze ? "ไม่มีงานในหมวดนี้" : isQcStaff ? "ไม่มีงานในหมวดนี้" : undefined}
             actionLabel={ACTION_LABEL[profileId] ?? "ดูรายละเอียด"}
             actionPathPrefix={isLabAnalyze ? "/lab-testing" : isQcStaff ? "/qc-testing" : "/petition"}

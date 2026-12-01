@@ -267,14 +267,17 @@ function isCurrentUserName(value: string | null | undefined, user: LabDashboardU
 }
 
 export function isAssignedToUser(p: Petition, user: LabDashboardUser | null | undefined): boolean {
-  const assigned = p.assignedTo;
-  if (!user || !assigned) return false;
-  const userEmployeeId = user.employeeId?.trim();
-  const assignedEmployeeId = assigned.employeeId?.trim();
-  if (userEmployeeId && assignedEmployeeId && userEmployeeId === assignedEmployeeId) return true;
-  const userName = user.name?.trim();
-  const assignedName = assigned.name?.trim();
-  return !!userName && !!assignedName && userName === assignedName;
+  if (!user) return false;
+  // ผู้รับหลัก หรือผู้รับรายสาร (substanceAssignments) ก็นับเป็นงานของฉัน
+  return [p.assignedTo, ...(p.substanceAssignments ?? [])].some((assigned) => {
+    if (!assigned) return false;
+    const userEmployeeId = user.employeeId?.trim();
+    const assignedEmployeeId = assigned.employeeId?.trim();
+    if (userEmployeeId && assignedEmployeeId && userEmployeeId === assignedEmployeeId) return true;
+    const userName = user.name?.trim();
+    const assignedName = assigned.name?.trim();
+    return !!userName && !!assignedName && userName === assignedName;
+  });
 }
 
 export function buildLabWorklist(
