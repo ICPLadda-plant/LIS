@@ -274,7 +274,7 @@ export default function PetitionAssignPage() {
   const groupsByPetition = useMemo(() => {
     const out = new Map<string, SubstanceGroup[]>();
     queuePetitions.forEach((petition) => {
-      out.set(petition._id, buildSubstanceGroups(petition, commonNameToSlots));
+      out.set(petition._id, buildSubstanceGroups(petition, commonNameToSlots, { labOnly: true }));
     });
     return out;
   }, [queuePetitions, commonNameToSlots]);

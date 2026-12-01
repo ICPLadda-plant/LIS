@@ -2,6 +2,7 @@ import { parseSubstances } from '@/lib/substances';
 import { readSlotMethods, type MethodDoc } from '@/lib/methodRegistry';
 import type { Petition, PetitionItem } from '@/types/petition.types';
 import { toDayKey } from '@/lib/petitionQueueVisibility';
+import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 
 // One substance within a commonName (split by "+"), with the AND-set of method
 // codes the simple-method config assigned to it. `methods.length === 0` means
@@ -93,12 +94,18 @@ export function buildCommonNameToSlots(
 export function buildSubstanceGroups(
   petition: Petition,
   commonNameToSlots: Map<string, SlotMethods>,
+  options: { labOnly?: boolean } = {},
 ): SubstanceGroup[] {
   const groups = new Map<string, SubstanceGroup>();
   const allItems = petition.items ?? [];
+  // labOnly: ตัดตัวอย่างที่ส่ง QC อย่างเดียวออก (บอร์ด assign / เริ่มงานของ Lab)
+  // วันที่ใช้แยกกลุ่มยังคิดจากทุกรายการ เพื่อให้ groupKey ตรงกับที่ assign ไว้แล้ว
+  const research = options.labOnly && isResearchAndDevelopmentPetition(petition);
+  const includeItem = (item: PetitionItem) => !options.labOnly || research || shouldSendItemToLab(item);
   const days = [...new Set(allItems.map((item) => toDayKey(item.labelSampledDate)).filter((d): d is string => Boolean(d)))].sort();
   const splitByDay = days.length > 1;
   allItems.forEach((item) => {
+    if (!includeItem(item)) return;
     const sampleName = (item.sampleName ?? '').trim();
     const commonName = (item.commonName ?? '').trim();
     // ส่งคนละวันแยกกลุ่ม เพื่อ assign คนละวันได้; รายการไม่มีวันที่ส่งรวมกับวันแรก
