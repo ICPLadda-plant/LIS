@@ -12,6 +12,11 @@ function TestItem({ text }: { text: string }) {
   return m ? <>{m[1]} (T<sub>{m[2]}</sub>)</> : <>{text}</>;
 }
 
+/** CYPERMETHRIN ที่ไม่มี TECH / FIPRONIL 5% SC: ฟอร์ม FM-QP-07-08-001 แบบเก่า ไม่มีโลโก้ ilac-MRA / Testing No.0341 */
+export function isLabTestReportPage(page: LabReportPage): boolean {
+  return [page.sample.name, page.sample.fullName].some((n) => isLabTestReportCommonName(n));
+}
+
 /** ใบรายงานแบบ FM-QP-07-08-001 (มีโลโก้ ilac-MRA / BLA-DSS Testing No.0341) ใช้กับ ACETOCHLOR 50%, CYPERMETHRIN ที่ไม่มี TECH และ FIPRONIL 5% SC */
 export function isAcetochlor50Page(page: LabReportPage): boolean {
   return [page.sample.name, page.sample.fullName].some((n) => (
@@ -88,7 +93,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
   return (
     <div className="lr-root">
       <style>{LAB_REPORT_CSS}</style>
-      {pages.map((page, i) => isAcetochlor50Page(page) ? <AccreditedPage page={page} key={i} /> : (
+      {pages.map((page, i) => isAcetochlor50Page(page) ? <AccreditedPage page={page} accredited={!isLabTestReportPage(page)} key={i} /> : (
         <section className="lr-page" key={i}>
           {/* Header */}
           <table className="lr-tbl">
@@ -221,7 +226,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
   );
 }
 
-function AccreditedPage({ page }: { page: LabReportPage }) {
+function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accredited?: boolean }) {
   return (
     <section className="lr-page">
       {/* Header */}
@@ -240,7 +245,9 @@ function AccreditedPage({ page }: { page: LabReportPage }) {
             <td className="lr-hd-mid">ห้องปฏิบัติการบริษัท ไอ ซี พี ลัดดา จำกัด</td>
             <td className="lr-hd-accr" style={{ width: "32%" }}>
               <div className="lr-hd-page lr-small">หน้า 1/1</div>
-              <div className="lr-accr"><img src={LAB_ACCREDITATION_URL} alt="ilac-MRA / BLA-DSS Testing No.0341" /></div>
+              {accredited
+                ? <div className="lr-accr"><img src={LAB_ACCREDITATION_URL} alt="ilac-MRA / BLA-DSS Testing No.0341" /></div>
+                : <div style={{ height: "10mm" }} />}
               <div className="lr-small lr-center lr-gap">เลขที่รายงาน {page.reportNo}</div>
               <div className="lr-small lr-center">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
             </td>
