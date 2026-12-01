@@ -70,6 +70,7 @@ import { requestPetitionNotificationsRefresh } from '@/lib/petitionFlowWatcher';
 import { cn } from '@/lib/utils';
 import {
   type Petition,
+  type PetitionItem,
 } from '@/types/petition.types';
 import { isUrgentPetition, prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
@@ -642,7 +643,7 @@ function AssignBoard({
   const [overPool, setOverPool] = useState(false);
   // มือถือ/iPad ลากยาก: แตะการ์ดแล้วเลือกคนจากรายชื่อ 2 คอลัมน์แทน
   const isTouch = useMemo(() => typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches, []);
-  const [picking, setPicking] = useState<{ id: string; from: string | null } | null>(null);
+  const [picking, setPicking] = useState<{ id: string; from: string | null; keys?: string[] } | null>(null);
   const [pickKeys, setPickKeys] = useState<string[]>([]);
   const pickingPetition = picking ? petitions.find((p) => p._id === picking.id) : undefined;
   const pickingGroups = useMemo(() => {
@@ -652,8 +653,10 @@ function AssignBoard({
   }, [pickingPetition, picking, groupsByPetition]);
   // เปิด popup แล้วเลือกสารที่เกี่ยวข้องไว้ทั้งหมดก่อน
   useEffect(() => {
-    setPickKeys(pickingGroups.map((g) => g.groupKey));
-  }, [pickingGroups]);
+    // แตะการ์ดของวันไหน เลือกสารของวันนั้นไว้ก่อน
+    const dayKeys = picking?.keys;
+    setPickKeys(pickingGroups.map((g) => g.groupKey).filter((k) => !dayKeys || dayKeys.includes(k)));
+  }, [pickingGroups, picking?.keys]);
   const assignPicked = (petition: Petition, employeeId: string) => {
     const all = groupsByPetition.get(petition._id) ?? [];
     const wholeCard = pickKeys.length === pickingGroups.length && !petition.substanceAssignments?.length
@@ -724,9 +727,9 @@ function AssignBoard({
       </Dialog>
     );
   };
-  const touchProps = (petition: Petition, from: string | null = null) => ({
+  const touchProps = (petition: Petition, from: string | null = null, keys?: string[]) => ({
     touchPick: isTouch && canAssign,
-    onTap: () => setPicking({ id: petition._id, from }),
+    onTap: () => setPicking({ id: petition._id, from, keys }),
   });
 
   const unassigned = useMemo(
@@ -748,23 +751,26 @@ function AssignBoard({
   }, [unassigned]);
   const readyToAssign = poolByTab[poolTab];
 
-  const renderPoolCard = (petition: Petition) => (
+  const renderPoolCard = (petition: Petition) => splitGroupsByDay(
+    unassignedGroups(petition, groupsByPetition.get(petition._id) ?? []),
+  ).map(({ dayKey, groups }) => (
     <PetitionCard
-      key={petition._id}
+      key={`${petition._id}-${dayKey ?? 'all'}`}
       petition={petition}
-      groups={unassignedGroups(petition, groupsByPetition.get(petition._id) ?? [])}
+      groups={groups}
+      items={dayKey ? groups.flatMap((g) => g.items) : undefined}
       methodByCode={methodByCode}
       dragging={draggingId === petition._id}
       canDragRole={canAssign}
       onClaim={canClaim ? () => onClaimPetition(petition._id) : undefined}
-      onDragStart={() => startDrag(petition, null)}
+      onDragStart={() => startDrag(petition, null, dayKey ? groups.map((g) => g.groupKey) : null)}
       onGroupDragStart={(key) => startDrag(petition, null, [key])}
       onDragEnd={endDrag}
       onClick={() => onPetitionClick(petition._id)}
       openOnCardClick={openCardOnClick}
-      {...touchProps(petition)}
+      {...touchProps(petition, null, dayKey ? groups.map((g) => g.groupKey) : undefined)}
     />
-  );
+  ));
 
   // employeeId → assigned petitions
   const assignedByEmployee = useMemo(() => {
@@ -951,23 +957,26 @@ function AssignBoard({
                       {canAssign ? (isTouch ? 'แตะการ์ดงานเพื่อเลือกคน' : 'ลากงานมาวางที่นี่') : 'ยังไม่มีงาน'}
                     </div>
                   ) : (
-                    assigned.map((petition) => (
+                    assigned.flatMap((petition) => splitGroupsByDay(
+                      groupsForEmployee(petition, groupsByPetition.get(petition._id) ?? [], col.employeeId),
+                    ).map(({ dayKey, groups }) => (
                       <PetitionCard
-                        key={petition._id}
+                        key={`${petition._id}-${dayKey ?? 'all'}`}
                         petition={petition}
-                        groups={groupsForEmployee(petition, groupsByPetition.get(petition._id) ?? [], col.employeeId)}
+                        groups={groups}
+                        items={dayKey ? groups.flatMap((g) => g.items) : undefined}
                         methodByCode={methodByCode}
                         dragging={draggingId === petition._id}
                         canDragRole={canAssign}
-                        onDragStart={() => startDrag(petition, col.employeeId)}
+                        onDragStart={() => startDrag(petition, col.employeeId, dayKey ? groups.map((g) => g.groupKey) : null)}
                         onGroupDragStart={(key) => startDrag(petition, col.employeeId, [key])}
                         onDragEnd={endDrag}
                         onClick={() => onPetitionClick(petition._id)}
                         openOnCardClick={openCardOnClick}
                         assigned
-                        {...touchProps(petition, col.employeeId)}
+                        {...touchProps(petition, col.employeeId, dayKey ? groups.map((g) => g.groupKey) : undefined)}
                       />
-                    ))
+                    )))
                   )}
                 </div>
               </div>
@@ -979,11 +988,24 @@ function AssignBoard({
   );
 }
 
+// คำร้องที่ตัวอย่างส่งคนละวัน แยกเป็นการ์ดละวัน (กลุ่มไม่มี dayKey = การ์ดเดียวเหมือนเดิม)
+function splitGroupsByDay(groups: SubstanceGroup[]): { dayKey?: string; groups: SubstanceGroup[] }[] {
+  if (!groups.some((g) => g.dayKey)) return [{ groups }];
+  const byDay = new Map<string, SubstanceGroup[]>();
+  groups.forEach((g) => {
+    const day = g.dayKey ?? '';
+    byDay.set(day, [...(byDay.get(day) ?? []), g]);
+  });
+  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dayKey, list]) => ({ dayKey: dayKey || undefined, groups: list }));
+}
+
 interface PetitionCardProps {
   petition: Petition;
   groups: SubstanceGroup[];
   methodByCode: Map<string, MethodDoc>;
   dragging: boolean;
+  /** ตัวอย่างของการ์ดนี้ (การ์ดแยกตามวันส่ง) — ไม่ส่งมา = ทั้งคำร้อง */
+  items?: PetitionItem[];
   /** หัวหน้า Lab / admin เท่านั้นที่ลากเพื่อมอบหมายได้ */
   canDragRole: boolean;
   /** มีค่าเมื่ออยู่ในช่วงมอบหมายอิสระ — แสดงปุ่ม "รับงาน" */
@@ -1003,6 +1025,7 @@ interface PetitionCardProps {
 function PetitionCard({
   petition,
   groups,
+  items: cardItems,
   methodByCode,
   dragging,
   canDragRole,
@@ -1019,7 +1042,8 @@ function PetitionCard({
   const statusCfg = labAssignBoardStatusBadge(petition, assigned);
   const showStatusBadge = hasLabTrack(petition);
   // เลขใบนำส่งเป็นเลขหลักบนการ์ด (ยังไม่มีให้ใช้เลขคำร้องแทน)
-  const submissionNos = [...new Set((petition.items ?? [])
+  const items = cardItems ?? petition.items ?? [];
+  const submissionNos = [...new Set(items
     .filter(shouldSendItemToLab)
     .flatMap((item) => itemSubmissionNoText(petition, item, 'lab').split(',').map((s) => s.trim()))
     .filter((no) => no && no !== petition.petitionNo))];
@@ -1078,7 +1102,7 @@ function PetitionCard({
             {petition.submittedBy?.name ?? '-'} · {petitionDepartmentLabel(petition)}
           </div>
           {(() => {
-            const batches = [...new Set((petition.items ?? []).filter(shouldSendItemToLab).map((item) => item.batchNo?.trim()).filter(Boolean))];
+            const batches = [...new Set(items.filter(shouldSendItemToLab).map((item) => item.batchNo?.trim()).filter(Boolean))];
             return batches.length > 0 ? (
               <div className="mt-0.5 truncate text-[11px] text-foreground" title={batches.join(', ')}>
                 <span className="text-muted-foreground">Batch:</span> {batches.join(', ')}
