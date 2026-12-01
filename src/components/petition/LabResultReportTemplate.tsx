@@ -22,8 +22,8 @@ export const LAB_REPORT_CSS = `
 .lr-center { text-align: center; }
 .lr-right { text-align: right; }
 .lr-italic { font-style: italic; }
-.lr-method { text-align: justify; text-align-last: left; hyphens: auto; }
-.lr-method-tech { text-align: center; }
+.lr-method { text-align: right; text-wrap: balance; }
+.lr-method-tech { text-align: right; }
 .lr-half { width: 50%; }
 .lr-logo { height: 16mm; margin-bottom: 1.5mm; }
 .lr-tbl td.lr-hd-mid { text-align: center; vertical-align: middle; font-weight: 700; font-size: 13pt; }
