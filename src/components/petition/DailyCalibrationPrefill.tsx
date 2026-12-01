@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL } from "@/lib/aiCalculation";
 
@@ -18,98 +18,93 @@ type Props = {
   areaDerivedKeys?: { key: string; kind: "areaAverage" | "areaRsd" }[];
 };
 
-const baseLabel = (key: string) => key.split("::", 1)[0];
-
 type Slot = { any?: string; bySubstance: Record<string, string> };
-// ค่าที่กรอกในหน้านี้แล้วแต่ยังไม่ได้บันทึกลงเซิร์ฟเวอร์ ใช้เติมให้ก้อนถัดไปที่เปิดทีหลัง
-const localDaily: { day: string; slots: Record<string, Slot> } = { day: "", slots: {} };
-const todayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
+type Daily = Record<string, Slot>;
+
+const baseLabel = (key: string) => key.split("::", 1)[0];
 const suffix = (key: string) => (key.includes("::") ? "::" + key.split("::")[1] : "");
 const AUTO = { autoFilled: true };
+const todayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 
-/** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3: ครั้งแรกของวันกรอกเอง รายการหรือสารถัดไปใช้ค่าที่กรอกไว้แล้ววันนี้ */
+// ค่าที่กรอกบนหน้าแล้ว (ยังไม่ต้องบันทึก) แชร์ให้ทุกก้อนบนหน้า เมื่อมีค่าใหม่จะแจ้งทุกก้อนให้เติมช่องที่ยังว่าง
+const local: { day: string; slots: Daily; version: number } = { day: "", slots: {}, version: 0 };
+const listeners = new Set<(v: number) => void>();
+function remember(label: string, substance: string, value: string, isArea: boolean) {
+  if (local.day !== todayKey()) { local.day = todayKey(); local.slots = {}; }
+  const slot = (local.slots[label] ??= { bySubstance: {} });
+  let changed = false;
+  if (!isArea && !slot.any) { slot.any = value; changed = true; }
+  if (substance && !slot.bySubstance[substance]) { slot.bySubstance[substance] = value; changed = true; }
+  return changed;
+}
+
+/** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3 / Control: กรอกครั้งแรกของวันเอง ก้อนหรือสารอื่นดึงค่าที่กรอกแล้วมาเติมให้ */
 export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "", areaDerivedKeys = [] }: Props) {
-  const done = useRef(false);
-  // จดค่าที่มีอยู่แล้วของวันนี้ไว้ (ค่าแรกของแต่ละช่องเท่านั้น)
+  const [server, setServer] = useState<Daily | null>(null);
+  const [version, setVersion] = useState(local.version);
+  // ช่องที่ก้อนนี้เติมให้ไปแล้ว: ถ้าผู้ใช้ลบทิ้งเองจะไม่เติมซ้ำ
+  const filledRef = useRef(new Set<string>());
+  const name = commonName.trim().toLowerCase();
+  const subOf = (key: string, isArea: boolean) => (aiSubstanceFromKey(key) || (isArea ? name : "")).toLowerCase();
+
   useEffect(() => {
-    if (localDaily.day !== todayKey()) { localDaily.day = todayKey(); localDaily.slots = {}; }
+    listeners.add(setVersion);
+    api.getDailyCalibration().catch(() => ({} as Daily)).then((d) => setServer(d ?? {}));
+    return () => { listeners.delete(setVersion); };
+  }, []);
+
+  // จดค่าที่กรอกไว้แล้วของก้อนนี้ แล้วแจ้งก้อนอื่น
+  useEffect(() => {
+    let changed = false;
     keys.forEach((key) => {
       const base = baseLabel(key);
       const value = String(values[key] ?? "").trim();
-      if (!DAILY_CALIBRATION_LABELS.includes(base) || !value) return;
+      if (!value || !DAILY_CALIBRATION_LABELS.includes(base)) return;
       const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
-      const slot = (localDaily.slots[base] ??= { bySubstance: {} });
-      if (!isArea) slot.any ??= value;
-      const sub = (aiSubstanceFromKey(key) || (isArea ? commonName.trim().toLowerCase() : "")).toLowerCase();
-      if (sub) slot.bySubstance[sub] ??= value;
+      if (remember(base, subOf(key, isArea), value, isArea)) changed = true;
     });
-  }, [keys, values, commonName]);
+    if (changed) { local.version += 1; listeners.forEach((fn) => fn(local.version)); }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keys, values, name]);
+
+  // เติมช่องที่ยังว่างจากค่าของวันนี้ (เซิร์ฟเวอร์ก่อน แล้วค่อยค่าที่กรอกบนหน้า)
   useEffect(() => {
-    if (done.current) return;
-  // กรอกสารแรกแล้ว สารอื่นในรายการเดียวกันที่ยังว่างให้ใช้ค่าเดียวกัน (r / Mid-level / CCS Conc.)
-  useEffect(() => {
-    const shared = DAILY_CALIBRATION_LABELS.filter((l) => !SUBSTANCE_ONLY_LABELS.includes(l));
-    const touched = new Set<string>();
+    if (!server) return;
     const next = { ...values };
-    shared.forEach((label) => {
-      const labelKeys = keys.filter((k) => baseLabel(k) === label);
-      const source = labelKeys.map((k) => String(values[k] ?? "").trim()).find(Boolean);
-      if (!source) return;
-      labelKeys.forEach((k) => {
-        if (String(values[k] ?? "").trim()) return;
-        next[k] = source;
-        onChange(k, source, AUTO);
-        if (label !== CORRELATION_LABEL) touched.add(suffix(k));
-      });
+    const filled: string[] = [];
+    keys.forEach((key) => {
+      const base = baseLabel(key);
+      if (!DAILY_CALIBRATION_LABELS.includes(base) || String(values[key] ?? "").trim() || filledRef.current.has(key)) return;
+      const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
+      let value: string | undefined;
+      const bound = [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].indexOf(base);
+      // ช่วง Control มาจากตารางเกณฑ์ตามชื่อยา
+      const range = bound >= 0 ? controlRangeFor(aiSubstanceFromKey(key) || commonName) : undefined;
+      if (range) value = String(range[bound]);
+      else {
+        const candidates = [aiSubstanceFromKey(key).toLowerCase(), isArea ? name : ""].filter(Boolean);
+        const pick = (s?: Slot) => candidates.map((c) => s?.bySubstance?.[c]).find(Boolean) ?? (isArea ? undefined : s?.any);
+        value = pick(server[base]) ?? (local.day === todayKey() ? pick(local.slots[base]) : undefined);
+      }
+      if (!value) return;
+      filledRef.current.add(key);
+      next[key] = value;
+      filled.push(key);
+      onChange(key, value, AUTO);
     });
-    touched.forEach((sfx) => {
+    if (!filled.length) return;
+    // เติม Mid-level / CCS แล้วคำนวณ % Difference และผล CCS ต่อทันที
+    new Set(filled.filter((k) => [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].includes(baseLabel(k))).map(suffix)).forEach((sfx) => {
       const ccs = calculateCcsFromValues(next, sfx.slice(2));
       onChange(CCS_DIFFERENCE_LABEL + sfx, ccs.difference == null ? "" : ccs.difference.toFixed(2), AUTO);
       onChange(CCS_RESULT_LABEL + sfx, ccs.result, AUTO);
     });
-  }, [keys, values, onChange]);
-  useEffect(() => {
-    if (done.current) return;
-    done.current = true;
-    // ช่วง Control มาจากตารางเกณฑ์ตามชื่อยา จึงเติมได้ทันทีโดยไม่ต้องรอค่าของวัน
-    const missing = keys.filter((key) => {
-      if (!DAILY_CALIBRATION_LABELS.includes(baseLabel(key)) || String(values[key] ?? "").trim()) return false;
-      const bound = [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].indexOf(baseLabel(key));
-      const range = bound >= 0 ? controlRangeFor(aiSubstanceFromKey(key) || commonName) : undefined;
-      if (!range) return true;
-      onChange(key, range[bound], AUTO);
-      return false;
+    // เติม Area Inj แล้วคำนวณ Area Average / %RSD ต่อทันที
+    const areaSuffixes = new Set(filled.filter((k) => AREA_LABELS.includes(baseLabel(k))).map(suffix));
+    areaDerivedKeys.filter(({ key }) => areaSuffixes.has(suffix(key))).forEach(({ key, kind }) => {
+      onChange(key, formatCalculatedAi(calculateAi(next, 1, aiSubstanceFromKey(key))[kind]), AUTO);
     });
-    if (!missing.length) return;
-    api.getDailyCalibration().catch(() => ({} as Record<string, Slot>)).then((daily) => {
-      const next = { ...values };
-      const filled = missing.filter((key) => {
-        const label = baseLabel(key);
-        const local = localDaily.day === todayKey() ? localDaily.slots[label] : undefined;
-        const slot = daily?.[label];
-        const isArea = SUBSTANCE_ONLY_LABELS.includes(baseLabel(key));
-        // ลองชื่อสารจาก key ก่อน แล้วค่อยใช้ชื่อสามัญเต็ม (ผล Lab ที่ไม่ได้แยกช่องตามสารจะถูกเก็บด้วยชื่อสามัญ)
-        const candidates = [aiSubstanceFromKey(key), isArea ? commonName.trim().toLowerCase() : ""].filter(Boolean);
-        const pick = (s?: Slot) => candidates.map((name) => s?.bySubstance?.[name]).find(Boolean) ?? (isArea ? undefined : s?.any);
-        const value = pick(slot) ?? pick(local);
-        if (!value) return false;
-        next[key] = value;
-        onChange(key, value, AUTO);
-        return true;
-      });
-      // เติม Mid-level / CCS แล้วคำนวณ % Difference และผล CCS ต่อทันที
-      new Set(filled.filter((key) => baseLabel(key) !== CORRELATION_LABEL && !AREA_LABELS.includes(baseLabel(key))).map(suffix)).forEach((sfx) => {
-        const ccs = calculateCcsFromValues(next, sfx.slice(2));
-        onChange(CCS_DIFFERENCE_LABEL + sfx, ccs.difference == null ? "" : ccs.difference.toFixed(2), AUTO);
-        onChange(CCS_RESULT_LABEL + sfx, ccs.result, AUTO);
-      });
-      // เติม Area Inj แล้วคำนวณ Area Average / %RSD ต่อทันที
-      const areaSuffixes = new Set(filled.filter((key) => AREA_LABELS.includes(baseLabel(key))).map(suffix));
-      areaDerivedKeys.filter(({ key }) => areaSuffixes.has(suffix(key))).forEach(({ key, kind }) => {
-        const substance = aiSubstanceFromKey(key);
-        onChange(key, formatCalculatedAi(calculateAi(next, 1, substance)[kind]), AUTO);
-      });
-    }).catch(() => undefined);
-  }, [keys, values, onChange, commonName, areaDerivedKeys]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [server, version, keys, values]);
   return null;
 }
