@@ -89,9 +89,20 @@ function labelBatchText(item: Petition['items'][number]): string {
 
 // หมายเหตุที่ผู้ส่งกรอกในฟอร์มคำร้องเก็บไว้ที่ item.note ส่วน labelRemark เป็นหมายเหตุเฉพาะป้าย
 // ป้ายต้องแสดงทั้งสองค่า (ไม่ซ้ำกัน); งานขอตัวอย่างเพิ่มใช้เหตุผลของรอบนั้นแทน
+// หมายเหตุจาก Production เก็บเป็น "<หมายเหตุผู้ใช้> | Item: .. | MF: .. | Priority: .." — ป้ายแสดงเฉพาะหมายเหตุผู้ใช้
+const PRODUCTION_NOTE_SUFFIX_PREFIXES = ['Item: ', 'MF: ', 'Priority: '];
+export function stripProductionNoteSuffix(note?: string): string {
+  const parts = String(note ?? '').split(' | ').map((part) => part.trim()).filter(Boolean);
+  let end = parts.length;
+  for (let p = PRODUCTION_NOTE_SUFFIX_PREFIXES.length - 1; p >= 0 && end > 0; p -= 1) {
+    if (parts[end - 1].startsWith(PRODUCTION_NOTE_SUFFIX_PREFIXES[p])) end -= 1;
+  }
+  return parts.slice(0, end).join(' | ');
+}
+
 function labelRemarkText(item: Petition['items'][number], additionalSampleRequest?: AdditionalSampleRequest): string {
   if (additionalSampleRequest?.reason) return additionalSampleRequest.reason;
-  const remarks = [item.labelRemark, item.note]
+  const remarks = [item.labelRemark, stripProductionNoteSuffix(item.note)]
     .map((value) => value?.trim())
     .filter((value): value is string => !!value);
   return remarks.filter((value, index) => remarks.indexOf(value) === index).join(' , ');
@@ -315,10 +326,10 @@ function HazardLabelCard({ petition, item, yearShort, copyIndex, additionalSampl
             <Field label="ผู้ผลิต" value={labelManufacturerName(petition, item)} />
             <Field label="ผู้ขาย" value={item.labelSeller} />
           </div>
-          <div className="grid grid-cols-[1fr_1.4fr_1fr] gap-1.5">
+          <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-1.5">
             <Field label="ปริมาณ" value={labelQuantityText(item, copyIndex, additionalSampleRequest)} />
             <Field label="สุ่มโดย" value={labelSampledByName(petition, item)} valueClassName="leading-tight" multiline />
-            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} />
+            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} valueClassName="!overflow-visible !text-clip" valueTestId="sample-label-sampled-date-value" />
           </div>
           <Field label="วันที่หมดอายุ" value="" />
           <Field
@@ -385,9 +396,9 @@ function LabelCard({ petition, item, yearShort, copyIndex, additionalSampleReque
           <div>
             <Field label="ปริมาณ" value={labelQuantity} />
           </div>
-          <div className="grid grid-cols-[1.4fr_1fr] gap-1.5">
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-1.5">
             <Field label="สุ่มโดย" value={sampledByName} valueClassName="leading-tight" multiline />
-            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} />
+            <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} valueClassName="!overflow-visible !text-clip" valueTestId="sample-label-sampled-date-value" />
           </div>
         </div>
       </div>

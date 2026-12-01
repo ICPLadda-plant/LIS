@@ -15,6 +15,9 @@ import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import UrgentBadge from "@/components/lis/UrgentBadge";
 import { shouldSendItemToLab } from "@/lib/petitionRouting";
 import { fullThaiTitle } from "@/lib/labReport";
+import { useAuth } from "@/hooks/useAuth";
+import { normalizeRoles } from "@/lib/roles";
+import { isApproverOnly, isLabHeadTested } from "@/lib/labApprover";
 import { formatLabSampleNo, itemSampleLabelNumbers, labLabelNumbersForItems } from "@/lib/petitionSampler";
 
 export const labApprovalItems = (petition: Petition) => {
@@ -63,6 +66,8 @@ const formatSentDate = (petition: Petition) => {
 
 const LabApproval = () => {
   const navigate = useNavigate();
+  const { user } = useAuth();
+  const approverOnly = isApproverOnly(normalizeRoles(user));
   const { data, loading } = usePetitionList({ awaitingLabApproval: true, limit: 100 });
   const petitions = data?.items ?? [];
 
@@ -76,8 +81,10 @@ const LabApproval = () => {
     () =>
       [...petitions]
         .filter((petition) => labApprovalItems(petition).length > 0)
+        // Lab Approver (ไม่ใช่หัวหน้า Lab) เห็นเฉพาะงานที่หัวหน้า Lab เป็นผู้ทดสอบ
+        .filter((petition) => !approverOnly || isLabHeadTested(petition))
         .sort((a, b) => sampleSentTime(b) - sampleSentTime(a)),
-    [petitions],
+    [petitions, approverOnly],
   );
 
   useEffect(() => {

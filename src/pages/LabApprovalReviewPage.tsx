@@ -23,6 +23,8 @@ import LabAgreementReviewDialog from "@/components/review/LabAgreementReviewDial
 import LabAgreementReviewView from "@/components/review/LabAgreementReviewView";
 import { currentAgreementReview, isReviewFilled } from "@/lib/labAgreementReview";
 import type { LabAgreementReview } from "@/types/labRequest.types";
+import { normalizeRoles } from "@/lib/roles";
+import { canApproveLabWork, isLabHeadTested } from "@/lib/labApprover";
 
 export default function LabApprovalReviewPage() {
   const { id } = useParams<{ id: string }>();
@@ -161,10 +163,16 @@ export default function LabApprovalReviewPage() {
   const waitingSeqs = new Set(waitingSlips.flatMap((s) => s.itemSeqs));
   const approvedSeqs = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
   const groups = slipMode ? allGroups.filter((g) => waitingSeqs.has(g.seq)) : allGroups.filter((g) => !approvedSeqs.has(g.seq));
+  const myRoles = normalizeRoles(user);
   const ownSlip = (completedBy?: string) => {
     const name = completedBy?.trim().toLowerCase();
     return Boolean(name && [user?.name, user?.email].some((n) => n?.trim().toLowerCase() === name));
   };
+  // งานที่หัวหน้า Lab ทดสอบ → ต้องเป็น Lab Approver ออกผล (server ตรวจซ้ำ)
+  const slipBlocked = (completedBy?: string) => !canApproveLabWork(myRoles, isLabHeadTested(petition, completedBy ?? ""));
+  const slipBlockReason = (completedBy?: string) => isLabHeadTested(petition, completedBy ?? "")
+    ? "งานนี้หัวหน้า Lab เป็นผู้ทดสอบ ต้องให้ Lab Approver ออกผล"
+    : "Lab Approver ออกผลได้เฉพาะงานที่หัวหน้า Lab เป็นผู้ทดสอบ";
   const runApproveSlip = async (slip: string) => {
     if (!(await confirm({ title: `ออกผล Lab ใบนำส่ง ${slip}`, description: "ออกผลการทดสอบ Lab ของใบนำส่งนี้? ใบนำส่งอื่นยังรอบันทึก/ออกผลแยกกัน" }))) return;
     setSubmitting(true);
@@ -184,6 +192,7 @@ export default function LabApprovalReviewPage() {
     analystName &&
       [user?.name, user?.email].some((name) => name?.trim().toLowerCase() === analystName),
   );
+  const wholeBlocked = !slipMode && !canApproveLabWork(myRoles, isLabHeadTested(petition));
 
   return (
     <AppLayout title={petition.petitionNo}>
@@ -265,14 +274,19 @@ export default function LabApprovalReviewPage() {
                   variant="primary"
                   size="sm"
                   onClick={() => runApproveSlip(s.slip)}
-                  disabled={submitting || ownSlip(s.completedBy)}
-                  title={ownSlip(s.completedBy) ? "คุณเป็นผู้วิเคราะห์ใบนี้ ต้องให้หัวหน้า Lab ท่านอื่นออกผล" : undefined}
+                  disabled={submitting || ownSlip(s.completedBy) || slipBlocked(s.completedBy)}
+                  title={ownSlip(s.completedBy) ? "คุณเป็นผู้วิเคราะห์ใบนี้ ต้องให้หัวหน้า Lab ท่านอื่นออกผล" : slipBlocked(s.completedBy) ? slipBlockReason(s.completedBy) : undefined}
                   className="gap-2"
                 >
                   {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                   ออกผล Lab {s.slip}
                 </Button>
               )) : null}
+              {wholeBlocked && !isOwnAnalysis && (
+                <span className="mr-auto text-sm text-muted-foreground">
+                  {slipBlockReason(petition.labCompletedBy)}
+                </span>
+              )}
               {!slipMode && isOwnAnalysis && (
                 <span className="mr-auto text-sm text-muted-foreground">
                   คุณเป็นผู้วิเคราะห์งานนี้ ต้องให้หัวหน้า Lab ท่านอื่นออกผล
@@ -298,7 +312,7 @@ export default function LabApprovalReviewPage() {
                   pendingApproveRef.current = true;
                   setReviewDialogOpen(true);
                 }}
-                disabled={submitting || isOwnAnalysis}
+                disabled={submitting || isOwnAnalysis || wholeBlocked}
                 className="gap-2"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}

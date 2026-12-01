@@ -72,6 +72,15 @@ describe("petitionStatusBadge", () => {
     expect(b.variant).toBe("yellow-soft");
   });
 
+  it("shows รอออกผล when QC done and a Lab slip (ใบนำส่ง L) is saved awaiting approval", () => {
+    const b = petitionStatusBadge({
+      status: "inProgress",
+      qcCompletedAt: "2026-12-01",
+      labCompletedSlips: [{ slip: "L153/69", itemSeqs: [1], completedAt: "2026-12-01" }],
+    } as unknown as Petition);
+    expect(b.label).toBe("รอออกผล");
+  });
+
   it("shows pending results when Lab testing is complete", () => {
     const b = petitionStatusBadge({
       status: "inProgress",

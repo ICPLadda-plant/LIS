@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
-import SampleLabelPrintTemplate from "./SampleLabelPrintTemplate";
+import SampleLabelPrintTemplate, { stripProductionNoteSuffix } from "./SampleLabelPrintTemplate";
 
 function petitionWith(item: Partial<Petition["items"][number]>): Petition {
   return {
@@ -160,4 +160,12 @@ describe("SampleLabelPrintTemplate", () => {
     expect(numbers).toEqual(["เลขที่P01/69", "เลขที่P01/69", "เลขที่L01/69", "เลขที่P02/69"]);
   });
 
+});
+
+describe("stripProductionNoteSuffix", () => {
+  it("keeps only the user note from production", () => {
+    expect(stripProductionNoteSuffix("normal | Item: RSPH-BML0_005-RD | MF: MFPH26120006 | Priority: normal")).toBe("normal");
+    expect(stripProductionNoteSuffix("Item: A | MF: B | Priority: normal")).toBe("");
+    expect(stripProductionNoteSuffix("ตัวอย่างเร่ง")).toBe("ตัวอย่างเร่ง");
+  });
 });

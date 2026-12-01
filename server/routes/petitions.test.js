@@ -577,3 +577,38 @@ test('POST /:id/lab-slip-approve ออกผลเฉพาะใบนำส�
     PetitionAuditLog.create = originals.auditCreate;
   }
 });
+
+test('POST /:id/lab-slip-approve งานที่หัวหน้า Lab ทดสอบ ต้องให้ Lab Approver ออกผล', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, auditCreate: PetitionAuditLog.create };
+  const APPROVER = { _id: 'u-ap', email: 'ap@lab.test', name: 'Approver', roles: ['lab-analyze', 'lab-approver'], status: 'active' };
+  const mk = (completedBy) => ({
+    _id: 'p1', petitionNo: 'P-1', status: 'inProgress', reviewHistory: [],
+    labCompletedSlips: [{ slip: 'L153/69', itemSeqs: [1], completedAt: new Date(), completedBy }],
+    markModified() {}, async save() { return this; },
+  });
+  PetitionAuditLog.create = async () => ({});
+  try {
+    // ผู้ทดสอบเป็นหัวหน้า Lab (dev synthetic email ระบุ role ได้โดยไม่ต้องใช้ DB)
+    const headDoc = mk('lab-head.dev@icpladda.com');
+    Petition.findById = async () => headDoc;
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      const res = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L153/69' }, headers });
+      assert.equal(res.statusCode, 403);
+    });
+    await withLabUser(APPROVER, undefined, async (headers) => {
+      const res = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L153/69' }, headers });
+      assert.equal(res.statusCode, 200);
+      assert.equal(headDoc.labCompletedSlips[0].approvedBy, 'Approver');
+    });
+    // งานของ analyst ทั่วไป: Lab Approver ออกผลไม่ได้
+    Petition.findById = async () => mk('Analyst A');
+    await withLabUser(APPROVER, undefined, async (headers) => {
+      const res = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: 'L153/69' }, headers });
+      assert.equal(res.statusCode, 403);
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.auditCreate;
+  }
+});
