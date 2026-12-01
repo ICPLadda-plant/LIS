@@ -75,7 +75,15 @@ const avgKey = (label: string) => {
   return m ? `${m[1].trim()} average`.toLowerCase() : null;
 };
 
-// ค่ารองใน "ดูรายละเอียดค่าทั้งหมด" — ตารางบรรทัดละค่า, ค่าย่อยรวมใต้ Average
+// บรรทัดที่รวมหลายค่า เรียงตามลำดับนี้ ที่เหลือบรรทัดละค่าต่อท้าย
+const LINES: [string, RegExp][] = [
+  ["เลขที่ Standard", /^เลขที่ Standard/i],
+  ["System suitability", /^Area (Average|%RSD)/i],
+  ["CCS", /^(Mid-level Standard Conc|CCS Conc|% Difference)/i],
+  ["% Sample", /^% Sample (Average|%RSD)/i],
+];
+
+// ค่ารองใน "ดูรายละเอียดค่าทั้งหมด" — ค่าที่เกี่ยวกันอยู่บรรทัดเดียว, ค่าย่อยรวมใต้ Average
 const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
   const avgLabels = new Set(all.map((r) => r.label.toLowerCase()).filter((l) => l.endsWith(" average")));
   const raws = new Map<string, string[]>();
@@ -85,6 +93,17 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
     raws.set(k, [...(raws.get(k) ?? []), r.value || "-"]);
     return false;
   });
+  const grouped = LINES.map(([title, re]) => ({ title, rows: rows.filter((r) => re.test(r.label)) })).filter((l) => l.rows.length);
+  const lines = [...grouped, ...rows.filter((r) => !grouped.some((l) => l.rows.includes(r))).map((r) => ({ title: "", rows: [r] }))];
+  const Value = ({ row }: { row: ApprovalFieldRow }) => (
+    <>
+      {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
+      {raws.get(row.label.toLowerCase()) && (
+        <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.join(" · ")}</p>
+      )}
+    </>
+  );
+  const name = (row: ApprovalFieldRow) => `${row.label}${row.unit ? ` (${row.unit})` : ""}`;
   return (
   <div className="overflow-x-auto">
     <table className="w-full text-sm">
@@ -96,17 +115,23 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
         </tr>
       </thead>
       <tbody className="divide-y divide-border">
-        {rows.map((row) => (
-          <tr key={row.key} className={cn(row.abnormal && "bg-destructive/5 text-destructive")}>
-            <td className="py-2 pr-3 break-words">{row.label}{row.unit ? ` (${row.unit})` : null}</td>
+        {lines.map(({ title, rows: line }) => (
+          <tr key={line[0].key} className={cn(line.some((r) => r.abnormal) && "bg-destructive/5 text-destructive")}>
+            <td className="py-2 pr-3 break-words align-top">{title || name(line[0])}</td>
             <td className="py-2 pr-3 font-mono">
-              {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
-              {raws.get(row.label.toLowerCase()) && (
-                <p className="text-xs text-muted-foreground">{raws.get(row.label.toLowerCase())!.join(" · ")}</p>
+              {line.length === 1 ? <Value row={line[0]} /> : (
+                <div className="flex flex-wrap gap-x-8 gap-y-2">
+                  {line.map((r) => (
+                    <div key={r.key}>
+                      <p className="font-sans text-xs text-muted-foreground">{name(r)}</p>
+                      <Value row={r} />
+                    </div>
+                  ))}
+                </div>
               )}
             </td>
-            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words">
-              {[row.standardText, row.statusText, row.note].filter(Boolean).join(" · ") || "—"}
+            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words align-top">
+              {line.flatMap((r) => [r.standardText, r.statusText, r.note]).filter(Boolean).join(" · ") || "—"}
             </td>
           </tr>
         ))}
