@@ -12,7 +12,12 @@ function TestItem({ text }: { text: string }) {
 
 export const LAB_REPORT_CSS = `
 .lr-root, .lr-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
-.lr-page { width: 210mm; padding: 12mm; background: #fff; }
+/* ponytail: สูงเกือบ 297mm (กันปัดเศษล้นไปหน้า 2) แล้วยืดตารางผลให้เต็มหน้า; ถ้าเนื้อหายาวเกินยังล้นได้ */
+.lr-page { width: 210mm; min-height: 296mm; padding: 12mm; background: #fff; display: flex; flex-direction: column; }
+.lr-page > .lr-results { flex: 1; }
+.lr-results thead tr { height: 1px; }
+.lr-dates { border: 0.8pt solid #000; border-top: 0; }
+.lr-tbl.lr-dates td { border: 0; padding-top: 1.2mm; padding-bottom: 1.2mm; }
 .lr-page + .lr-page { margin-top: 6mm; page-break-before: always; break-before: page; }
 .lr-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 1.6mm 2.4mm; vertical-align: top; word-break: break-word; line-height: 1.25; }
@@ -122,7 +127,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
           </table>
 
           {/* Sample dates */}
-          <table className="lr-tbl lr-nt">
+          <table className="lr-tbl lr-nt lr-dates">
             <tbody>
               <tr>
                 <td className="lr-half">เลขที่ตัวอย่าง : {page.sample.sampleNo}</td>
