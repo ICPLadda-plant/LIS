@@ -1,4 +1,4 @@
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -10,6 +10,8 @@ interface Props {
   groups: ApprovalItemGroup[];
   /** ปุ่ม/สถานะเพิ่มเติมที่หัวการ์ดของแต่ละรายการ (เช่น อนุมัติรายรายการ) */
   renderGroupActions?: (group: ApprovalItemGroup) => ReactNode;
+  /** แสดงเฉพาะค่าหลัก (+ค่าผิดปกติ) ที่เหลือพับไว้ใน "ดูรายละเอียดค่าทั้งหมด" */
+  collapseExtra?: boolean;
 }
 
 // ชื่อสารท้ายช่วงแรกของ label เช่น "Area Inj.1 — ABAMECTIN · รายการที่ 1"
@@ -57,17 +59,45 @@ function ResultTile({ row }: { row: ApprovalFieldRow }) {
 }
 
 const TileGrid = ({ rows }: { rows: ApprovalFieldRow[] }) => (
-  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+  <div className="grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))]">
     {rows.map((row) => <ResultTile key={row.key} row={row} />)}
   </div>
 );
+
+// ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
+const KEY_RE = /^(%\s*AI|CCS|Correlation|Control)/i;
+
+function RowsView({ rows, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
+  if (!collapse) return <TileGrid rows={rows} />;
+  const matched = rows.filter((r) => r.abnormal || KEY_RE.test(r.label));
+  const key = matched.length ? matched : rows.slice(0, 4);
+  const rest = rows.filter((r) => !key.includes(r));
+  return (
+    <div className="space-y-3">
+      <TileGrid rows={key} />
+      {rest.length > 0 && (
+        <details className="group">
+          <summary className="cursor-pointer text-sm font-medium text-primary">ดูรายละเอียดค่าทั้งหมด ({rest.length})</summary>
+          <div className="pt-3"><TileGrid rows={rest} /></div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+const PassBadge = ({ rows }: { rows: ApprovalFieldRow[] }) =>
+  rows.some((r) => r.abnormal) ? (
+    <Badge variant="red-soft" className="gap-1"><AlertTriangle className="h-3 w-3" /> มีค่าผิดปกติ</Badge>
+  ) : (
+    <Badge variant="green-soft" className="gap-1"><CheckCircle2 className="h-3 w-3" /> ผ่านเกณฑ์</Badge>
+  );
 
 /**
  * สรุปผลการทดสอบแบบ read-only เป็นการ์ดย่อยต่อช่อง (ยาผสมแยกการ์ดต่อสาร) ต่อรายการตัวอย่าง.
  * ใช้ร่วมกันระหว่างหน้าออกผล Lab และ dialog ดูรายละเอียดผล Lab — โครงสร้าง groups มาจาก
  * buildApprovalGroups (parameters ถูก scope ก่อนส่งเข้ามา ที่นี่แค่ render).
  */
-export default function LabResultGroups({ groups, renderGroupActions }: Props) {
+export default function LabResultGroups({ groups, renderGroupActions, collapseExtra }: Props) {
   return (
     <>
       {groups.map((g) => (
@@ -89,7 +119,10 @@ export default function LabResultGroups({ groups, renderGroupActions }: Props) {
             ) : (
               g.params.map((param) => (
                 <div key={param.parameterId} className="space-y-2">
-                  <h3 className="text-sm font-semibold text-foreground border-b border-border pb-1">{param.parameterName}</h3>
+                  <div className="flex items-center justify-between gap-2 border-b border-border pb-1">
+                    <h3 className="text-sm font-semibold text-foreground">{param.parameterName}</h3>
+                    {collapseExtra && <PassBadge rows={param.rows} />}
+                  </div>
                   {param.remark && (
                     <p className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
                       <span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}
@@ -97,11 +130,14 @@ export default function LabResultGroups({ groups, renderGroupActions }: Props) {
                   )}
                   {splitRowsBySubstance(param.rows).map(({ substance, rows }, _i, parts) =>
                     parts.length === 1 ? (
-                      <TileGrid key="all" rows={rows} />
+                      <RowsView key="all" rows={rows} collapse={collapseExtra} />
                     ) : (
                       <div key={substance ?? "common"} className="rounded-lg border bg-muted/30 p-3 space-y-3">
-                        <Badge variant={substance ? "primary-soft" : "gray-soft"}>{substance ? `สาร: ${substance}` : "ช่องรวม"}</Badge>
-                        <TileGrid rows={rows} />
+                        <div className="flex items-center justify-between gap-2">
+                          <Badge variant={substance ? "primary-soft" : "gray-soft"}>{substance ? `สาร: ${substance}` : "ช่องรวม"}</Badge>
+                          {collapseExtra && <PassBadge rows={rows} />}
+                        </div>
+                        <RowsView rows={rows} collapse={collapseExtra} />
                       </div>
                     ),
                   )}

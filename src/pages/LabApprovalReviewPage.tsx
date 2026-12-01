@@ -1,6 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
-import { FlaskConical, Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw } from "lucide-react";
+import { FlaskConical, Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Circle } from "lucide-react";
 import LabReasonDialog from "@/components/petition/LabReasonDialog";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { useAuth } from "@/hooks/useAuth";
 import { useConfirm, releaseBodyPointerLock } from "@/context/ConfirmDialog";
 import { useCanAccessPath } from "@/hooks/useCanAccessPath";
+import { cn } from "@/lib/utils";
 import LabAgreementReviewDialog from "@/components/review/LabAgreementReviewDialog";
 import LabAgreementReviewView from "@/components/review/LabAgreementReviewView";
 import { currentAgreementReview, isReviewFilled } from "@/lib/labAgreementReview";
@@ -161,10 +162,32 @@ export default function LabApprovalReviewPage() {
     analystName &&
       [user?.name, user?.email].some((name) => name?.trim().toLowerCase() === analystName),
   );
+  const allRows = groups.flatMap((g) => g.params.flatMap((p) => p.rows));
+  const passCount = allRows.filter((r) => !r.abnormal).length;
+  const reviewFilled = isReviewFilled(currentReview);
+  const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "-");
+  const statusLabel = petitionHasAbnormal ? "มีค่าผิดปกติ" : "พร้อมออกผล";
+  const kpis = [
+    { label: "สถานะรวม", value: statusLabel, tone: petitionHasAbnormal ? "destructive" : "green" },
+    { label: "ผลการตรวจ", value: `ผ่าน ${passCount} / ${allRows.length}`, tone: passCount === allRows.length ? "green" : "destructive" },
+    { label: "ผู้วิเคราะห์", value: petition.labCompletedBy || "-", tone: "primary" },
+    { label: "รายการตัวอย่าง", value: `${groups.length} รายการ`, tone: "yellow" },
+  ] as const;
+  const toneClass = {
+    green: "border-t-green-600 text-green-700 dark:text-green-300",
+    destructive: "border-t-destructive text-destructive",
+    primary: "border-t-primary text-primary",
+    yellow: "border-t-amber-500 text-amber-700 dark:text-amber-300",
+  };
+  const checklist = [
+    { ok: reviewFilled, label: "ทบทวนข้อตกลงแล้ว", hint: reviewFilled ? "กรอกการทบทวนครบ" : "ต้องกรอกก่อนออกผล" },
+    { ok: !petitionHasAbnormal, label: "ผลอยู่ในเกณฑ์", hint: `ผ่าน ${passCount} จาก ${allRows.length} ค่า` },
+    { ok: !isOwnAnalysis, label: "ผู้ออกผลไม่ใช่ผู้วิเคราะห์", hint: isOwnAnalysis ? "ต้องให้หัวหน้า Lab ท่านอื่นออกผล" : "ผ่าน" },
+  ];
 
   return (
     <AppLayout title={petition.petitionNo}>
-      <div className="space-y-6 pb-28">
+      <div className="space-y-6 pb-28 lg:pb-0">
         <PageHeader
           onBack={() => navigate("/lab-approval")}
           title={
@@ -182,18 +205,16 @@ export default function LabApprovalReviewPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="blue-soft">{petitionDepartmentLabel(petition)}</Badge>
-          <Badge variant="gray-soft" className="font-normal">
-            ผู้รับงาน Lab: {labReceivedBy(petition) ?? "-"}
-          </Badge>
-          {petitionHasAbnormal ? (
-            <span className="inline-flex items-center gap-1 text-destructive text-sm">
-              <AlertTriangle className="h-4 w-4" /> มีค่าผิดปกติ
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 text-green-700 dark:text-green-300 text-sm">
-              <CheckCircle2 className="h-4 w-4" /> ผลปกติทุกรายการ
-            </span>
-          )}
+          <Badge variant="gray-soft" className="font-normal">ผู้รับงาน Lab: {labReceivedBy(petition) ?? "-"}</Badge>
+        </div>
+
+        <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+          {kpis.map((k) => (
+            <Card key={k.label} className={cn("border-t-4 p-4", toneClass[k.tone])}>
+              <p className="text-xs text-muted-foreground">{k.label}</p>
+              <p className="mt-1 text-xl font-bold break-words">{k.value}</p>
+            </Card>
+          ))}
         </div>
 
         {petition.labRedoExplanation && (
@@ -203,72 +224,100 @@ export default function LabApprovalReviewPage() {
           </div>
         )}
 
-        <Card className="overflow-hidden">
-            <CardHeader className="pb-3 bg-muted">
-              <CardTitle className="text-base flex items-center justify-between gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-2">
-                  <ClipboardCheck className="h-4 w-4 text-primary" />
-                  การทบทวนข้อตกลงการบริการทดสอบ — สำหรับหัวหน้าห้องปฏิบัติการ
-                </span>
-                {canApproveLab && (
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem] items-start">
+          <div className="space-y-6 min-w-0">
+            <LabResultGroups groups={groups} collapseExtra />
+
+            <Card className="overflow-hidden">
+              <CardHeader className="pb-3 bg-muted">
+                <CardTitle className="text-base flex items-center justify-between gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-2">
+                    <ClipboardCheck className="h-4 w-4 text-primary" />
+                    การทบทวนข้อตกลงการบริการทดสอบ — สำหรับหัวหน้าห้องปฏิบัติการ
+                  </span>
+                  {canApproveLab && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => { pendingApproveRef.current = false; setReviewDialogOpen(true); }}
+                    >
+                      {reviewFilled ? "แก้ไขการทบทวน" : "กรอกการทบทวน"}
+                    </Button>
+                  )}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="pt-4">
+                {reviewFilled ? (
+                  <LabAgreementReviewView data={currentReview!} />
+                ) : (
+                  <p className="text-sm text-muted-foreground italic">ยังไม่กรอกการทบทวน</p>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          {/* แผงตรวจทานก่อนออกผล — desktop ติดขวา, mobile ปุ่มลอยล่างจอ */}
+          <Card className="lg:sticky lg:top-4 overflow-hidden">
+            <CardHeader className="pb-3 border-b border-border">
+              <CardTitle className="text-base">ตรวจทานก่อนออกผล</CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-4">
+              <div className={cn("rounded-lg p-3", petitionHasAbnormal ? "bg-destructive/10" : "bg-primary/10")}>
+                <p className="text-xs text-muted-foreground">สถานะการออกผล</p>
+                <p className={cn("text-lg font-bold inline-flex items-center gap-1.5", petitionHasAbnormal ? "text-destructive" : "text-primary")}>
+                  {petitionHasAbnormal ? <AlertTriangle className="h-5 w-5" /> : <CheckCircle2 className="h-5 w-5" />}
+                  {statusLabel}
+                </p>
+              </div>
+
+              <ul className="divide-y divide-border">
+                {checklist.map((c) => (
+                  <li key={c.label} className="flex gap-2 py-2">
+                    {c.ok ? <CheckCircle2 className="h-4 w-4 mt-0.5 shrink-0 text-green-600" /> : <Circle className="h-4 w-4 mt-0.5 shrink-0 text-muted-foreground" />}
+                    <div>
+                      <p className="text-sm font-medium">{c.label}</p>
+                      <p className="text-xs text-muted-foreground">{c.hint}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+
+              {canApproveLab && abnormalLoaded && (
+                <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap justify-end gap-3 lg:static lg:z-auto lg:flex-col lg:p-0 lg:border-0 lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      // ใบทบทวนกรอกครบแล้ว → ไปยืนยันออกผลเลย ไม่ต้องเปิดใบทบทวนซ้ำ
+                      if (reviewFilled) { runApprove(); return; }
+                      pendingApproveRef.current = true;
+                      setReviewDialogOpen(true);
+                    }}
+                    disabled={submitting || isOwnAnalysis}
+                    className="gap-2 lg:w-full"
+                  >
+                    {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                    ออกผล Lab
+                  </Button>
                   <Button
                     variant="outline"
-                    size="sm"
-                    onClick={() => { pendingApproveRef.current = false; setReviewDialogOpen(true); }}
+                    onClick={() => setRecheckOpen(true)}
+                    disabled={submitting}
+                    className="gap-2 lg:w-full border-destructive/40 text-destructive hover:bg-destructive/10"
                   >
-                    {isReviewFilled(currentReview) ? "แก้ไขการทบทวน" : "กรอกการทบทวน"}
+                    <RotateCcw className="h-4 w-4" />
+                    Re-check
                   </Button>
-                )}
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-4">
-              {isReviewFilled(currentReview) ? (
-                <LabAgreementReviewView data={currentReview!} />
-              ) : (
-                <p className="text-sm text-muted-foreground italic">ยังไม่กรอกการทบทวน</p>
+                </div>
               )}
+
+              <div className="border-t border-border pt-3 text-xs text-muted-foreground space-y-0.5">
+                <p>ผู้วิเคราะห์: {petition.labCompletedBy || "-"}</p>
+                <p>วันที่วิเคราะห์เสร็จ: {fmtDate(petition.labCompletedAt)}</p>
+                <p>ผู้ออกผล: {petition.labApprovedBy || "ยังไม่ออกผล"}</p>
+              </div>
             </CardContent>
-        </Card>
-
-        <LabResultGroups groups={groups} />
-
-        {/* แผงตัดสิน — fixed bottom (เฉพาะผู้มีสิทธิ์ออกผล Lab) */}
-        {canApproveLab && abnormalLoaded && (
-          <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur">
-            <div className="flex flex-wrap items-center justify-end gap-3">
-              {isOwnAnalysis && (
-                <span className="mr-auto text-sm text-muted-foreground">
-                  คุณเป็นผู้วิเคราะห์งานนี้ ต้องให้หัวหน้า Lab ท่านอื่นออกผล
-                </span>
-              )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => setRecheckOpen(true)}
-                disabled={submitting}
-                className="gap-2"
-              >
-                <RotateCcw className="h-4 w-4" />
-                Re-check
-              </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  // ใบทบทวนกรอกครบแล้ว → ไปยืนยันออกผลเลย ไม่ต้องเปิดใบทบทวนซ้ำ
-                  if (isReviewFilled(currentReview)) { runApprove(); return; }
-                  pendingApproveRef.current = true;
-                  setReviewDialogOpen(true);
-                }}
-                disabled={submitting || isOwnAnalysis}
-                className="gap-2"
-              >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                ออกผล Lab
-              </Button>
-            </div>
-          </div>
-        )}
+          </Card>
+        </div>
 
         <LabReasonDialog
           open={recheckOpen}
@@ -291,3 +340,4 @@ export default function LabApprovalReviewPage() {
     </AppLayout>
   );
 }
+
