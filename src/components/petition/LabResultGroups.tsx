@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MediaThumbnails } from "@/components/lis/MediaThumbnails";
 import { cn } from "@/lib/utils";
+import { CCS_DIFFERENCE_LIMIT } from "@/lib/aiCalculation";
 import type { ApprovalFieldRow, ApprovalItemGroup } from "@/lib/qcApprovalRows";
 
 interface Props {
@@ -35,8 +36,9 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
   const pass = /^pass$/i.test(row.value.trim());
   // หน้าออกผล: ค่าที่มีเกณฑ์/ผล Pass-Fail บอกสถานะ ผ่าน/ไม่ผ่าน
   const judged = plain && !!row.value && (!!row.standardText || /^(pass|fail)$/i.test(row.value.trim()));
+  const aiOk = judged && !row.abnormal && /^%\s*AI/i.test(row.label);
   return (
-    <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5")}>
+    <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5", aiOk && "border-green-500/50 bg-green-50 dark:bg-green-950/20")}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-muted-foreground break-words">
           {row.label.replace(/\s*·\s*รายการที่ 1$/, "")}{row.unit ? ` (${row.unit})` : null}
@@ -51,13 +53,13 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
           <Badge variant="green-soft" className="shrink-0">ปกติ</Badge>
         )}
       </div>
-      <div className={cn("font-mono text-lg font-semibold break-words", row.abnormal ? "text-destructive" : pass ? "text-green-700 dark:text-green-300" : "text-foreground")}>
+      <div className={cn("font-mono text-lg font-semibold break-words", row.abnormal ? "text-destructive" : pass || aiOk ? "text-green-700 dark:text-green-300" : "text-foreground")}>
         {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
       </div>
       {row.standardText && (
         <p className="text-xs text-muted-foreground whitespace-pre-line break-words">เกณฑ์: {row.standardText}</p>
       )}
-      {row.statusText && <p className="text-xs text-amber-700 dark:text-amber-300">{row.statusText}</p>}
+      {row.statusText && <p className="text-xs font-medium text-orange-600 dark:text-orange-400">{row.statusText}</p>}
       {row.note && <p className="text-xs text-muted-foreground break-words">หมายเหตุ: {row.note}</p>}
     </div>
   );
@@ -120,7 +122,7 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
             <td className="py-2 pr-3 break-words align-top">{title || name(line[0])}</td>
             <td className="py-2 pr-3 font-mono">
               {line.length === 1 ? <Value row={line[0]} /> : (
-                <div className="flex flex-wrap gap-x-8 gap-y-2">
+                <div className="grid grid-cols-3 gap-x-6 gap-y-2">
                   {line.map((r) => (
                     <div key={r.key}>
                       <p className="font-sans text-xs text-muted-foreground">{name(r)}</p>
@@ -130,8 +132,15 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
                 </div>
               )}
             </td>
-            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words align-top">
-              {line.flatMap((r) => [r.standardText, r.statusText, r.note]).filter(Boolean).join(" · ") || "—"}
+            <td className="py-2 text-right text-xs text-muted-foreground whitespace-pre-line break-words align-top space-y-1">
+              {line.some((r) => r.standardText || r.statusText || r.note) ? line.filter((r) => r.standardText || r.statusText || r.note).map((r) => (
+                <div key={r.key} className="flex items-center justify-end gap-2">
+                  <span>{line.length > 1 && r.standardText ? `${r.label} ` : ""}{[r.standardText, r.statusText, r.note].filter(Boolean).join(" · ")}</span>
+                  {r.standardText && r.value && (
+                    <Badge variant={r.abnormal ? "red-soft" : "green-soft"} className="shrink-0">{r.abnormal ? "ไม่ผ่าน" : "ผ่าน"}</Badge>
+                  )}
+                </div>
+              )) : "—"}
             </td>
           </tr>
         ))}
@@ -144,6 +153,12 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
 // ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
 const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
 const R_MIN = 0.995;
+// เกณฑ์ใบคำนวณ: Area %RSD ≤ 2, % Sample %RSD ≤ 5, |% Difference| ≤ CCS_DIFFERENCE_LIMIT
+const MAX_CHECKS: [RegExp, number, boolean?][] = [
+  [/^Area %RSD/i, 2],
+  [/^% Sample %RSD/i, 5],
+  [/^% Difference/i, CCS_DIFFERENCE_LIMIT, true],
+];
 
 /** ยุบ Control ต่ำสุด/สูงสุด เป็นเกณฑ์ของ Control Sample + ใส่เกณฑ์ r ≥ 0.995 และสถานะ CCS */
 function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
@@ -161,6 +176,10 @@ function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
       return { ...r, standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
     }
     if (/^CCS Result/.test(r.label)) return { ...r, abnormal: r.abnormal || /^fail$/i.test(r.value.trim()) };
+    const max = MAX_CHECKS.find(([re]) => re.test(r.label));
+    if (max && r.value && Number.isFinite(n) && !r.standardText) {
+      return { ...r, standardText: `≤ ${max[1]}`, abnormal: r.abnormal || (max[2] ? Math.abs(n) : n) > max[1] };
+    }
     return r;
   });
 }
