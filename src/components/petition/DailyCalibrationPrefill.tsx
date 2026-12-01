@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { api } from "@/lib/api";
-import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL } from "@/lib/aiCalculation";
+import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL } from "@/lib/aiCalculation";
 
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
 const CONTROL_LABELS_LIST = [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL];
@@ -28,7 +28,15 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   useEffect(() => {
     if (done.current) return;
     done.current = true;
-    const missing = keys.filter((key) => DAILY_CALIBRATION_LABELS.includes(baseLabel(key)) && !String(values[key] ?? "").trim());
+    // ช่วง Control มาจากตารางเกณฑ์ตามชื่อยา จึงเติมได้ทันทีโดยไม่ต้องรอค่าของวัน
+    const missing = keys.filter((key) => {
+      if (!DAILY_CALIBRATION_LABELS.includes(baseLabel(key)) || String(values[key] ?? "").trim()) return false;
+      const bound = [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].indexOf(baseLabel(key));
+      const range = bound >= 0 ? controlRangeFor(aiSubstanceFromKey(key) || commonName) : undefined;
+      if (!range) return true;
+      onChange(key, range[bound], AUTO);
+      return false;
+    });
     if (!missing.length) return;
     api.getDailyCalibration().then((daily) => {
       const next = { ...values };
