@@ -19,12 +19,31 @@ type Props = {
 };
 
 const baseLabel = (key: string) => key.split("::", 1)[0];
+
+type Slot = { any?: string; bySubstance: Record<string, string> };
+// ค่าที่กรอกในหน้านี้แล้วแต่ยังไม่ได้บันทึกลงเซิร์ฟเวอร์ ใช้เติมให้ก้อนถัดไปที่เปิดทีหลัง
+const localDaily: { day: string; slots: Record<string, Slot> } = { day: "", slots: {} };
+const todayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 const suffix = (key: string) => (key.includes("::") ? "::" + key.split("::")[1] : "");
 const AUTO = { autoFilled: true };
 
 /** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3: ครั้งแรกของวันกรอกเอง รายการหรือสารถัดไปใช้ค่าที่กรอกไว้แล้ววันนี้ */
 export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "", areaDerivedKeys = [] }: Props) {
   const done = useRef(false);
+  // จดค่าที่มีอยู่แล้วของวันนี้ไว้ (ค่าแรกของแต่ละช่องเท่านั้น)
+  useEffect(() => {
+    if (localDaily.day !== todayKey()) { localDaily.day = todayKey(); localDaily.slots = {}; }
+    keys.forEach((key) => {
+      const base = baseLabel(key);
+      const value = String(values[key] ?? "").trim();
+      if (!DAILY_CALIBRATION_LABELS.includes(base) || !value) return;
+      const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
+      const slot = (localDaily.slots[base] ??= { bySubstance: {} });
+      if (!isArea) slot.any ??= value;
+      const sub = (aiSubstanceFromKey(key) || (isArea ? commonName.trim().toLowerCase() : "")).toLowerCase();
+      if (sub) slot.bySubstance[sub] ??= value;
+    });
+  }, [keys, values, commonName]);
   useEffect(() => {
     if (done.current) return;
     done.current = true;
@@ -38,14 +57,17 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       return false;
     });
     if (!missing.length) return;
-    api.getDailyCalibration().then((daily) => {
+    api.getDailyCalibration().catch(() => ({} as Record<string, Slot>)).then((daily) => {
       const next = { ...values };
       const filled = missing.filter((key) => {
-        const slot = daily?.[baseLabel(key)];
+        const label = baseLabel(key);
+        const local = localDaily.day === todayKey() ? localDaily.slots[label] : undefined;
+        const slot = daily?.[label];
         const isArea = SUBSTANCE_ONLY_LABELS.includes(baseLabel(key));
         // ลองชื่อสารจาก key ก่อน แล้วค่อยใช้ชื่อสามัญเต็ม (ผล Lab ที่ไม่ได้แยกช่องตามสารจะถูกเก็บด้วยชื่อสามัญ)
         const candidates = [aiSubstanceFromKey(key), isArea ? commonName.trim().toLowerCase() : ""].filter(Boolean);
-        const value = candidates.map((name) => slot?.bySubstance?.[name]).find(Boolean) ?? (isArea ? undefined : slot?.any);
+        const pick = (s?: Slot) => candidates.map((name) => s?.bySubstance?.[name]).find(Boolean) ?? (isArea ? undefined : s?.any);
+        const value = pick(slot) ?? pick(local);
         if (!value) return false;
         next[key] = value;
         onChange(key, value, AUTO);
