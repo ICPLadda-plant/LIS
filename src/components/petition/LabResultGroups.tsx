@@ -126,7 +126,7 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
             <td className="py-2 pr-3 break-words align-top">{title || name(line[0])}</td>
             <td className="py-2 pr-3 font-mono">
               {line.length === 1 ? <Value row={line[0]} /> : (
-                <div className="grid grid-cols-3 gap-x-12 gap-y-2">
+                <div className="grid grid-cols-[2fr_1fr_1fr] gap-x-12 gap-y-2">
                   {line.map((r) => (
                     <div key={r.key}>
                       <p className="font-sans text-xs text-muted-foreground">{name(r)}</p>
