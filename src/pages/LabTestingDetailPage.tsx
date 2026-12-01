@@ -1723,7 +1723,7 @@ export default function LabTestingDetailPage() {
                     </Badge>
                   )}
                   {item.sampleId && (
-                    <Badge variant="primary-soft" className="font-normal text-[17px]">
+                    <Badge variant="yellow-soft" className="font-normal text-[17px]">
                       {item.sampleId}
                     </Badge>
                   )}
