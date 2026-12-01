@@ -201,13 +201,17 @@ export default function LabApprovalReviewPage() {
   const parts = groups.flatMap((g) => analysedParams(g).flatMap((p) => splitRowsBySubstance(p.rows)));
   const passCount = parts.filter((s) => !s.rows.some((r) => r.abnormal)).length;
   const partNames = [...new Set(parts.map((s) => s.substance).filter(Boolean))].join(" และ ");
-  // ผู้บันทึกผลทุกคนของรายการ/ช่องที่แสดงอยู่ + ผู้ส่งผล
-  const shownKeys = new Set(groups.flatMap((g) => g.params.map((p) => `${g.seq}__${p.parameterId}`)));
-  const analysts = [...new Set([
-    ...results.filter((r) => shownKeys.has(`${r.itemSeq}__${r.parameterId}`)).flatMap((r) => [r.enteredBy?.name, r.updatedBy?.name]),
+  // ผู้ตรวจวิเคราะห์ = ผู้บันทึกช่อง %AI เท่านั้น (ไม่นับกายภาพ เช่น ค่า ถพ.); ไม่มี %AI ค่อยใช้ทุกช่อง + ผู้ส่งผล
+  const keysOf = (pick: (p: (typeof groups)[number]["params"][number]) => boolean) =>
+    new Set(groups.flatMap((g) => g.params.filter(pick).map((p) => `${g.seq}__${p.parameterId}`)));
+  const namesFor = (keys: Set<string>) =>
+    results.filter((r) => keys.has(`${r.itemSeq}__${r.parameterId}`)).flatMap((r) => [r.enteredBy?.name, r.updatedBy?.name]);
+  const aiKeys = keysOf((p) => p.rows.some((r) => /^%\s*AI/i.test(r.label)));
+  const analysts = [...new Set((aiKeys.size ? namesFor(aiKeys) : [
+    ...namesFor(keysOf(() => true)),
     petition.labCompletedBy,
     ...(petition.labCompletedSlips ?? []).filter((s) => groups.some((g) => s.itemSeqs.includes(g.seq))).map((s) => s.completedBy),
-  ].map((n) => n?.trim()).filter(Boolean))].join(", ") || "-";
+  ]).map((n) => n?.trim()).filter(Boolean))].join(", ") || "-";
   const pendingCount = slipMode ? waitingSlips.length : groups.length;
   const reviewFilled = isReviewFilled(currentReview);
   const fmtDate = (d?: string | null) => (d ? new Date(d).toLocaleString("th-TH", { dateStyle: "short", timeStyle: "short" }) : "-");
