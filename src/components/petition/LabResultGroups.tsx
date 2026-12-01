@@ -164,6 +164,7 @@ const MAX_CHECKS: [RegExp, number, boolean?][] = [
 function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
   const lo = rows.find((r) => /^Control ช่วงต่ำสุด/.test(r.label));
   const hi = rows.find((r) => /^Control ช่วงสูงสุด/.test(r.label));
+  const diff = rows.find((r) => /^% Difference/i.test(r.label));
   if (lo && hi && !rows.some((r) => /^Control Sample/.test(r.label))) {
     rows = [...rows, { ...lo, key: `${lo.key}__sample`, label: "Control Sample", value: "", mediaUrls: [] }];
   }
@@ -175,7 +176,11 @@ function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
     if (/^Control Sample/.test(r.label) && lo && hi) {
       return { ...r, standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
     }
-    if (/^CCS Result/.test(r.label)) return { ...r, abnormal: r.abnormal || /^fail$/i.test(r.value.trim()) };
+    if (/^CCS Result/.test(r.label)) {
+      const abnormal = r.abnormal || (!!r.value && !/^pass$/i.test(r.value.trim()));
+      // แสดงตัวเลข % Difference แทนคำ Pass/Fail — ป้ายผ่าน/ไม่ผ่านบอกผลอยู่แล้ว
+      return diff?.value ? { ...r, value: `${diff.value}%`, standardText: `≤ ±${CCS_DIFFERENCE_LIMIT}%`, abnormal } : { ...r, abnormal };
+    }
     const max = MAX_CHECKS.find(([re]) => re.test(r.label));
     if (max && r.value && Number.isFinite(n) && !r.standardText) {
       return { ...r, standardText: `≤ ${max[1]}`, abnormal: r.abnormal || (max[2] ? Math.abs(n) : n) > max[1] };
