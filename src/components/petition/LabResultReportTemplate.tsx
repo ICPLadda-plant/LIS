@@ -22,7 +22,8 @@ export const LAB_REPORT_CSS = `
 .lr-center { text-align: center; }
 .lr-right { text-align: right; }
 .lr-italic { font-style: italic; }
-.lr-method { white-space: pre-line; }
+.lr-method { text-align: justify; text-align-last: left; hyphens: auto; }
+.lr-method-tech { text-align: center; }
 .lr-half { width: 50%; }
 .lr-logo { height: 16mm; margin-bottom: 1.5mm; }
 .lr-tbl td.lr-hd-mid { text-align: center; vertical-align: middle; font-weight: 700; font-size: 13pt; }
@@ -154,7 +155,11 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
                   <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}><TestItem text={r.testItem} /></div>)}</td>
                   <td className="lr-center lr-res">{page.rows.map((r, ri) => <div key={ri}><PrintMediaValue value={r.result} /></div>)}</td>
                   <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}>{r.criteria || "\u00a0"}</div>)}</td>
-                  <td className="lr-center lr-method">{[...new Set(page.rows.map((r) => r.method).filter(Boolean))].map((m) => <div key={m}>{m}</div>)}</td>
+                  {/* ponytail: บรรทัดแรก = เทคนิค (GC/HPLC) จัดกลาง ที่เหลือ = อ้างอิง จัดเต็มบรรทัด; ถ้าสารเดียวมีหลายวิธีให้แยก technique/reference ใน data */}
+                  <td className="lr-method">{[...new Set(page.rows.map((r) => r.method).filter(Boolean))].map((m) => {
+                    const [tech, ...ref] = m.split("\n");
+                    return <div key={m}><div className="lr-method-tech">{tech}</div>{ref.length > 0 && <div>{ref.join(" ")}</div>}</div>;
+                  })}</td>
                 </tr>
               ) : (
                 <tr>
