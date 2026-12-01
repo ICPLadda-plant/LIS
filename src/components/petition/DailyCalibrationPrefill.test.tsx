@@ -18,4 +18,15 @@ describe("DailyCalibrationPrefill", () => {
       expect(second).toHaveBeenCalledWith("Area Inj.1", "1234", { autoFilled: true });
     });
   });
+
+  it("ล้างแล้วกรอกค่าใหม่ ก้อนถัดไปใช้ค่าล่าสุด", async () => {
+    const keys = ["CCS Conc. (mg/mL)"];
+    const k = "CCS Conc. (mg/mL)";
+    const a = render(<DailyCalibrationPrefill keys={keys} values={{ [k]: "1.1" }} onChange={vi.fn()} />);
+    await new Promise((r) => setTimeout(r, 0));
+    a.rerender(<DailyCalibrationPrefill keys={keys} values={{ [k]: "2.2" }} onChange={vi.fn()} />);
+    const next = vi.fn();
+    render(<DailyCalibrationPrefill keys={keys} values={{}} onChange={next} />);
+    await waitFor(() => expect(next).toHaveBeenCalledWith(k, "2.2", { autoFilled: true }));
+  });
 });

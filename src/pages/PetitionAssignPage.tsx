@@ -691,7 +691,7 @@ function AssignBoard({
                   checked ? [...cur, g.groupKey] : cur.filter((k) => k !== g.groupKey)
                 ))}
               />
-              <span className="truncate">{g.commonName || g.sampleName || '(ไม่มีชื่อ)'}</span>
+              <span className="truncate">{g.substanceName || g.commonName || g.sampleName || '(ไม่มีชื่อ)'}</span>
               {sampleSeqLabel(g) && <span className="text-xs text-muted-foreground">#{sampleSeqLabel(g)}</span>}
             </label>
           ))}
@@ -988,15 +988,15 @@ function AssignBoard({
   );
 }
 
-// คำร้องที่ตัวอย่างส่งคนละวัน แยกเป็นการ์ดละวัน (กลุ่มไม่มี dayKey = การ์ดเดียวเหมือนเดิม)
+// คำร้องที่ตัวอย่างส่งคนละวัน / คนละเลข L แยกเป็นการ์ดละวัน-เลข L (กลุ่มไม่มี dayKey/labLabel = การ์ดเดียวเหมือนเดิม)
 function splitGroupsByDay(groups: SubstanceGroup[]): { dayKey?: string; groups: SubstanceGroup[] }[] {
-  if (!groups.some((g) => g.dayKey)) return [{ groups }];
-  const byDay = new Map<string, SubstanceGroup[]>();
+  if (!groups.some((g) => g.dayKey || g.labLabel || g.substanceName)) return [{ groups }];
+  const byCard = new Map<string, SubstanceGroup[]>();
   groups.forEach((g) => {
-    const day = g.dayKey ?? '';
-    byDay.set(day, [...(byDay.get(day) ?? []), g]);
+    const card = `${g.dayKey ?? ''}|${g.labLabel ?? ''}${g.substanceName ? `|${g.groupKey}` : ''}`;
+    byCard.set(card, [...(byCard.get(card) ?? []), g]);
   });
-  return [...byDay.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([dayKey, list]) => ({ dayKey: dayKey || undefined, groups: list }));
+  return [...byCard.entries()].sort(([a], [b]) => a.localeCompare(b, undefined, { numeric: true })).map(([card, list]) => ({ dayKey: card === '|' ? undefined : card, groups: list }));
 }
 
 interface PetitionCardProps {
@@ -1131,10 +1131,10 @@ function PetitionCard({
                 onGroupDragStart(group.groupKey);
               } : undefined}
               className="inline-flex max-w-full items-center gap-1 rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground"
-              title={group.commonName || group.sampleName}
+              title={group.substanceName || group.commonName || group.sampleName}
             >
               <span className="truncate">
-                {group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
+                {group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
               </span>
               {sampleSeqLabel(group) && (
                 <span className="text-muted-foreground">#{sampleSeqLabel(group)}</span>

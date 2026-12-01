@@ -222,3 +222,45 @@ describe("buildLabReportPages", () => {
     expect(out[0].rows).toHaveLength(1);
   });
 });
+
+describe('analystName ตามผู้รับรายเลข L', () => {
+  it('L153 → ผู้รับของ L153, L154 → ผู้รับของ L154', async () => {
+    const { buildLabReportPages } = await import('@/lib/labReport');
+    const item = (seq: number, batchNo: string, day: string) => ({
+      seq, batchNo, sampleName: 'S', commonName: 'X', labelSampledDate: `${day}T08:00:00+07:00`, sendToLab: true,
+    });
+    const petition = {
+      _id: 'p', petitionNo: 'P-1',
+      sampleLabelNumbers: { year: 2569, lab: 'L153', groups: [{ key: 'B-115|', lab: 'L153' }, { key: 'B-116|', lab: 'L154' }] },
+      items: [item(1, 'B-115', '2026-11-30'), item(2, 'B-116', '2026-12-01')],
+      assignedTo: { employeeId: 'b', name: 'นางสาวรัตติยา ผ่องทอง' },
+      substanceAssignments: [
+        { groupKey: 's||x@@2026-12-01', employeeId: 'b', name: 'นางสาวรัตติยา ผ่องทอง' },
+        { groupKey: 's||x@@2026-11-30', employeeId: 'a', name: 'นางสาวเกศกนก  สิริเหล่าตระกูล' },
+      ],
+    } as never;
+    const pages = buildLabReportPages(petition, [], []);
+    expect(pages.map((p) => p.analystName)).toEqual(['นางสาวเกศกนก  สิริเหล่าตระกูล', 'นางสาวรัตติยา ผ่องทอง']);
+  });
+});
+
+describe('ใบคำนวณ: ผู้วิเคราะห์รายสาร', () => {
+  it('A กับ B คนละคน → ใบของแต่ละสารเป็นชื่อผู้รับสารนั้น', async () => {
+    const { buildLabReportPages } = await import('@/lib/labReport');
+    const { buildLabCalculationPages } = await import('@/lib/labCalculation');
+    const petition = {
+      _id: 'p', petitionNo: 'P-1',
+      items: [{ seq: 1, sampleName: 'S', commonName: 'ANILOFOS 1.5% + 2,4-D-BUTYL 3.76%', sendToLab: true }],
+      assignedTo: { employeeId: 'a', name: 'คนเอ' },
+      substanceAssignments: [
+        { groupKey: 's||anilofos 1.5% + 2,4-d-butyl 3.76%$$0', employeeId: 'a', name: 'คนเอ' },
+        { groupKey: 's||anilofos 1.5% + 2,4-d-butyl 3.76%$$1', employeeId: 'b', name: 'คนบี' },
+      ],
+    } as never;
+    const pages = buildLabReportPages(petition, [], []);
+    const calc = buildLabCalculationPages(petition, pages, [{ seq: 1, commonName: 'ANILOFOS 1.5% + 2,4-D-BUTYL 3.76%', params: [] }] as never);
+    expect(calc.map((p) => [p.sample.name, p.analystName])).toEqual(expect.arrayContaining([
+      ['ANILOFOS 1.5%', 'คนเอ'], ['2,4-D-BUTYL 3.76%', 'คนบี'],
+    ]));
+  });
+});
