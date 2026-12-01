@@ -1,6 +1,7 @@
 import type { Petition } from '@/types/petition.types';
 import { expandItemsBySampleQuantity } from '@/lib/petitionPrintItems';
 import { sampleLabelCopySide, sampleLabelGroupKey, type SampleLabelSide } from '@/lib/petitionSampler';
+import { toDayKey } from '@/lib/petitionQueueVisibility';
 
 export type SideLabel = { key: string; label: string; received: boolean };
 
@@ -95,6 +96,23 @@ export function pendingSideLabels(petition: Petition, side: SampleLabelSide): Si
   if (labels.length) return labels;
   const text = sideLabelText(petition, side);
   return text ? [{ key: '', label: text, received: false }] : [];
+}
+
+/**
+ * ป้ายที่ยังไม่รับของวันส่งที่เร็วที่สุด — คำขอที่ส่งตัวอย่างคนละวันรับทีละวัน
+ * (ป้ายที่ไม่มีวันส่งนับรวมกับวันแรก)
+ */
+export function earliestDayPendingKeys(petition: Petition, labels: SideLabel[]): string[] {
+  const pending = labels.filter((label) => !label.received);
+  const dayOf = new Map<string, string>();
+  for (const item of petition.items ?? []) {
+    const day = toDayKey(item.labelSampledDate);
+    const key = sampleLabelGroupKey(item);
+    if (day && (!dayOf.has(key) || day < dayOf.get(key)!)) dayOf.set(key, day);
+  }
+  const days = pending.map((label) => dayOf.get(label.key)).filter((day): day is string => Boolean(day)).sort();
+  if (!days.length) return pending.map((label) => label.key);
+  return pending.filter((label) => (dayOf.get(label.key) ?? days[0]) === days[0]).map((label) => label.key);
 }
 
 /**

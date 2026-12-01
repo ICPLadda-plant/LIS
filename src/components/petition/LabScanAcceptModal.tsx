@@ -15,7 +15,8 @@ import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/pet
 import { isLabAwaitingSgConfirmation, SG_PENDING_LABEL } from '@/lib/sgConfirmation';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { additionalSamplePayload, extractScannedCode, extractScannedItemSeq, fetchPetitionByScannedCode, getScannedAdditionalSample, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
-import { labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
+import { earliestDayPendingKeys, labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
+import { sampleLabelGroupKey } from '@/lib/petitionSampler';
 import PendingPetitionSelect from '@/components/petition/PendingPetitionSelect';
 import LabelReceiptPicker from '@/components/petition/LabelReceiptPicker';
 import LabAgreementReviewDialog from '@/components/review/LabAgreementReviewDialog';
@@ -55,6 +56,12 @@ interface Props {
   initialCode?: string;
   /** คำร้องที่รอรับ — ถ้าส่งมาจะแสดง Dropdown ให้เลือกแทนการพิมพ์/สแกน */
   pendingPetitions?: Petition[];
+}
+
+// รับทีละป้าย: กรอกเลขตัวอย่างเฉพาะรายการของป้ายที่เลือกรอบนี้
+function labSampleItemsForReceipt(petition: Petition, labelChoices: SideLabel[] | null, labelKeys: string[]) {
+  const items = (petition.items ?? []).filter(shouldSendItemToLab);
+  return labelChoices ? items.filter((item) => labelKeys.includes(sampleLabelGroupKey(item))) : items;
 }
 
 export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOnly = false, claimOnReceive = false, initialCode, pendingPetitions, editSampleNumbers = false }: Props) {
@@ -168,9 +175,9 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       }
       if (labelPick && 'labels' in labelPick) {
         setLabelChoices(labelPick.labels);
-        // หัวหน้ากรอกเลขตัวอย่างครบทุกรายการในรอบเดียว → เลือกทุกป้ายที่ค้างไว้ก่อน (เอาออกได้)
-        setLabelKeys(!request && isFullAccess
-          ? labelPick.labels.filter((label) => !label.received).map((label) => label.key)
+        // หัวหน้าเลือกป้ายที่ค้างของวันส่งแรกไว้ก่อน (ส่งคนละวันรับทีละวัน; ติ๊กเพิ่ม/เอาออกได้)
+        setLabelKeys(!request && isFullAccess && extractScannedItemSeq(rawCode) == null && !code.match(/^[A-Za-z]+\d+\/\d+$/)
+          ? earliestDayPendingKeys(found, labelPick.labels)
           : labelPick.keys);
       }
 
@@ -278,7 +285,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
 
   async function confirmAccept() {
     const id = petition?._id || pendingId;
-    const sampleItems = petition ? (petition.items ?? []).filter(shouldSendItemToLab) : [];
+    const sampleItems = petition ? labSampleItemsForReceipt(petition, labelChoices, labelKeys) : [];
     const needsSampleNumbers = isFullAccess && !additionalRequest && sampleItems.length > 0;
     if (!id || receiveBusy.current || phase !== 'confirming' || (labelChoices && !labelKeys.length) || (needsSampleNumbers && sampleItems.some((item) => !sampleNumbers[item.seq]?.trim()))) return;
     receiveBusy.current = true;
@@ -386,7 +393,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
   if (!open) return null;
 
   const labItemCount = petition ? labReceivableItems(petition).length : 0;
-  const sampleItems = petition ? (petition.items ?? []).filter(shouldSendItemToLab) : [];
+  const sampleItems = petition ? labSampleItemsForReceipt(petition, labelChoices, labelKeys) : [];
   const needsSampleNumbers = isFullAccess && !additionalRequest && sampleItems.length > 0;
   const labelStatus = labelChoices ? labelReceiptStatus(labelChoices, labelKeys) : null;
   const labHeadline = petition
