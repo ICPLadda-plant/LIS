@@ -243,14 +243,21 @@ function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accr
               </div>
             </td>
             <td className="lr-hd-mid">ห้องปฏิบัติการบริษัท ไอ ซี พี ลัดดา จำกัด</td>
-            <td className="lr-hd-accr" style={{ width: "32%" }}>
-              <div className="lr-hd-page lr-small">หน้า 1/1</div>
-              {accredited
-                ? <div className="lr-accr"><img src={LAB_ACCREDITATION_URL} alt="ilac-MRA / BLA-DSS Testing No.0341" /></div>
-                : <div style={{ height: "10mm" }} />}
-              <div className="lr-small lr-center lr-gap">เลขที่รายงาน {page.reportNo}</div>
-              <div className="lr-small lr-center">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
-            </td>
+            {accredited ? (
+              <td className="lr-hd-accr" style={{ width: "32%" }}>
+                <div className="lr-hd-page lr-small">หน้า 1/1</div>
+                <div className="lr-accr"><img src={LAB_ACCREDITATION_URL} alt="ilac-MRA / BLA-DSS Testing No.0341" /></div>
+                <div className="lr-small lr-center lr-gap">เลขที่รายงาน {page.reportNo}</div>
+                <div className="lr-small lr-center">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
+              </td>
+            ) : (
+              // ฟอร์มเก่า: หัวกระดาษช่องขวาเหมือนฟอร์มปกติ
+              <td className="lr-hd-no" style={{ width: "27%" }}>
+                <div className="lr-hd-page lr-small">หน้า 1/1</div>
+                <div className="lr-small">เลขที่รายงาน {page.reportNo}</div>
+                <div className="lr-small">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
+              </td>
+            )}
           </tr>
         </tbody>
       </table>
