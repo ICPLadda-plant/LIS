@@ -102,6 +102,8 @@ describe("buildLabReportPages", () => {
   it("map ข้อมูลลูกค้า/ตัวอย่าง หน้าแรกถูกต้อง", () => {
     const p = pages[0];
     expect(p.reportNo).toBe("LR-001");
+    expect(buildLabReportPages({ ...petition, labDailyRunNo: "03" }, labRequests, groups)[0].reportNo)
+      .toBe(`03${buddhistDate(petition.labReceivedAt).replace(/\//g, "")}`);
     expect(p.reportDate).toBe("15/01/2569");
     expect(p.customer.name).toBe("คุณเอ"); // reportCustomerName ว่าง → requester.fullName
     expect(p.customer.company).toBe("บริษัท ไอ ซี พี ลัดดา จำกัด");

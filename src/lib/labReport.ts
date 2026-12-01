@@ -7,6 +7,7 @@ import { itemSubmissionNoText } from "@/lib/petitionSampler";
 import { formatLabResultText } from "@/lib/resultNumberFormat";
 import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
 import { buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
+import { labReceivedAt } from "@/lib/receiveStatus";
 
 export interface LabReportRow {
   testItem: string;
@@ -214,6 +215,9 @@ export function buildLabReportPages(
   groups.forEach((g) => groupBySeq.set(g.seq, g));
 
   const reportedDate = buddhistDate(petition.labApprovedAt);
+  // เลขที่รายงาน 10 หลัก = เลขรันมุมขวาใบรายงานผลการวิเคราะห์ (2 หลัก) + วันที่ Lab รับ ddmmyyyy (พ.ศ.)
+  const receivedDate = buddhistDate(labReceivedAt(petition)).replace(/\//g, "");
+  const dailyReportNo = petition.labDailyRunNo && receivedDate ? `${petition.labDailyRunNo}${receivedDate}` : "";
   // ผู้วิเคราะห์: คนที่กดเสร็จ ถ้ายังไม่เสร็จใช้คนที่ได้รับ assign
   const analystName = fullThaiTitle(petition.assignedTo?.name || petition.labCompletedBy) || DASH;
   // มอบหมายแยกตามสาร/เลข L: ใช้ผู้รับของกลุ่มที่รายการนั้นอยู่ เช่น L153 คนหนึ่ง L154 อีกคน
@@ -245,7 +249,7 @@ export function buildLabReportPages(
     const group = groupBySeq.get(item.seq);
     const requesterName = cleanText(requester?.fullName) || cleanText(petition.submittedBy?.name) || DASH;
     return {
-      reportNo: item.labReportNo || lr?.labRequestNo || petition.petitionNo,
+      reportNo: dailyReportNo || item.labReportNo || lr?.labRequestNo || petition.petitionNo,
       reportDate: reportedDate || DASH,
       customer: {
         name: requesterName,
