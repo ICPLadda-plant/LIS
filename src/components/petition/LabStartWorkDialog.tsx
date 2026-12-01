@@ -62,7 +62,14 @@ interface Props {
 export default function LabStartWorkDialog({ petition, saving, mode = 'start', onConfirm, onClose }: Props) {
   const isChange = mode === 'change';
   const actionLabel = isChange ? 'บันทึกเครื่อง' : 'เริ่มงาน';
-  const { registryMethods, methodByCode, commonNameToSlots } = useLabMethodSlots();
+  const {
+    registryMethods,
+    methodByCode,
+    commonNameToSlots,
+    loading: methodsLoading,
+    error: methodsError,
+    refetch: refetchMethods,
+  } = useLabMethodSlots();
   const { data: machines = [], isPending: machinesLoading, error: machinesError } = useQuery({
     queryKey: ['machines-active'],
     queryFn: async () => ((await api.getMachines()) ?? []).filter((m) => m.status !== 'retired'),
@@ -137,13 +144,19 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
     return groupMachineMethods(group.slots, methodByCode).every((gm) => !!sel[gm.code]);
   }
 
+  // ข้อมูล method (master item / simple method) ยังไม่มา ห้ามสรุปว่าสารยังไม่ได้ตั้ง method
+  const methodsUnavailable = methodsLoading || !!methodsError;
   const hasUnassignableGroup = groups.length === 0 || groups.some((g) => groupHasUnassignable(g, methodByCode));
   const allSatisfied = groups.length > 0 && groups.every(isGroupSatisfied);
-  const disabledReason = hasUnassignableGroup
-    ? 'ยังไม่ได้กำหนด method ของสารใน simple method — เริ่มงานไม่ได้'
-    : !allSatisfied
-      ? 'เลือกเครื่องให้ครบทุกสารก่อน'
-      : null;
+  const disabledReason = methodsLoading
+    ? 'กำลังโหลดข้อมูล method...'
+    : methodsError
+      ? 'โหลดข้อมูล method ไม่สำเร็จ กด "ลองใหม่"'
+      : hasUnassignableGroup
+        ? 'ยังไม่ได้กำหนด method ของสารใน simple method — เริ่มงานไม่ได้'
+        : !allSatisfied
+          ? 'เลือกเครื่องให้ครบทุกสารก่อน'
+          : null;
 
   function handleConfirm() {
     if (disabledReason) return;
@@ -184,10 +197,23 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
               </p>
             )}
 
+            {methodsError && !methodsLoading && (
+              <div role="alert" className="flex items-center justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                <span>
+                  โหลดข้อมูล method ไม่สำเร็จ: {methodsError instanceof Error ? methodsError.message : String(methodsError)}
+                </span>
+                <Button size="sm" variant="outline" onClick={refetchMethods}>
+                  ลองใหม่
+                </Button>
+              </div>
+            )}
+
             <div className="max-h-[60vh] space-y-3 overflow-y-auto">
-              {machinesLoading ? (
-                <div className="py-6 text-center text-sm text-muted-foreground">กำลังโหลดข้อมูลเครื่อง...</div>
-              ) : groups.length === 0 ? (
+              {machinesLoading || methodsLoading ? (
+                <div className="py-6 text-center text-sm text-muted-foreground">
+                  {machinesLoading ? 'กำลังโหลดข้อมูลเครื่อง...' : 'กำลังโหลดข้อมูล method...'}
+                </div>
+              ) : methodsUnavailable ? null : groups.length === 0 ? (
                 <div className="rounded-md border border-border py-6 text-center text-sm text-muted-foreground">
                   ไม่มีตัวอย่างให้เลือกเครื่อง
                 </div>
@@ -286,7 +312,7 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
                 <X className="h-4 w-4" />
                 ยกเลิก
               </Button>
-              {disabledReason && !machinesLoading ? (
+              {disabledReason && !machinesLoading && !methodsLoading ? (
                 <Tooltip>
                   <TooltipTrigger asChild>
                     <span className="inline-block">
@@ -299,7 +325,7 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
                   <TooltipContent>{disabledReason}</TooltipContent>
                 </Tooltip>
               ) : (
-                <Button variant="primary" disabled={saving || machinesLoading} onClick={handleConfirm}>
+                <Button variant="primary" disabled={saving || machinesLoading || methodsLoading} onClick={handleConfirm}>
                   <PlayCircle className="h-4 w-4" />
                   {saving ? 'กำลังบันทึก...' : actionLabel}
                 </Button>
