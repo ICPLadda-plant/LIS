@@ -15,7 +15,7 @@ export const LAB_REPORT_CSS = `
 .lr-page { width: 210mm; padding: 12mm; background: #fff; }
 .lr-page + .lr-page { margin-top: 6mm; page-break-before: always; break-before: page; }
 .lr-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 2.4mm; vertical-align: top; word-break: break-word; }
+.lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 1.6mm 2.4mm; vertical-align: top; word-break: break-word; line-height: 1.25; }
 .lr-nt { border-top: 0; }
 .lr-strong { font-weight: 700; }
 .lr-small { font-size: 9.5pt; line-height: 1.35; }
@@ -29,21 +29,22 @@ export const LAB_REPORT_CSS = `
 .lr-title { text-align: center; font-weight: 700; font-size: 14pt; }
 .lr-results th { text-align: center; background: #f3f3f3; }
 .lr-muted { color: #555; }
-.lr-remark { margin-top: 5mm; font-size: 11pt; display: flex; gap: 1mm; }
+.lr-remark { margin-top: 3mm; font-size: 11pt; display: flex; gap: 1mm; }
   .lr-remark-fill { flex: 1; border-bottom: 1px dotted #000; min-height: 1em; }
   .lr-res { white-space: pre-line; }
-.lr-sign { margin-top: 10mm; text-align: center; font-size: 11pt; }
+.lr-sign { margin-top: 6mm; text-align: center; font-size: 11pt; }
 .lr-sigline { display: inline-block; border-bottom: 0.8pt dotted #000; min-width: 62mm; margin: 0 2mm; }
 .lr-sign-name { margin-top: 1mm; }
-.lr-sign-gap { margin-top: 8mm; }
-.lr-note { margin-top: 8mm; font-size: 9.5pt; }
+.lr-sign-gap { margin-top: 5mm; }
+.lr-note { margin-top: 5mm; font-size: 9.5pt; }
 .lr-note-ind { margin-left: 12mm; }
-.lr-foot { display: flex; justify-content: space-between; margin-top: 6mm; font-size: 9.5pt; color: #444; }
+.lr-foot { display: flex; justify-content: space-between; margin-top: 4mm; font-size: 9.5pt; color: #444; }
 @media screen { .lr-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
-.lr-root, .lr-root * { font-size: 15pt !important; }
-.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 13pt !important; }
-.lr-root .lr-header, .lr-root .lr-header * { font-size: 12pt !important; }
-.lr-root .lr-header td.lr-hd-mid { font-size: 13.5pt !important; }
+/* ponytail: ย่อตัวอักษรให้ใบปกติจบใน 1 หน้า A4 — ถ้าวิธีทดสอบยาวมากจนยังล้น ค่อยทำ auto-fit ตามความสูงจริง */
+.lr-root, .lr-root * { font-size: 13pt !important; }
+.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 11.5pt !important; }
+.lr-root .lr-header, .lr-root .lr-header * { font-size: 11pt !important; }
+.lr-root .lr-header td.lr-hd-mid { font-size: 12.5pt !important; }
 .lr-tbl td.lr-hd-no { position: relative; vertical-align: bottom; padding-top: 8mm; }
 .lr-hd-page { position: absolute; top: 2.4mm; right: 2.4mm; }
 .lr-root h1,
