@@ -239,7 +239,7 @@ export default function PetitionDetailPage({ mode = 'petition' }: PetitionDetail
     () => data ? buildLabResultReportPages({ petition: data, labRequests: labRequests ?? [], parameters, qcResults, groupMembership }) : [],
     [data, labRequests, parameters, qcResults, groupMembership],
   );
-  const chemSheets = useMemo(() => (data ? buildChemAnalysisSheets(data, labReportPages) : []), [data, labReportPages]);
+  const chemSheets = useMemo(() => (data ? buildChemAnalysisSheets(data, labReportPages, qcResults) : []), [data, labReportPages, qcResults]);
   const labResultPrintPages = useMemo(() => labReportPagesWithResults(labReportPages), [labReportPages]);
   const chemReportPrintable = data ? canPrintChemAnalysisReport(data) && chemSheets.length > 0 : false;
 
