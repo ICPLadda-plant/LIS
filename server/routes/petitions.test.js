@@ -710,3 +710,61 @@ test('PATCH /:id/receive รับป้ายที่ยังไม่ได�
     assert.equal(ok.statusCode, 200, JSON.stringify(ok.body));
   });
 });
+
+
+// ===== QC ยังไม่ยืนยันค่า ถพ. → Lab ส่งบันทึกผลไม่ได้ =====
+function sgDoc(extra = {}) {
+  const doc = {
+    _id: 'sg1', petitionNo: 'P-2612-0100', status: 'inProgress', submittedBy: { department: 'LDI' },
+    labReceivedAt: new Date(), qcReceivedAt: new Date(),
+    items: [
+      { seq: 1, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'W1', sendToLab: true, sendToQc: true },
+      { seq: 2, sampleName: 'B', commonName: 'CARBOFURAN 3% GR', batchNo: 'G1', sendToLab: true, sendToQc: true },
+    ],
+    markModified() {}, async save() { this.saved = true; return this; },
+    ...extra,
+  };
+  return doc;
+}
+
+async function withSgDoc(doc, run) {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const orig = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (e) => e;
+  try { return await withLabUser(LAB_HEAD, undefined, run); } finally {
+    Petition.findById = orig.findById;
+    PetitionAuditLog.create = orig.audit;
+  }
+}
+
+test('POST /:id/complete side=lab ปฏิเสธเมื่อยังรอยืนยันค่า ถพ.', async () => {
+  const doc = sgDoc();
+  await withSgDoc(doc, async (headers) => {
+    const res = await invoke('/:id/complete', 'post', { params: { id: 'sg1' }, body: { side: 'lab' }, headers });
+    assert.equal(res.statusCode, 409, JSON.stringify(res.body));
+    assert.equal(res.body.error.code, 'SG_PENDING');
+    assert.match(res.body.error.message, /รอยืนยันค่า ถพ\.: CYPERMETHRIN 25% W\/V EC \(W1\)/);
+    assert.equal(doc.labCompletedAt, undefined);
+  });
+});
+
+test('POST /:id/lab-slip-complete ปฏิเสธเฉพาะใบที่มีตัวอย่างรอยืนยัน ถพ.', async () => {
+  const doc = sgDoc();
+  await withSgDoc(doc, async (headers) => {
+    const blocked = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'sg1' }, body: { slip: 'L1/69', itemSeqs: [1] }, headers });
+    assert.equal(blocked.statusCode, 409);
+    assert.equal(blocked.body.error.code, 'SG_PENDING');
+    const ok = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'sg1' }, body: { slip: 'L2/69', itemSeqs: [2] }, headers });
+    assert.equal(ok.statusCode, 200, JSON.stringify(ok.body));
+  });
+});
+
+test('POST /:id/complete side=lab ผ่านเมื่อ QC ยืนยันค่า ถพ. แล้ว', async () => {
+  const doc = sgDoc();
+  doc.items[0].sgConfirmedAt = new Date();
+  await withSgDoc(doc, async (headers) => {
+    const res = await invoke('/:id/complete', 'post', { params: { id: 'sg1' }, body: { side: 'lab' }, headers });
+    assert.notEqual(res.body?.error?.code, 'SG_PENDING', JSON.stringify(res.body));
+  });
+});

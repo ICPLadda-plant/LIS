@@ -60,3 +60,16 @@ describe("sgConfirmation", () => {
     expect(isLabAwaitingSgConfirmation(petition({ status: "pendingReview", labReceivedAt: "2026-11-01T01:00:00.000Z" }))).toBe(false);
   });
 });
+
+import { labSgPendingItems, labSgPendingMessage } from "./sgConfirmation";
+
+describe("labSgPendingItems", () => {
+  it("กั้นเฉพาะยาน้ำส่ง Lab+QC ที่ QC ยังไม่ยืนยัน ถพ.", () => {
+    const gr = { seq: 2, sampleName: "x", commonName: "CARBOFURAN 3% GR", batchNo: "G1", sendToLab: true, sendToQc: true };
+    expect(labSgPendingItems(petition({ items: [waterItem, gr] as Petition["items"] })).map((i) => i.seq)).toEqual([1]);
+    expect(labSgPendingItems(petition({ items: [{ ...waterItem, sgConfirmedAt: "2026-11-02" }] as Petition["items"] }))).toEqual([]);
+    expect(labSgPendingItems(petition({ items: [{ ...waterItem, sendToQc: false }] as Petition["items"] }))).toEqual([]);
+    expect(labSgPendingItems(petition({ submittedBy: { name: "x", department: "R&D", submittedAt: "" } }))).toEqual([]);
+    expect(labSgPendingMessage([waterItem])).toBe("รอยืนยันค่า ถพ.: CYPERMETHRIN 25% W/V EC (26S-CYP-001)");
+  });
+});

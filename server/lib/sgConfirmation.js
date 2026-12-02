@@ -87,6 +87,19 @@ function isLabAwaitingSgConfirmation(petition) {
   return petition.items.some((item) => itemAwaitingSgConfirmation(item));
 }
 
+// ตัวอย่างที่ยังรอ QC ยืนยันค่า ถพ. — Lab ส่งบันทึกผล/พิมพ์ใบคำนวณไม่ได้ (mirror src labSgPendingItems)
+function labSgPendingItems(petition, itemSeqs) {
+  if (!petition || !Array.isArray(petition.items)) return [];
+  if (isResearchAndDevelopmentDepartment(petition.submittedBy?.department) || !requiresQcTrack(petition)) return [];
+  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item));
+}
+
+function labSgPendingMessage(items) {
+  if (!items.length) return '';
+  const names = items.map((item) => [item.commonName || item.sampleName, item.batchNo && `(${item.batchNo})`].filter(Boolean).join(' '));
+  return `${SG_PENDING_LABEL}: ${[...new Set(names)].join(', ')}`;
+}
+
 function isFilled(value) {
   return value != null && String(value).trim() !== '';
 }
@@ -125,6 +138,8 @@ module.exports = {
   itemNeedsSgConfirmation,
   itemAwaitingSgConfirmation,
   isLabAwaitingSgConfirmation,
+  labSgPendingItems,
+  labSgPendingMessage,
   isSgParameter,
   readSgReading,
 };
