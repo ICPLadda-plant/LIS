@@ -233,7 +233,7 @@ export default function PetitionAssignPage() {
   });
   const groupMembership = useItemGroupMembership();
   // method ต่อสาร ใช้แสดงป้าย "ยังตั้ง method ไม่ครบ" บนการ์ด (เลือกเครื่องตอนเริ่มงาน)
-  const { methodByCode, commonNameToSlots } = useLabMethodSlots();
+  const { methodByCode, commonNameToSlots, loading: methodsLoading } = useLabMethodSlots();
 
   const loading = pendingLoading || inProgressLoading || staleReceivedLoading || recheckLoading || parametersLoading;
   const error = pendingError || inProgressError || staleReceivedError || recheckError || (parametersError instanceof Error ? parametersError.message : null);
@@ -568,6 +568,7 @@ export default function PetitionAssignPage() {
                 employees={employees}
                 groupsByPetition={groupsByPetition}
                 methodByCode={methodByCode}
+                methodsLoading={methodsLoading}
                 canAssign={canManage}
                 selfEmployee={canManage ? null : selfEmployee}
                 canClaim={canClaim}
@@ -596,6 +597,7 @@ interface AssignBoardProps {
   employees: EmployeeAssignee[];
   groupsByPetition: Map<string, SubstanceGroup[]>;
   methodByCode: Map<string, MethodDoc>;
+  methodsLoading?: boolean;
   canAssign: boolean;
   /** เจ้าหน้าที่ Lab ที่ไม่ใช่หัวหน้า: แสดงเฉพาะช่องงานของตัวเอง */
   selfEmployee?: EmployeeAssignee | null;
@@ -621,6 +623,7 @@ function AssignBoard({
   employees,
   groupsByPetition,
   methodByCode,
+  methodsLoading = false,
   canAssign,
   selfEmployee,
   canClaim,
@@ -966,6 +969,7 @@ function AssignBoard({
                         groups={groups}
                         items={dayKey ? groups.flatMap((g) => g.items) : undefined}
                         methodByCode={methodByCode}
+                        methodsLoading={methodsLoading}
                         dragging={draggingId === petition._id}
                         canDragRole={canAssign}
                         onDragStart={() => startDrag(petition, col.employeeId, dayKey ? groups.map((g) => g.groupKey) : null)}
@@ -1003,6 +1007,7 @@ interface PetitionCardProps {
   petition: Petition;
   groups: SubstanceGroup[];
   methodByCode: Map<string, MethodDoc>;
+  methodsLoading?: boolean;
   dragging: boolean;
   /** ตัวอย่างของการ์ดนี้ (การ์ดแยกตามวันส่ง) — ไม่ส่งมา = ทั้งคำร้อง */
   items?: PetitionItem[];
@@ -1027,6 +1032,7 @@ function PetitionCard({
   groups,
   items: cardItems,
   methodByCode,
+  methodsLoading = false,
   dragging,
   canDragRole,
   onClaim,
@@ -1050,7 +1056,8 @@ function PetitionCard({
   const machineCodes = (petition.assignedMachines ?? [])
     .map((m) => m.code)
     .filter(Boolean) as string[];
-  const blocked = groups.length === 0 || groups.some((g) => groupHasUnassignable(g, methodByCode));
+  // ข้อมูล method ยังโหลดไม่เสร็จ ห้ามสรุปว่ายังตั้ง method ไม่ครบ
+  const blocked = !methodsLoading && (groups.length === 0 || groups.some((g) => groupHasUnassignable(g, methodByCode)));
   // เปลี่ยนผู้รับงานแล้วคนใหม่ต้องกดเริ่มงานเอง
   // จอสัมผัส: ลากได้เหมือนคอม และแตะเพื่อเปิด popup เลือกคน
   const canDrag = canDragRole;
