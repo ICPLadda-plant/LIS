@@ -569,9 +569,14 @@ const EnvironmentCheckPage = () => {
                     </td>
                   </tr>
                 ) : (
-                  sortedLog.map((r) => (
+                  sortedLog.map((r, i) => (
                     <tr key={r._id ?? r.checkedAt} className="hover:bg-accent">
-                      <td className="px-3 py-2">{formatDate(r.date)}</td>
+                      {/* วันเดียวกันรวมช่องวันที่เป็นช่องเดียว (log เรียงตามเวลา วันเดียวกันจึงติดกัน) */}
+                      {sortedLog[i - 1]?.date !== r.date && (
+                        <td className="px-3 py-2 align-top" rowSpan={sortedLog.filter((x) => x.date === r.date).length}>
+                          {formatDate(r.date)}
+                        </td>
+                      )}
                       <td className="px-3 py-2">{getDailyCheckPeriodLabel(r.period ?? getDailyCheckPeriod(r.checkedAt))}</td>
                       <td className="px-3 py-2">{fmtTime(r.checkedAt)}</td>
                       <td className={`px-3 py-2 text-right ${r.tempStatus === "fail" ? "text-red-600" : ""}`}>{r.temperature.toFixed(1)}</td>

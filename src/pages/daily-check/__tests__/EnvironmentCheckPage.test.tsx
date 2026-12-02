@@ -82,6 +82,21 @@ describe("EnvironmentCheckPage", () => {
     expect(apiMock.getEnvChecks).toHaveBeenCalledWith(expect.objectContaining({ room: "balance" }));
   });
 
+  it("merges the date cell for records on the same day", async () => {
+    const base = { room: "balance", roomName: "ห้องชั่งสาร", temperature: 22, humidity: 70.1, tempMin: 20, tempMax: 30, humidityMax: 80,
+      tempStatus: "pass", humidityStatus: "pass", status: "pass", date: "2026-08-27", period: "morning" };
+    apiMock.getEnvChecks.mockImplementation(async (p?: { room?: string }) =>
+      p?.room === "balance"
+        ? [{ ...base, _id: "a", recorder: "คนแรก", checkedAt: "2026-08-27T08:30:00" }, { ...base, _id: "b", recorder: "คนที่สอง", checkedAt: "2026-08-27T09:30:00" }]
+        : [],
+    );
+    renderPage();
+    await screen.findByText("คนแรก");
+    const dateCells = screen.getAllByText("27/08/2026");
+    expect(dateCells).toHaveLength(1);
+    expect(dateCells[0]).toHaveAttribute("rowspan", "2");
+  });
+
   it("flags out-of-range temperature after leaving the field, even before humidity is filled", () => {
     renderPage();
     const temp = screen.getAllByPlaceholderText("เช่น 22.5")[0];
