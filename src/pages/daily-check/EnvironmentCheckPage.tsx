@@ -570,7 +570,7 @@ const EnvironmentCheckPage = () => {
                   </tr>
                 ) : (
                   sortedLog.map((r, i) => (
-                    <tr key={r._id ?? r.checkedAt} className="hover:bg-accent">
+                    <tr key={r._id ?? r.checkedAt}>
                       {/* วันเดียวกันรวมช่องวันที่เป็นช่องเดียว (log เรียงตามเวลา วันเดียวกันจึงติดกัน) */}
                       {sortedLog[i - 1]?.date !== r.date && (
                         <td className="px-3 py-2 align-top" rowSpan={sortedLog.filter((x) => x.date === r.date).length}>
