@@ -37,7 +37,7 @@ vi.mock("@/lib/api", () => ({
           createdBy: { name: "COA Creator", email: "creator@example.com", role: "lab-staff" },
           customerSnapshot: { name: "Customer A" },
           selectedItemSeqs: [1],
-          sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade A", commonName: "Common A", batchNo: "B-001", lotNo: "L-001", productionDate: "2026-08-01" }],
+          sampleSnapshots: [{ itemSeq: 1, sampleId: "ITEM-1", sampleName: "Trade A", commonName: "Common A", batchNo: "B-001", lotNo: "L-001", productionDate: "2026-08-01" }],
           resultSnapshots: [],
           print: { printCount: 0 },
           createdAt: new Date().toISOString(),
@@ -262,12 +262,14 @@ describe("CoaCenterPage", () => {
     expect(screen.getByRole("columnheader", { name: "Document No" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "COA No" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "ชื่อลูกค้า" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "Item No." })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "ชื่อการค้า" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "ชื่อสามัญ" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "BATCH No. (แบช + วันที่ผลิตตามฉลาก)" })).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: "สถานะ" })).toBeInTheDocument();
     expect(screen.queryByRole("columnheader", { name: "พิมพ์" })).not.toBeInTheDocument();
     expect(screen.getByText("Customer A")).toBeInTheDocument();
+    expect(screen.getAllByText("ITEM-1").length).toBeGreaterThan(0);
     expect(screen.getByText("Trade A")).toBeInTheDocument();
     expect(screen.getAllByText("Common A").length).toBeGreaterThan(0);
     expect(screen.getAllByText("B-001 / 01/08/2026").length).toBeGreaterThan(0);
@@ -292,6 +294,12 @@ describe("CoaCenterPage", () => {
     expect(screen.getByText("ชื่อสามัญซ้ำ 1 กลุ่ม")).toBeInTheDocument();
     expect(screen.getByText("Batch/วันที่ผลิตซ้ำ 1 กลุ่ม")).toBeInTheDocument();
     expect(screen.getByText("อนุมัติแล้ว 1 รายการ")).toBeInTheDocument();
+    expect(screen.getByText("งานที่ต้องดำเนินการ")).toBeInTheDocument();
+    expect(screen.getByText("ข้อมูลซ้ำที่ต้องตรวจสอบ")).toBeInTheDocument();
+    expect(screen.getByText("ภาพรวมเอกสาร")).toBeInTheDocument();
+    expect(screen.getByTestId("coa-action-required-section")).toBeInTheDocument();
+    expect(screen.getByTestId("coa-duplicate-check-section")).toBeInTheDocument();
+    expect(screen.getByTestId("coa-overview-section")).toBeInTheDocument();
     expect(screen.getAllByText("00022026 · P-2608-0002").length).toBeGreaterThan(0);
     expect(screen.getByText("00062026 · P-2608-0005")).toBeInTheDocument();
     expect(screen.getByText("แก้ไข Lot ใหม่")).toBeInTheDocument();

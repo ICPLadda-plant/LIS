@@ -473,6 +473,26 @@ test('ERP Lot Description supplies the batch and its trailing date', () => {
   assert.equal(result.sample.productionDate, '2026-10-15');
 });
 
+test('Inventory Product Date and compact Lot Description supply the requested Batch', () => {
+  const result = sampleFromSources({
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{ sampleName: 'Seaweed Extract', commonName: 'PROTEIN HYDROLYSATE 40%' }],
+    externalCoaRequest: { itemNo: 'FG260709-002' },
+  }, [{
+    item_no: 'FG260709-002',
+    lot_no: 'FG260905-004',
+    'Lot Description': '400S+002262-260868',
+    'Prod. Date': '28/08/2568',
+    stock_qty: 100,
+  }], []);
+
+  assert.equal(result.sample.lotNo, '400S+002262-260868');
+  assert.equal(result.sample.batchNo, '400S+002262');
+  assert.equal(result.sample.productionDate, '2025-08-28');
+  assert.equal(result.stockCandidates[0].lotDescription, '400S+002262-260868');
+  assert.equal(result.stockCandidates[0].productDate, '2025-08-28');
+});
+
 test('Lot Description trailing DDMMYY overrides request, MF, registration, and shipment dates', () => {
   const result = sampleFromSources({
     strictLotDescriptionDate: true,
