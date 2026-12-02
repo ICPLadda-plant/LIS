@@ -739,30 +739,32 @@ function AssignBoard({
     () => sortAssignQueue(petitions.filter((p) => isInAssignPool(p, groupsByPetition.get(p._id) ?? []))),
     [petitions, groupsByPetition],
   );
-  // แบ่ง tab ตามวันที่ส่ง: วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
+  // แบ่ง tab ตามวันที่ส่งของแต่ละการ์ด (การ์ดแยกตามวันส่ง): วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
   const [poolTab, setPoolTab] = useState<'today' | 'tomorrow' | 'overdue'>('today');
   const poolByTab = useMemo(() => {
     const todayKey = bangkokDayKey(new Date());
-    const groups = { today: [] as Petition[], tomorrow: [] as Petition[], overdue: [] as Petition[] };
-    unassigned.forEach((p) => {
-      const day = petitionSendDayKey(p);
-      if (day && day > todayKey) groups.tomorrow.push(p);
-      else if (day && day < todayKey) groups.overdue.push(p);
-      else groups.today.push(p);
+    const tabs = { today: [] as PoolCard[], tomorrow: [] as PoolCard[], overdue: [] as PoolCard[] };
+    unassigned.forEach((petition) => {
+      splitGroupsByDay(unassignedGroups(petition, groupsByPetition.get(petition._id) ?? [])).forEach(({ dayKey, groups }) => {
+        const day = groups.map((g) => g.dayKey).filter((d): d is string => Boolean(d)).sort()[0] ?? petitionSendDayKey(petition);
+        const card = { petition, dayKey, groups };
+        if (day && day > todayKey) tabs.tomorrow.push(card);
+        else if (day && day < todayKey) tabs.overdue.push(card);
+        else tabs.today.push(card);
+      });
     });
-    return groups;
-  }, [unassigned]);
+    return tabs;
+  }, [unassigned, groupsByPetition]);
   const readyToAssign = poolByTab[poolTab];
 
-  const renderPoolCard = (petition: Petition) => splitGroupsByDay(
-    unassignedGroups(petition, groupsByPetition.get(petition._id) ?? []),
-  ).map(({ dayKey, groups }) => (
+  const renderPoolCard = ({ petition, dayKey, groups }: PoolCard) => (
     <PetitionCard
       key={`${petition._id}-${dayKey ?? 'all'}`}
       petition={petition}
       groups={groups}
       items={dayKey ? groups.flatMap((g) => g.items) : undefined}
       methodByCode={methodByCode}
+      methodsLoading={methodsLoading}
       dragging={draggingId === petition._id}
       canDragRole={canAssign}
       onClaim={canClaim ? () => onClaimPetition(petition._id) : undefined}
@@ -773,7 +775,7 @@ function AssignBoard({
       openOnCardClick={openCardOnClick}
       {...touchProps(petition, null, dayKey ? groups.map((g) => g.groupKey) : undefined)}
     />
-  ));
+  );
 
   // employeeId → assigned petitions
   const assignedByEmployee = useMemo(() => {
@@ -993,6 +995,8 @@ function AssignBoard({
 }
 
 // คำร้องที่ตัวอย่างส่งคนละวัน / คนละเลข L แยกเป็นการ์ดละวัน-เลข L (กลุ่มไม่มี dayKey/labLabel = การ์ดเดียวเหมือนเดิม)
+type PoolCard = { petition: Petition; dayKey?: string; groups: SubstanceGroup[] };
+
 function splitGroupsByDay(groups: SubstanceGroup[]): { dayKey?: string; groups: SubstanceGroup[] }[] {
   if (!groups.some((g) => g.dayKey || g.labLabel || g.substanceName)) return [{ groups }];
   const byCard = new Map<string, SubstanceGroup[]>();
