@@ -11,6 +11,7 @@ const EnvRoomConfigSchema = new mongoose.Schema({
   boardId: { type: String, default: '' },   // '' = no sensor / manual entry
   tempMin: { type: Number, required: true },
   tempMax: { type: Number, required: true },
+  humidityMin: { type: Number, default: 0 },
   humidityMax: { type: Number, required: true },
 }, { timestamps: true });
 

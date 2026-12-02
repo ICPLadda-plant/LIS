@@ -12,7 +12,7 @@ import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { api, type EnvCheckRecord, type EnvHoliday, type LiveTempHum } from "@/lib/api";
-import { evaluateEnv, isReadingStale, type EnvRoom } from "@/lib/dailyCheckEnv";
+import { evaluateEnv, fmtRange, isReadingStale, type EnvRoom } from "@/lib/dailyCheckEnv";
 import { getCurrentDailyCheckPeriod, getDailyCheckPeriod, getDailyCheckPeriodLabel } from "@/lib/dailyCheckPeriod";
 import { useAuth } from "@/context/AuthContext";
 import { useEnvRooms } from "@/hooks/useEnvRooms";
@@ -229,6 +229,10 @@ const EnvironmentCheckPage = () => {
       toast.error("ค่าอุณหภูมิ/ความชื้นไม่ถูกต้อง");
       return;
     }
+    if (evaluateEnv(temperature, humidity, room).status === "fail") {
+      toast.error("ค่าเกินเกณฑ์ ไม่สามารถบันทึกได้");
+      return;
+    }
     if (!user?.name) {
       toast.error("ไม่พบชื่อผู้ใช้งานปัจจุบัน");
       return;
@@ -240,6 +244,7 @@ const EnvironmentCheckPage = () => {
       humidity,
       tempMin: room.tempMin,
       tempMax: room.tempMax,
+      humidityMin: room.humidityMin,
       humidityMax: room.humidityMax,
       note: d.note.trim(),
       recorder: user.name,
@@ -384,7 +389,7 @@ const EnvironmentCheckPage = () => {
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      เกณฑ์ {room.tempMin}–{room.tempMax}°C / ≤{room.humidityMax}%RH
+                      เกณฑ์ {fmtRange(room.tempMin, room.tempMax)} °C / {fmtRange(room.humidityMin, room.humidityMax)} %RH
                     </p>
                     {showResult && todayRec && (
                       <p className="text-xs text-muted-foreground">
@@ -450,7 +455,8 @@ const EnvironmentCheckPage = () => {
                         value={d.temperature}
                         onChange={(e) => setField(room.slug, { temperature: e.target.value })}
                         disabled={createMutation.isPending || !canRecord}
-                        className="text-sm h-9"
+                        aria-invalid={liveEval?.tempStatus === "fail"}
+                        className={`text-sm h-9 ${liveEval?.tempStatus === "fail" ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                       />
                     </div>
 
@@ -466,23 +472,24 @@ const EnvironmentCheckPage = () => {
                         value={d.humidity}
                         onChange={(e) => setField(room.slug, { humidity: e.target.value })}
                         disabled={createMutation.isPending || !canRecord}
-                        className="text-sm h-9"
+                        aria-invalid={liveEval?.humidityStatus === "fail"}
+                        className={`text-sm h-9 ${liveEval?.humidityStatus === "fail" ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                       />
                     </div>
 
                     {liveEval && (
                       <p className={`text-xs ${liveEval.status === "pass" ? "text-green-600" : "text-red-600"}`}>
-                        {liveEval.status === "pass" ? "อยู่ในเกณฑ์" : "เกินเกณฑ์"}
+                        {liveEval.status === "pass" ? "อยู่ในเกณฑ์" : "เกินเกณฑ์ — บันทึกไม่ได้"}
                         {liveEval.tempStatus === "fail" ? " • อุณหภูมิ" : ""}
                         {liveEval.humidityStatus === "fail" ? " • ความชื้น" : ""}
                       </p>
                     )}
 
-                    {/* หมายเหตุ (แนะนำเมื่อเกินเกณฑ์) */}
+                    {/* หมายเหตุ */}
                     {!showResult && (
                       <div>
                         <label className="text-xs font-medium text-muted-foreground mb-1 block">
-                          หมายเหตุ {outOfRange && <span className="text-red-500">(ควรระบุการแก้ไขเมื่อเกินเกณฑ์)</span>}
+                          หมายเหตุ
                         </label>
                         <Textarea
                           rows={2}
@@ -517,7 +524,7 @@ const EnvironmentCheckPage = () => {
                       <Button
                         className="w-full gap-2"
                         onClick={() => handleSave(room)}
-                        disabled={createMutation.isPending || !currentPeriod}
+                        disabled={createMutation.isPending || !currentPeriod || outOfRange}
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         {!currentPeriod

@@ -2,7 +2,7 @@ import type { EnvCheckRecord, EnvHoliday } from "@/lib/api";
 import { ddmmBE } from "@/lib/balanceControlExport";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { firstNameOnly, fmtTime } from "@/lib/dailyCheckFormat";
-import type { EnvRoom } from "@/lib/dailyCheckEnv";
+import { fmtRange, type EnvRoom } from "@/lib/dailyCheckEnv";
 import { getDailyCheckPeriod } from "@/lib/dailyCheckPeriod";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
@@ -11,7 +11,7 @@ import { A4_PRINT_FONT_FAMILY, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printC
 
 export const ENV_FORM_CODE = "FM-QP-06-03-002-R00 (01/06/65)";
 export const ENV_FORM_TITLE = "บันทึกการตรวจวัดอุณหภูมิและความชื้น";
-const DAYS_PER_PAGE = 15;
+const DAYS_PER_PAGE = 13;
 
 export const ENV_RECORD_FORM_CSS = `
 @page { size: A4 portrait; margin: 0; }
@@ -20,7 +20,8 @@ body { font-family: ${A4_PRINT_FONT_FAMILY}; margin: 0; color: #000; }
 .erf { color: #000; background: #fff; display: flex; flex-direction: column; width: 196mm; min-height: 281mm; margin: 7mm auto 0; font-size: 12pt; line-height: 1.1; padding: 6px 4px; break-inside: avoid; }
 .erf + .erf { break-before: page; }
 .erf .erf-head { position: relative; display: flex; align-items: center; justify-content: center; min-height: 56px; }
-.erf .erf-head img { position: absolute; left: 0; top: 0; height: 52px; width: auto; }
+.erf .erf-logo { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; font-size: 8pt; }
+.erf .erf-logo img { height: 46px; width: auto; }
 .erf .erf-head h1 { margin: 0; font-size: 17pt; font-weight: ${A4_PRINT_HEADING_FONT_WEIGHT}; }
 .erf .erf-info { display: flex; align-items: end; gap: 6px; margin: 14px 0 18px; font-size: 12pt; }
 .erf .erf-fill { border-bottom: 1px solid #000; text-align: center; padding: 0 6px; min-width: 70px; }
@@ -73,7 +74,7 @@ const Cells = ({ r }: { r?: EnvCheckRecord }) => (
 );
 
 interface Props {
-  room: Pick<EnvRoom, "label" | "tempMin" | "tempMax" | "humidityMax">;
+  room: Pick<EnvRoom, "label" | "tempMin" | "tempMax" | "humidityMin" | "humidityMax">;
   records: EnvCheckRecord[];
   holidays?: Pick<EnvHoliday, "date" | "reason">[];
 }
@@ -91,17 +92,20 @@ export default function EnvRecordForm({ room, records, holidays }: Props) {
         return (
           <section key={pageIndex} className="erf bg-white text-black" style={{ width: "756px" }}>
             <header className="erf-head">
-              <img src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
+              <div className="erf-logo">
+                <img src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
+                <span>บริษัท ไอ ซี พี ลัดดา จำกัด</span>
+              </div>
               <h1>{ENV_FORM_TITLE}</h1>
             </header>
             <div className="erf-info">
               <span>สถานที่ :</span>
               <span className="erf-fill erf-place">{room.label}</span>
               <span>อุณหภูมิที่ควบคุม :</span>
-              <span className="erf-fill">{room.tempMin} – {room.tempMax}</span>
+              <span className="erf-fill">{fmtRange(room.tempMin, room.tempMax)}</span>
               <span>°C</span>
               <span>ความชื้นที่ควบคุม :</span>
-              <span className="erf-fill">≤ {room.humidityMax}</span>
+              <span className="erf-fill">{fmtRange(room.humidityMin, room.humidityMax)}</span>
               <span>%RH</span>
             </div>
             <table>

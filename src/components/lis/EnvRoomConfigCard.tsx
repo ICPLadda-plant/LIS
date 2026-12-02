@@ -29,6 +29,7 @@ const EnvRoomConfigCard = ({ room, detectedBoards, saving, onSave }: Props) => {
   const [customBoard, setCustomBoard] = useState<string>("");
   const [tempMin, setTempMin] = useState<string>(String(room.tempMin));
   const [tempMax, setTempMax] = useState<string>(String(room.tempMax));
+  const [humidityMin, setHumidityMin] = useState<string>(String(room.humidityMin));
   const [humidityMax, setHumidityMax] = useState<string>(String(room.humidityMax));
 
   const effectiveBoardId =
@@ -40,6 +41,7 @@ const EnvRoomConfigCard = ({ room, detectedBoards, saving, onSave }: Props) => {
     boardId: effectiveBoardId,
     tempMin: toNum(tempMin),
     tempMax: toNum(tempMax),
+    humidityMin: toNum(humidityMin),
     humidityMax: toNum(humidityMax),
   };
   const error = validateEnvRoomConfig(draft);
@@ -82,7 +84,7 @@ const EnvRoomConfigCard = ({ room, detectedBoards, saving, onSave }: Props) => {
         </div>
 
         {/* Thresholds */}
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2">
           <div>
             <label className="text-xs font-medium text-muted-foreground mb-1 block">อุณหภูมิต่ำสุด (°C)</label>
             <Input type="number" step="0.1" value={tempMin} onChange={(e) => setTempMin(e.target.value)} className="h-9 text-sm" />
@@ -90,6 +92,12 @@ const EnvRoomConfigCard = ({ room, detectedBoards, saving, onSave }: Props) => {
           <div>
             <label className="text-xs font-medium text-muted-foreground mb-1 block">อุณหภูมิสูงสุด (°C)</label>
             <Input type="number" step="0.1" value={tempMax} onChange={(e) => setTempMax(e.target.value)} className="h-9 text-sm" />
+          </div>
+          <div>
+            <label className="text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1">
+              <Droplets className="w-3.5 h-3.5" /> ความชื้นต่ำสุด (%RH)
+            </label>
+            <Input type="number" step="0.1" value={humidityMin} onChange={(e) => setHumidityMin(e.target.value)} className="h-9 text-sm" />
           </div>
           <div>
             <label className="text-xs font-medium text-muted-foreground mb-1 flex items-center gap-1">

@@ -13,7 +13,7 @@ const todayStr = () => {
 };
 
 const evalTemp = (t, min, max) => (t >= min && t <= max ? 'pass' : 'fail');
-const evalHum = (h, max) => (h <= max ? 'pass' : 'fail');
+const evalHum = (h, min, max) => (h >= min && h <= max ? 'pass' : 'fail');
 
 // GET /api/env-checks
 // Query: ?date=YYYY-MM-DD|all | ?from=&to= | ?room= | ?status=pass|fail ; default today
@@ -46,7 +46,7 @@ router.post('/', async (req, res) => {
   try {
     const {
       room, roomName, temperature, humidity,
-      tempMin, tempMax, humidityMax,
+      tempMin, tempMax, humidityMin = 0, humidityMax,
       note, recorder, recorderId, recorderEmail,
     } = req.body;
 
@@ -56,16 +56,19 @@ router.post('/', async (req, res) => {
     if (typeof temperature !== 'number' || typeof humidity !== 'number') {
       return res.status(400).json({ error: 'temperature และ humidity ต้องเป็นตัวเลข' });
     }
-    if (typeof tempMin !== 'number' || typeof tempMax !== 'number' || typeof humidityMax !== 'number') {
-      return res.status(400).json({ error: 'เกณฑ์ tempMin/tempMax/humidityMax ต้องเป็นตัวเลข' });
+    if ([tempMin, tempMax, humidityMin, humidityMax].some((v) => typeof v !== 'number')) {
+      return res.status(400).json({ error: 'เกณฑ์ tempMin/tempMax/humidityMin/humidityMax ต้องเป็นตัวเลข' });
     }
     if (!recorder || !String(recorder).trim()) {
       return res.status(400).json({ error: 'recorder ต้องระบุ' });
     }
 
     const tempStatus = evalTemp(temperature, tempMin, tempMax);
-    const humidityStatus = evalHum(humidity, humidityMax);
+    const humidityStatus = evalHum(humidity, humidityMin, humidityMax);
     const status = (tempStatus === 'pass' && humidityStatus === 'pass') ? 'pass' : 'fail';
+    if (status === 'fail') {
+      return res.status(400).json({ error: 'ค่าเกินเกณฑ์ ไม่สามารถบันทึกได้' });
+    }
     const now = new Date();
     const period = getDailyCheckPeriod(now);
     if (!period) {
@@ -74,7 +77,7 @@ router.post('/', async (req, res) => {
 
     const created = await EnvCheck.create({
       room, roomName, temperature, humidity,
-      tempMin, tempMax, humidityMax,
+      tempMin, tempMax, humidityMin, humidityMax,
       tempStatus, humidityStatus, status,
       note: note ? String(note) : '',
       recorder: String(recorder).trim(),

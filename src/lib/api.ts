@@ -1288,6 +1288,7 @@ export type EnvCheckRecord = {
   humidity: number;
   tempMin: number;
   tempMax: number;
+  humidityMin?: number;
   humidityMax: number;
   tempStatus: "pass" | "fail";
   humidityStatus: "pass" | "fail";
@@ -1318,6 +1319,7 @@ export type CreateEnvCheckPayload = {
   humidity: number;
   tempMin: number;
   tempMax: number;
+  humidityMin: number;
   humidityMax: number;
   note?: string;
   recorder: string;

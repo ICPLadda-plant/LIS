@@ -10,6 +10,7 @@ const EnvCheckSchema = new mongoose.Schema({
   // snapshot ของเกณฑ์ที่ใช้ตอนบันทึก
   tempMin: { type: Number, required: true },
   tempMax: { type: Number, required: true },
+  humidityMin: { type: Number, default: 0 },
   humidityMax: { type: Number, required: true },
 
   tempStatus: { type: String, enum: ['pass', 'fail'], required: true },
