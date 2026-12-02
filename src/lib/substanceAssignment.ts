@@ -1,5 +1,5 @@
 import type { Petition, PetitionAssignee, PetitionItem } from '@/types/petition.types';
-import { buildSubstanceGroups, groupKeyWithoutSubstance } from '@/lib/labSubstanceGroups';
+import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance } from '@/lib/labSubstanceGroups';
 import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
 
 // การมอบหมายแยกตามสาร: คำร้องเดียวให้หลายคนรับคนละสารได้
@@ -25,14 +25,14 @@ export function petitionAssigneeIds(petition: PetitionAssignmentLike): string[] 
 export function groupsForEmployee<G extends GroupLike>(petition: PetitionAssignmentLike, groups: G[], employeeId: string): G[] {
   const list = entries(petition);
   if (list.length === 0) return petition.assignedTo?.employeeId === employeeId ? groups : [];
-  return groups.filter((g) => list.some((e) => e.groupKey === g.groupKey && e.employeeId === employeeId));
+  return groups.filter((g) => assignmentsForGroup(list, g.groupKey).some((e) => e.employeeId === employeeId));
 }
 
 /** สารที่ยังไม่มีผู้รับ (คำร้องที่ยังไม่ assign เลย = ทุกสาร) */
 export function unassignedGroups<G extends GroupLike>(petition: PetitionAssignmentLike, groups: G[]): G[] {
   const list = entries(petition);
   if (list.length === 0) return petition.assignedTo?.employeeId ? [] : groups;
-  return groups.filter((g) => !list.some((e) => e.groupKey === g.groupKey));
+  return groups.filter((g) => assignmentsForGroup(list, g.groupKey).length === 0);
 }
 
 /** คำร้องยังต้องอยู่ในช่อง "งานรอมอบหมาย" (ยังไม่มีผู้รับ หรือมีสารเหลือที่ยังไม่ได้ให้ใคร) */
@@ -65,7 +65,8 @@ export function itemAssignees(petition: Petition, item: Pick<PetitionItem, 'seq'
   if (list.length === 0) return petition.assignedTo ? [petition.assignedTo] : [];
   const group = buildSubstanceGroups(petition, new Map(), { labOnly: true }).find((g) => g.items.some((it) => it.seq === item.seq));
   if (!group) return petition.assignedTo ? [petition.assignedTo] : [];
-  const owners = list.filter((e) => groupKeyWithoutSubstance(e.groupKey) === group.groupKey);
+  const exact = list.filter((e) => groupKeyWithoutSubstance(e.groupKey) === group.groupKey);
+  const owners = exact.length ? exact : list.filter((e) => assignmentKeyCovers(groupKeyWithoutSubstance(e.groupKey), group.groupKey));
   return owners.filter((e, i) => owners.findIndex((o) => o.employeeId === e.employeeId) === i);
 }
 

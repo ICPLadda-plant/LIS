@@ -55,3 +55,20 @@ describe('substanceAssignment', () => {
     expect(isItemAssignee(p, { seq: 1 }, who('RAT'))).toBe(false);
   });
 });
+
+describe('assign แยกสารแล้ว แต่ยังโหลด method ไม่ได้', () => {
+  it('กลุ่มไม่มีส่วนสาร ไม่เด้งกลับไปงานรอมอบหมาย', async () => {
+    const { unassignedGroups, groupsForEmployee } = await import('@/lib/substanceAssignment');
+    const base = 'a + b||a + b';
+    const petition = {
+      assignedTo: { employeeId: '1', name: 'x' },
+      substanceAssignments: [
+        { groupKey: `${base}$$0`, employeeId: '1', name: 'x' },
+        { groupKey: `${base}$$1`, employeeId: '2', name: 'y' },
+      ],
+    } as never;
+    const groups = [{ groupKey: `${base}@@2026-12-02` }, { groupKey: `${base}@@2026-12-03` }];
+    expect(unassignedGroups(petition, groups)).toEqual([]);
+    expect(groupsForEmployee(petition, groups, '2')).toHaveLength(2);
+  });
+});

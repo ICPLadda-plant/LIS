@@ -6,7 +6,7 @@ import { pesticideTestMethod } from "@/lib/pesticideTestMethods";
 import { itemSubmissionNoText } from "@/lib/petitionSampler";
 import { formatLabResultText } from "@/lib/resultNumberFormat";
 import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
-import { buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
+import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
 import { labReceivedAt } from "@/lib/receiveStatus";
 
 export interface LabReportRow {
@@ -228,16 +228,17 @@ export function buildLabReportPages(
   }
   const analystForItem = (item: PetitionItem) => {
     const key = groupKeyBySeq.get(item.seq);
-    const entry = key ? assignments.find((e) => e.groupKey === key) : undefined;
+    const entry = key ? assignmentsForGroup(assignments, key)[0] : undefined;
     return entry ? fullThaiTitle(entry.name) || analystName : analystName;
   };
   const substanceAnalystsForItem = (item: PetitionItem): string[] | undefined => {
     const key = groupKeyBySeq.get(item.seq);
     if (!key) return undefined;
     const names: string[] = [];
-    assignments.forEach((e) => {
+    const exact = assignments.filter((e) => groupKeyWithoutSubstance(e.groupKey) === key);
+    (exact.length ? exact : assignments.filter((e) => assignmentKeyCovers(groupKeyWithoutSubstance(e.groupKey), key))).forEach((e) => {
       const idx = substanceIndexOfGroupKey(e.groupKey);
-      if (idx !== undefined && groupKeyWithoutSubstance(e.groupKey) === key) names[idx] = fullThaiTitle(e.name);
+      if (idx !== undefined) names[idx] = fullThaiTitle(e.name);
     });
     return names.length ? names : undefined;
   };
