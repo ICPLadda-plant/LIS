@@ -18,6 +18,8 @@ import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { presetDelivererFor } from '@/lib/petitionSampler';
 import { additionalSamplePayload, extractScannedCode, fetchPetitionByScannedCode, getScannedAdditionalSample, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
 import { additionalSampleWeights } from '@/lib/additionalSamples';
+import { deliveryLabels, parseLabelCode } from '@/lib/labelReceipt';
+import { sampleLabelGroupKey } from '@/lib/petitionSampler';
 
 const READER_ID = 'icp-qr-reader';
 const ADDITIONAL_READER_ID = 'icp-additional-qr-reader';
@@ -35,7 +37,41 @@ type QueueNotice = { tone: 'ok' | 'error'; message: string } | null;
 type DeliveryItem = {
   petition: Petition;
   additionalRequest: AdditionalSampleRequest | null;
+  /** ส่งทีละใบนำส่ง: กลุ่ม (batch|ส่วน) และเลขใบนำส่งที่จะส่ง — null = ส่งทั้งคำร้องแบบเดิม */
+  labelKeys?: string[] | null;
+  labels?: string[];
 };
+
+function labelNo(label: string): string {
+  const parsed = parseLabelCode(label);
+  return parsed ? `${parsed.side}${parsed.num}` : '';
+}
+
+/**
+ * เลือกใบนำส่งจากสิ่งที่สแกน: QR ป้ายใหม่มี label, ป้ายเก่ามี itemSeq, พิมพ์เลข L174/69 เอง
+ * สแกน QR/เลขคำร้อง = ทุกใบที่ยังไม่ส่ง; คำร้องเก่าที่ไม่มีหลายใบนำส่งคืน null (ส่งทั้งคำร้อง)
+ */
+function pickDeliveryLabels(petition: Petition, raw: string, code: string): { keys: string[]; labels: string[] } | null {
+  const groups = deliveryLabels(petition);
+  if (!groups.length || petition.sampleSentAt) return null;
+  let payload: { label?: unknown; itemSeq?: unknown } = {};
+  try { payload = JSON.parse(raw.trim()) ?? {}; } catch { /* ไม่ใช่ QR JSON */ }
+  const wanted = typeof payload.label === 'string' ? payload.label : parseLabelCode(code) ? code : '';
+  let picked = groups.filter((group) => !group.sent);
+  if (wanted) {
+    const group = groups.find((entry) => entry.labels.some((label) => labelNo(label) === labelNo(wanted)));
+    if (!group) throw new Error(`ไม่พบใบนำส่ง ${wanted} ในคำร้องนี้`);
+    picked = [group];
+  } else if (Number(payload.itemSeq) > 0) {
+    const item = (petition.items ?? []).find((entry) => Number(entry.seq) === Number(payload.itemSeq));
+    const group = item && groups.find((entry) => entry.key === sampleLabelGroupKey(item));
+    if (group) picked = [group];
+  }
+  const sent = picked.find((group) => group.sent);
+  if (sent) throw new Error(`ใบนำส่ง ${sent.labels.join(', ')} ส่งแล้ว ไม่ต้องส่งซ้ำ`);
+  if (!picked.length) throw new Error('ส่งตัวอย่างครบทุกใบนำส่งแล้ว');
+  return { keys: picked.map((group) => group.key), labels: picked.flatMap((group) => group.labels) };
+}
 
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
@@ -49,7 +85,12 @@ function prefersCamera(): boolean {
 }
 
 
-async function deliverPetition(id: string, actor?: string, request?: AdditionalSampleRequest | null, deliveredBy?: SubmitterValues): Promise<Petition> {
+async function deliverPetition(id: string, actor?: string, request?: AdditionalSampleRequest | null, deliveredBy?: SubmitterValues, labelKeys?: string[] | null): Promise<Petition> {
+  if (labelKeys?.length) {
+    // ส่งทีละใบนำส่ง: ห้าม fallback ไป PATCH ทั้งคำร้อง
+    const response = await api.patch<Petition>(`/petitions/${id}/deliver`, { actor, deliveredBy, labelKeys });
+    return response.data.data;
+  }
   if (request) {
     const response = await api.patch<Petition>(`/petitions/${id}/deliver`, { actor, deliveredBy, ...additionalSamplePayload(request) });
     return response.data.data;
@@ -182,10 +223,13 @@ export default function ScannerPage() {
       if (request && (request.status === 'sent' || deliveredRounds.current.has(request._id))) {
         throw new Error('ตัวอย่างเพิ่มรอบนี้นำส่งแล้ว ไม่สามารถนำส่งซ้ำได้');
       }
-      if (!freshQueue && deliveryItems.some((item) => item.petition._id === found._id && item.additionalRequest?._id === request?._id)) {
+      const slip = request ? null : pickDeliveryLabels(found, id, code);
+      const sameItem = (item: DeliveryItem) => item.petition._id === found._id && item.additionalRequest?._id === request?._id
+        && (!slip || !item.labelKeys || item.labelKeys.some((key) => slip.keys.includes(key)));
+      if (!freshQueue && deliveryItems.some(sameItem)) {
         throw new Error('รายการนี้อยู่ในคิวแล้ว');
       }
-      const item = { petition: found, additionalRequest: request };
+      const item: DeliveryItem = { petition: found, additionalRequest: request ?? null, labelKeys: slip?.keys ?? null, labels: slip?.labels ?? [] };
       setDeliveryItems((current) => [...current, item]);
       setAdditionalRequest(request ?? null);
       setPetition(found);
@@ -196,7 +240,7 @@ export default function ScannerPage() {
         setAddItemOpen(false);
       } else if (target === 'queue') {
         scanBusy.current = false;
-        setQueueNotice({ tone: 'ok', message: `เพิ่ม ${found.petitionNo} เข้าคิวแล้ว` });
+        setQueueNotice({ tone: 'ok', message: `เพิ่ม ${slip ? slip.labels.join(', ') : found.petitionNo} เข้าคิวแล้ว` });
       } else {
         setPhase('confirming');
       }
@@ -293,7 +337,7 @@ export default function ScannerPage() {
       let lastDelivered: Petition | null = null;
       for (const item of deliveryItems) {
         const itemDeliverer = presetDelivererFor(item.petition) ?? deliverer;
-        lastDelivered = await deliverPetition(item.petition._id, user?.name || user?.email, item.additionalRequest, itemDeliverer);
+        lastDelivered = await deliverPetition(item.petition._id, user?.name || user?.email, item.additionalRequest, itemDeliverer, item.labelKeys);
         if (item.additionalRequest) deliveredRounds.current.add(item.additionalRequest._id);
       }
       setPetition(lastDelivered);
@@ -566,13 +610,21 @@ export default function ScannerPage() {
               <div className="border-t border-grey-100" />
 
               <div className="max-h-56 space-y-2 overflow-y-auto rounded-lg bg-grey-50 p-3">
-                {deliveryItems.map(({ petition: queuedPetition, additionalRequest: queuedRequest }, index) => (
-                  <div key={`${queuedPetition._id}-${queuedRequest?._id ?? 'base'}`} className="flex gap-2 text-sm">
+                {deliveryItems.map(({ petition: queuedPetition, additionalRequest: queuedRequest, labelKeys: queuedKeys, labels: queuedLabels }, index) => (
+                  <div key={`${queuedPetition._id}-${queuedRequest?._id ?? 'base'}-${queuedKeys?.join(',') ?? ''}`} className="flex gap-2 text-sm">
                     <span className="font-semibold text-grey-500">{index + 1}.</span>
                     <div className="min-w-0">
                       <p className="font-medium text-black-500">{queuedPetition.petitionNo}</p>
                       <p className="truncate text-xs text-grey-500">{queuedPetition.submittedBy?.name ?? '-'}</p>
                       {queuedRequest && <p className="text-xs text-grey-500">ตัวอย่างเพิ่ม · {queuedRequest.side.toUpperCase()}</p>}
+                      {queuedKeys && (
+                        <div data-testid="scanner-delivery-label" className="text-xs text-grey-600">
+                          <p className="font-semibold text-primary-600">ใบนำส่ง {queuedLabels?.join(', ')}</p>
+                          {queuedPetition.items.filter((it) => queuedKeys.includes(sampleLabelGroupKey(it))).map((it) => (
+                            <p key={it.seq}>{it.sampleName}{it.batchNo ? ` · Lot: ${it.batchNo}` : ''}</p>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -624,7 +676,7 @@ export default function ScannerPage() {
                 <span className="text-grey-600">{petitionDepartmentLabel(petition)}</span>
               </div>
 
-              {!additionalRequest && petition.items.length > 0 && (
+              {!additionalRequest && !deliveryItems[deliveryItems.length - 1]?.labelKeys && petition.items.length > 0 && (
                 <div className="bg-grey-50 rounded-lg p-3 space-y-1">
                   <p className="text-xs font-medium text-grey-500 mb-1.5">
                     รายการตัวอย่าง ({petition.items.length} รายการ)

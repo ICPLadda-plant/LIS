@@ -106,3 +106,48 @@ describe("ScannerPage ผู้นำส่ง", () => {
     await waitFor(() => expect(patchMock.mock.calls.map((c) => c[0])).toEqual(["/petitions/P-1/deliver", "/petitions/P-2/deliver", "/petitions/P-3/deliver"]));
   });
 });
+
+
+describe("ScannerPage ส่งทีละใบนำส่ง", () => {
+  beforeEach(() => {
+    patchMock.mockReset();
+    fetchPetitionMock.mockReset();
+  });
+
+  const multi = () => petition({
+    sampledBy: { employeeId: "7", name: "ผู้สุ่ม" },
+    routeTargets: ["lab"],
+    items: [
+      { seq: 1, sampleName: "ยา A", batchNo: "B1", sendToQc: false, sendToLab: true },
+      { seq: 2, sampleName: "ยา B", batchNo: "B2", sendToQc: false, sendToLab: true },
+    ],
+    sampleLabelNumbers: { year: 2569, lab: "L174", groups: [{ key: "B1|", lab: "L174" }, { key: "B2|", lab: "L175" }] },
+  } as Partial<Petition>);
+
+  it("พิมพ์เลขใบนำส่ง แสดงเฉพาะตัวอย่างของใบนั้น และส่งเฉพาะใบนั้น", async () => {
+    fetchPetitionMock.mockResolvedValue(multi());
+    patchMock.mockResolvedValue({ data: { data: multi() } });
+    render(<ScannerPage />);
+
+    await scan("L175/69");
+
+    const slip = screen.getByTestId("scanner-delivery-label");
+    expect(slip).toHaveTextContent("ใบนำส่ง L175/69");
+    expect(slip).toHaveTextContent("ยา B");
+    expect(slip).not.toHaveTextContent("ยา A");
+    fireEvent.click(screen.getByRole("button", { name: "ยืนยัน" }));
+    await waitFor(() => expect(patchMock).toHaveBeenCalledWith(
+      "/petitions/p1/deliver",
+      expect.objectContaining({ labelKeys: ["B2|"] }),
+    ));
+  });
+
+  it("ใบนำส่งที่ส่งแล้ว สแกนซ้ำแจ้งว่าส่งแล้ว", async () => {
+    fetchPetitionMock.mockResolvedValue({ ...multi(), labelDeliveries: [{ key: "B1|" }] });
+    render(<ScannerPage />);
+    fireEvent.change(screen.getByPlaceholderText("พิมพ์เลขที่คำร้อง เช่น P-2506-0001"), { target: { value: "L174/69" } });
+    fireEvent.click(screen.getByRole("button", { name: "ค้นหา" }));
+    expect(await screen.findByText(/ใบนำส่ง L174\/69 ส่งแล้ว/)).toBeInTheDocument();
+    expect(patchMock).not.toHaveBeenCalled();
+  });
+});

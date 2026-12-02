@@ -198,4 +198,76 @@ function planLabelReceipt(petition, side, body = {}) {
   };
 }
 
-module.exports = { formatSampleLabelNo, sampleLabelSides, sampleLabelGroupKey, sampleLabelGroups, sideLabelGroups, pendingSideLabels, planLabelReceipt, assignMissingSampleLabelNumbers };
+// ===== ส่งตัวอย่างทีละใบนำส่ง (ต่อกลุ่ม batch + ส่วน: ใบ P และใบ L ของกลุ่มเดียวกันถือว่าส่งพร้อมกัน) =====
+// กลุ่มที่ต้องสแกนส่ง: เฉพาะคำขอที่ออกเลขแยกกลุ่มแล้วและมีมากกว่า 1 กลุ่ม — คำขอเก่า/กลุ่มเดียวส่งทั้งคำขอแบบเดิม
+function deliveryLabelGroups(petition) {
+  const stored = petition?.sampleLabelNumbers?.groups ?? [];
+  if (!stored.length) return [];
+  const active = new Map(sampleLabelGroups(petition).map((group) => [group.key, group.sides]));
+  const year = shortYear(petition);
+  const fmt = (seq) => (year ? `${seq}/${year}` : seq);
+  const groups = stored
+    .filter((group) => active.has(group.key) && (group.qc || group.lab))
+    .map((group) => ({ key: group.key, labels: ['qc', 'lab'].filter((side) => group[side] && active.get(group.key).includes(side)).map((side) => fmt(group[side])) }))
+    .filter((group) => group.labels.length);
+  return groups.length > 1 ? groups : [];
+}
+
+function isLabelDelivered(petition, key) {
+  return (petition?.labelDeliveries ?? []).some((entry) => entry.key === key);
+}
+
+function labelNumber(label) {
+  const match = String(label ?? '').trim().match(/^([PL])\s*0*(\d{1,4})(?:\s*\/\s*\d{2})?$/i);
+  return match ? `${match[1].toUpperCase()}${Number(match[2])}` : null;
+}
+
+// วางแผนการสแกนส่งทีละใบนำส่ง
+// - null = ส่งทั้งคำขอแบบเดิม (คำขอเก่า/กลุ่มเดียว/ส่งครบแล้ว)
+// - body.labelKeys = กลุ่มที่เลือก, body.label = เลขใบนำส่ง (L174/69), body.itemSeq = รายการจาก QR บนป้าย
+// - ไม่ระบุ (สแกน QR/เลขคำร้อง) = ส่งทุกใบที่ยังค้าง
+function planLabelDelivery(petition, body = {}) {
+  if (petition?.sampleSentAt) return null;
+  const groups = deliveryLabelGroups(petition);
+  if (!groups.length) return null;
+  let keys;
+  if (Array.isArray(body.labelKeys) && body.labelKeys.length) {
+    keys = [...new Set(body.labelKeys.map(String))];
+  } else if (body.label) {
+    const wanted = labelNumber(body.label);
+    const group = wanted && groups.find((entry) => entry.labels.some((label) => labelNumber(label) === wanted));
+    if (!group) return { error: `ไม่พบใบนำส่ง ${body.label} ในคำร้องนี้` };
+    keys = [group.key];
+  } else if (body.itemSeq != null && body.itemSeq !== '') {
+    const item = (petition.items ?? []).find((entry) => Number(entry.seq) === Number(body.itemSeq));
+    if (!item) return { error: 'ไม่พบรายการตาม QR บนป้าย' };
+    keys = [sampleLabelGroupKey(item)];
+  } else {
+    keys = groups.filter((group) => !isLabelDelivered(petition, group.key)).map((group) => group.key);
+  }
+  const picked = [];
+  for (const key of keys) {
+    const group = groups.find((entry) => entry.key === key);
+    if (!group) return { error: 'ไม่พบใบนำส่งนี้ในคำร้อง' };
+    if (isLabelDelivered(petition, key)) return { error: `ใบนำส่ง ${group.labels.join(', ')} ส่งแล้ว`, code: 'ALREADY_SENT' };
+    picked.push(group);
+  }
+  if (!picked.length) return { error: 'ส่งตัวอย่างครบทุกใบนำส่งแล้ว', code: 'ALREADY_SENT' };
+  const sentCount = groups.filter((group) => isLabelDelivered(petition, group.key)).length + picked.length;
+  return {
+    keys: picked.map((group) => group.key),
+    labels: picked.flatMap((group) => group.labels),
+    sentCount,
+    total: groups.length,
+    complete: sentCount === groups.length,
+  };
+}
+
+// รับตัวอย่างได้เฉพาะใบนำส่งที่สแกนส่งแล้ว (ระหว่างที่คำขอยังส่งไม่ครบ)
+function undeliveredLabelKeys(petition, keys) {
+  if (petition?.sampleSentAt || !(petition?.labelDeliveries ?? []).length) return [];
+  const groups = deliveryLabelGroups(petition);
+  return keys.filter((key) => groups.some((group) => group.key === key) && !isLabelDelivered(petition, key));
+}
+
+module.exports = { formatSampleLabelNo, sampleLabelSides, sampleLabelGroupKey, sampleLabelGroups, sideLabelGroups, pendingSideLabels, planLabelReceipt, assignMissingSampleLabelNumbers, deliveryLabelGroups, planLabelDelivery, undeliveredLabelKeys };
