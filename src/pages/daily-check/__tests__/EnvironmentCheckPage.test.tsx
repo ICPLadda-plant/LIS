@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import EnvironmentCheckPage from "../EnvironmentCheckPage";
 
@@ -67,6 +67,14 @@ describe("EnvironmentCheckPage", () => {
   it("does not show an inline records tab", () => {
     renderPage();
     expect(screen.queryByRole("tab", { name: /รายการบันทึก/ })).not.toBeInTheDocument();
+  });
+
+  it("flags out-of-range temperature before humidity is filled", () => {
+    renderPage();
+    const temp = screen.getAllByPlaceholderText("เช่น 22.5")[0];
+    fireEvent.change(temp, { target: { value: "40" } });
+    expect(temp).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/เกินเกณฑ์/)).toBeInTheDocument();
   });
 
   it("shows the saved recorder when a room already has a record", async () => {

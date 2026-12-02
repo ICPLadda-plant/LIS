@@ -358,11 +358,14 @@ const EnvironmentCheckPage = () => {
 
               const tNum = parseFloat(d.temperature);
               const hNum = parseFloat(d.humidity);
-              const liveEval =
-                !showResult && !isNaN(tNum) && !isNaN(hNum)
-                  ? evaluateEnv(tNum, hNum, room)
-                  : null;
-              const outOfRange = liveEval?.status === "fail";
+              // เช็กแยกทีละช่อง: กรอกช่องเดียวก็ต้องขึ้นแดงทันทีถ้าเกิน
+              const ev = !showResult && (!isNaN(tNum) || !isNaN(hNum)) ? evaluateEnv(tNum, hNum, room) : null;
+              const tempFail = !!ev && !isNaN(tNum) && ev.tempStatus === "fail";
+              const humFail = !!ev && !isNaN(hNum) && ev.humidityStatus === "fail";
+              const outOfRange = tempFail || humFail;
+              const liveEval = ev && (outOfRange || ev.status === "pass")
+                ? { status: outOfRange ? "fail" : "pass", tempStatus: tempFail ? "fail" : "pass", humidityStatus: humFail ? "fail" : "pass" }
+                : null;
 
               return (
                 <Card
