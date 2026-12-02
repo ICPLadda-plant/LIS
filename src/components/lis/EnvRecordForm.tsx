@@ -57,7 +57,7 @@ export function groupEnvByDay(records: EnvCheckRecord[], holidays: Pick<EnvHolid
 }
 
 const mark = (r: EnvCheckRecord | undefined, s: "pass" | "fail", key: "tempStatus" | "humidityStatus") =>
-  r?.[key] === s ? <Check aria-label="✓" className="mx-auto inline-block h-[1.1em] w-[1.1em]" strokeWidth={3} /> : null;
+  r?.[key] === s ? <Check aria-label="✓" className="mx-auto inline-block h-[1em] w-[1em]" strokeWidth={2} /> : null;
 
 const Cells = ({ r }: { r?: EnvCheckRecord }) => (
   <>
