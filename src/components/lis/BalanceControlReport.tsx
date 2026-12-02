@@ -1,4 +1,5 @@
 import BalanceControlChart from "@/components/lis/BalanceControlChart";
+import { Check } from "lucide-react";
 import type { DailyCheckRecord } from "@/lib/api";
 import {
   formatControlNumber,
@@ -71,10 +72,12 @@ export interface BalanceControlReportProps {
 
 const resultMark = (record: DailyCheckRecord | null, controlWeight: number) => {
   const status = controlWeight === 10 ? record?.status10 ?? record?.status : record?.status100 ?? record?.status;
-  if (status === "pass") return "√";
+  if (status === "pass") return <CheckMark />;
   if (status === "fail") return "X";
   return "";
 };
+
+const CheckMark = () => <Check aria-label="✓" className="inline-block h-[1.1em] w-[1.1em] align-[-0.15em]" strokeWidth={3} />;
 
 const weightText = (weights: DailyCheckRecord["weights100"] | undefined, index: number, decimals: number) => {
   const raw = weights?.[index];
@@ -191,7 +194,7 @@ export default function BalanceControlReport({
         <span className="bcr-strong">หมายเหตุ :</span>
         <span>* Result :</span>
         <span>
-          √ = <span className="bcr-strong">ผ่าน</span>
+          <CheckMark /> = <span className="bcr-strong">ผ่าน</span>
         </span>
         <span>
           X = <span className="bcr-strong">ไม่ผ่าน</span>
