@@ -73,7 +73,9 @@ export const LAB_REPORT_CSS = `
 .lr-accr { width: 55.67mm; height: 34.29mm; overflow: hidden; margin-left: auto; }
 .lr-accr img { display: block; width: 55.67mm; height: 35.92mm; max-width: none; margin-top: -1.63mm; }
 .lr-hd-accr { position: relative; vertical-align: bottom; padding-top: 6mm !important; }
-.lr-foot-c { flex: 1; text-align: center; }
+/* End of Report กึ่งกลางหน้ากระดาษ ไม่ขึ้นกับความยาวเลขฟอร์มด้านซ้าย */
+.lr-foot { position: relative; }
+.lr-foot-c { position: absolute; left: 0; right: 0; text-align: center; }
 /* ฟอร์ม FM-QP-07-08-001 มีผู้ลงนาม 3 คน + โลโก้รับรองสูง จึงบีบระยะให้เหลือที่ว่างกันล้นไปหน้า 2 */
 .lr-page-fm { padding-top: 8mm; padding-bottom: 8mm; }
 .lr-page-fm .lr-sign { margin-top: 4mm; }
