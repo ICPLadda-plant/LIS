@@ -18,6 +18,8 @@ type Props = {
   commonName?: string;
   /** key ของ Area Average / Area %RSD ให้คำนวณต่อหลังเติม Area Inj */
   areaDerivedKeys?: { key: string; kind: "areaAverage" | "areaRsd" }[];
+  /** id ของก้อนนี้ (คำขอ+รายการ+พารามิเตอร์) ใช้จำช่องที่กดล้างค่า ไม่ให้เติมกลับหลัง refresh */
+  storageKey?: string;
 };
 
 type Slot = { any?: string; bySubstance: Record<string, string> };
@@ -41,12 +43,29 @@ function remember(label: string, substance: string, value: string, isArea: boole
   return changed;
 }
 
+// ช่องที่ผู้ใช้กดล้างค่าแล้ว จำไว้ในเครื่องเฉพาะวันนี้ เพื่อไม่ให้เติมค่าประจำวันกลับหลัง refresh/เข้าใหม่
+const CLEARED_STORE = "lis.dailyPrefillCleared";
+function loadCleared(id: string): string[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(CLEARED_STORE) || "{}");
+    return all.day === todayKey() && Array.isArray(all.ids?.[id]) ? all.ids[id] : [];
+  } catch { return []; }
+}
+function saveCleared(id: string, keys: string[]) {
+  try {
+    const all = JSON.parse(localStorage.getItem(CLEARED_STORE) || "{}");
+    const ids = all.day === todayKey() && all.ids ? all.ids : {};
+    ids[id] = [...new Set([...(ids[id] ?? []), ...keys])];
+    localStorage.setItem(CLEARED_STORE, JSON.stringify({ day: todayKey(), ids }));
+  } catch { /* ignore */ }
+}
+
 /** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3 / Control: กรอกครั้งแรกของวันเอง ก้อนหรือสารอื่นดึงค่าที่กรอกแล้วมาเติมให้ */
-export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "", areaDerivedKeys = [] }: Props) {
+export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "", areaDerivedKeys = [], storageKey }: Props) {
   const [server, setServer] = useState<Daily | null>(null);
   const [version, setVersion] = useState(local.version);
   // ช่องที่ก้อนนี้เติมให้ไปแล้ว: ถ้าผู้ใช้ลบทิ้งเองจะไม่เติมซ้ำ
-  const filledRef = useRef(new Set<string>());
+  const filledRef = useRef(new Set<string>(storageKey ? loadCleared(storageKey) : []));
   // ค่าที่เห็นรอบก่อน: จดเฉพาะช่องที่ค่าเปลี่ยน ไม่ให้ค่าเก่าของก้อนอื่นทับค่าล่าสุด
   const seenRef = useRef<Record<string, string>>({});
   const name = commonName.trim().toLowerCase();
@@ -118,6 +137,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   // ล้างค่าประจำวันของก้อนนี้ให้กรอกใหม่ (ไม่เติมซ้ำ) ค่าที่กรอกใหม่จะถูกใช้กับก้อนถัดไป
   const clear = () => {
     keys.forEach((key) => { filledRef.current.add(key); onChange(key, ""); });
+    if (storageKey) saveCleared(storageKey, keys);
     new Set(keys.filter((k) => [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].includes(baseLabel(k))).map(suffix)).forEach((sfx) => {
       onChange(CCS_DIFFERENCE_LABEL + sfx, "");
       onChange(CCS_RESULT_LABEL + sfx, "");

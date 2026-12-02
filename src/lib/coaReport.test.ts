@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildCoaReportPages } from "./coaReport";
+import { buildCoaReportPages, isLabTestReportCommonName } from "./coaReport";
 import type { CoaDocument } from "@/types/coa.types";
 
 describe("buildCoaReportPages", () => {
@@ -332,4 +332,20 @@ describe("buildCoaReportPages", () => {
 
     expect(pages[0].samples[0].waxBlockSizeCriteria).toBe("23.50-26.00 g");
   });
+
+  it.each(["CYPERMETHRIN 35% EC", "Alpha-Cypermethrin 10% EC", "cypermethrin 25% w/v ec", "FIPRONIL 5% SC", "Fipronil 5 % W/V SC"])(
+    "uses the FM-QP-07-08-001 lab test report form for %s",
+    (commonName) => {
+      expect(isLabTestReportCommonName(commonName)).toBe(true);
+      const doc = { sampleSnapshots: [{ itemSeq: 1, commonName }] } as CoaDocument;
+      expect(buildCoaReportPages(doc)[0].template).toBe("labTestReport");
+    },
+  );
+
+  it.each(["CYPERMETHRIN TECH", "Cypermethrin 92% Technical", "FIPRONIL 50% SC", "FIPRONIL 0.3% GR", "FIPRONIL 5% EC", "Permethrin TECH"])(
+    "keeps %s off the lab test report form",
+    (commonName) => {
+      expect(isLabTestReportCommonName(commonName)).toBe(false);
+    },
+  );
 });

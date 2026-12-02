@@ -1,5 +1,7 @@
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
+import LAB_ACCREDITATION_URL from "@/assets/lab-accreditation-testing-0341.jpeg";
 import type { LabReportPage } from "@/lib/labReport";
+import { isLabTestReportCommonName } from "@/lib/coaReport";
 import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
@@ -8,6 +10,18 @@ import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT 
 function TestItem({ text }: { text: string }) {
   const m = /^(Density) \(T(.+)\)$/.exec(text);
   return m ? <>{m[1]} (T<sub>{m[2]}</sub>)</> : <>{text}</>;
+}
+
+/** CYPERMETHRIN ที่ไม่มี TECH / FIPRONIL 5% SC: ฟอร์ม FM-QP-07-08-001 แบบเก่า ไม่มีโลโก้ ilac-MRA / Testing No.0341 */
+export function isLabTestReportPage(page: LabReportPage): boolean {
+  return [page.sample.name, page.sample.fullName].some((n) => isLabTestReportCommonName(n));
+}
+
+/** ใบรายงานแบบ FM-QP-07-08-001 (มีโลโก้ ilac-MRA / BLA-DSS Testing No.0341) ใช้กับ ACETOCHLOR 50%, CYPERMETHRIN ที่ไม่มี TECH และ FIPRONIL 5% SC */
+export function isAcetochlor50Page(page: LabReportPage): boolean {
+  return [page.sample.name, page.sample.fullName].some((n) => (
+    (/acetochlor/i.test(n || "") && /(^|[^\d.])50\s*%/.test(n || "")) || isLabTestReportCommonName(n)
+  ));
 }
 
 export const LAB_REPORT_CSS = `
@@ -55,6 +69,11 @@ export const LAB_REPORT_CSS = `
 .lr-root td.lr-title { font-size: 14pt !important; padding-top: 2.4mm; padding-bottom: 2.4mm; }
 .lr-tbl td.lr-hd-no { position: relative; vertical-align: bottom; padding-top: 8mm; }
 .lr-hd-page { position: absolute; top: 2.4mm; right: 2.4mm; }
+/* ขนาดรูปตรงตามแม่แบบ Excel: 2004060 x 1234440 EMU = 55.67 x 34.29 mm, ตัดขอบบน 4.546% */
+.lr-accr { width: 55.67mm; height: 34.29mm; overflow: hidden; margin-left: auto; }
+.lr-accr img { display: block; width: 55.67mm; height: 35.92mm; max-width: none; margin-top: -1.63mm; }
+.lr-hd-accr { position: relative; vertical-align: bottom; padding-top: 6mm !important; }
+.lr-foot-c { flex: 1; text-align: center; }
 .lr-root h1,
 .lr-root h2,
 .lr-root h3,
@@ -74,7 +93,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
   return (
     <div className="lr-root">
       <style>{LAB_REPORT_CSS}</style>
-      {pages.map((page, i) => (
+      {pages.map((page, i) => isAcetochlor50Page(page) ? <AccreditedPage page={page} accredited={!isLabTestReportPage(page)} key={i} /> : (
         <section className="lr-page" key={i}>
           {/* Header */}
           <table className="lr-tbl">
@@ -207,3 +226,148 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
   );
 }
 
+function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accredited?: boolean }) {
+  return (
+    <section className="lr-page">
+      {/* Header */}
+      <table className="lr-tbl">
+        <tbody className="lr-header">
+          <tr>
+            <td style={{ width: "34%" }}>
+              <img className="lr-logo" src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
+              <div className="lr-strong lr-small">บริษัท ไอ ซี พี ลัดดา จำกัด</div>
+              <div className="lr-small">
+                151 หมู่ 8 ตำบลสามควายเผือก อำเภอเมือง<br />
+                นครปฐม จังหวัดนครปฐม 73000<br />
+                โทรศัพท์ : 034-305281-2
+              </div>
+            </td>
+            <td className="lr-hd-mid">ห้องปฏิบัติการบริษัท ไอ ซี พี ลัดดา จำกัด</td>
+            {accredited ? (
+              <td className="lr-hd-accr" style={{ width: "32%" }}>
+                <div className="lr-hd-page lr-small">หน้า 1/1</div>
+                <div className="lr-accr"><img src={LAB_ACCREDITATION_URL} alt="ilac-MRA / BLA-DSS Testing No.0341" /></div>
+                <div className="lr-small lr-center lr-gap">เลขที่รายงาน {page.reportNo}</div>
+                <div className="lr-small lr-center">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
+              </td>
+            ) : (
+              // ฟอร์มเก่า: หัวกระดาษช่องขวาเหมือนฟอร์มปกติ
+              <td className="lr-hd-no" style={{ width: "27%" }}>
+                <div className="lr-hd-page lr-small">หน้า 1/1</div>
+                <div className="lr-small">เลขที่รายงาน {page.reportNo}</div>
+                <div className="lr-small">วันที่ {page.sample.testedDate || page.reportDate || "-"}</div>
+              </td>
+            )}
+          </tr>
+        </tbody>
+      </table>
+
+      <table className="lr-tbl lr-gap">
+        <tbody>
+          <tr>
+            <td className="lr-title">รายงานผลการทดสอบ</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* Customer + sample */}
+      <table className="lr-tbl lr-gap">
+        <tbody>
+          <tr>
+            <td className="lr-half">
+              <div className="lr-right lr-italic lr-small">ข้อมูลจากลูกค้า</div>
+              <div>ชื่อ : {page.customer.name}</div>
+              <div>บริษัท : {page.customer.company}</div>
+              <div>หน่วยงาน : {page.customer.department}</div>
+              <div>Email : {page.customer.email}</div>
+              <div>โทร : {page.customer.phone}</div>
+            </td>
+            <td className="lr-half">
+              <div className="lr-right lr-italic lr-small">ข้อมูลจากลูกค้า</div>
+              <div>ชื่อตัวอย่าง : {page.sample.name}</div>
+              <div>แบชนัมเบอร์ : {page.sample.batchNo}</div>
+              <div>วันที่ผลิต/นำเข้า : {page.sample.productionDate}</div>
+              <div>เลขที่ใบนำส่ง : {page.sample.submissionNo}</div>
+              <div>ผู้ผลิต/ผู้ขาย : {page.sample.manufacturer}</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* Sample dates */}
+      <table className="lr-tbl lr-gap lr-dates">
+        <tbody>
+          <tr>
+            <td className="lr-half">เลขที่ตัวอย่าง : {page.sample.sampleNo}</td>
+            <td className="lr-half">วันที่รับตัวอย่าง : {page.sample.receivedDate}</td>
+          </tr>
+          <tr>
+            <td>วันที่ทดสอบ : {page.sample.testedDate}</td>
+            <td>วันที่รายงานผล : {page.sample.reportedDate}</td>
+          </tr>
+          <tr>
+            <td colSpan={2}>สภาพตัวอย่าง : {page.sample.condition}</td>
+          </tr>
+        </tbody>
+      </table>
+
+      {/* Results */}
+      <table className="lr-tbl lr-results lr-nt">
+        <thead>
+          <tr>
+            <th style={{ width: "32%" }}>รายการทดสอบ</th>
+            <th style={{ width: "22%" }}>ผลการทดสอบ</th>
+            <th style={{ width: "24%" }}>เกณฑ์กำหนด</th>
+            <th style={{ width: "22%" }}>วิธีทดสอบ</th>
+          </tr>
+        </thead>
+        <tbody>
+          {page.rows.length ? (
+            // ทุกสาร (ยาผสม +) และ Density พิมพ์ต่อบรรทัดในแถวเดียวกัน ไม่ขีดเส้นแบ่ง; วิธีทดสอบซ้ำแสดงครั้งเดียว
+            <tr>
+              <td className="lr-center">
+                {page.rows.map((r, ri) => <div key={ri}><TestItem text={r.testItem} /></div>)}
+              </td>
+              <td className="lr-center lr-res">{page.rows.map((r, ri) => <div key={ri}><PrintMediaValue value={r.result} /></div>)}</td>
+              <td className="lr-center">{page.rows.map((r, ri) => <div key={ri}>{r.criteria || "\u00a0"}</div>)}</td>
+              {/* ponytail: บรรทัดแรก = เทคนิค (GC/HPLC) จัดกลาง ที่เหลือ = อ้างอิง จัดเต็มบรรทัด; ถ้าสารเดียวมีหลายวิธีให้แยก technique/reference ใน data */}
+              <td className="lr-method">{[...new Set(page.rows.map((r) => r.method).filter(Boolean))].map((m) => {
+                const [tech, ...ref] = m.split("\n");
+                return <div key={m}><div className="lr-method-tech">{tech}</div>{ref.length > 0 && <div>{ref.join(" ")}</div>}</div>;
+              })}</td>
+            </tr>
+          ) : (
+            <tr>
+              <td colSpan={4} className="lr-center lr-muted">ไม่พบผลทดสอบฝั่ง Lab</td>
+            </tr>
+          )}
+        </tbody>
+      </table>
+
+      <div className="lr-remark"><span>หมายเหตุ :</span><span className="lr-remark-fill">{page.remark}</span></div>
+
+      {/* Signatures */}
+      <div className="lr-sign">
+        <div>ผู้ทดสอบ <span className="lr-sigline" /> นักเคมี</div>
+        <div className="lr-sign-name">( {page.analystName} )</div>
+        <div className="lr-sign-gap">ผู้ตรวจสอบ <span className="lr-sigline" /> หัวหน้าห้องปฏิบัติการ</div>
+        <div className="lr-sign-name">( {page.labHeadName} )</div>
+        <div className="lr-sign-gap">ผู้อนุมัติ <span className="lr-sigline" /> ผู้บริหารห้องปฏิบัติการ</div>
+        <div className="lr-sign-name">( นางสาวสิริพิชญ์ สงสมพันธ์ )</div>
+      </div>
+
+      <div className="lr-note">
+        <div><strong>หมายเหตุ</strong> รายงานนี้มีผลเฉพาะกับตัวอย่างที่นำมาทดสอบเท่านั้น</div>
+        <div className="lr-note-ind">*หมายเหตุ อยู่ในขอบข่ายการรับรองความสามารถห้องปฏิบัติการ</div>
+        <div className="lr-note-ind">
+          รายงานผลทดสอบต้องไม่ถูกทำสำเนาเฉพาะเพียงบางส่วน โดยได้รับความยินยอมเป็นลายลักษณ์อักษรจากห้องปฏิบัติการ ยกเว้นทำทั้งฉบับ
+        </div>
+      </div>
+
+      <div className="lr-foot">
+        <span>FM-QP-07-08-001-R00 (01/06/65) P1/1</span>
+        <span className="lr-foot-c">End of Report</span>
+      </div>
+    </section>
+  );
+}

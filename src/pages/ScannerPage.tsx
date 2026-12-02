@@ -21,6 +21,9 @@ import { additionalSampleWeights } from '@/lib/additionalSamples';
 
 const READER_ID = 'icp-qr-reader';
 const ADDITIONAL_READER_ID = 'icp-additional-qr-reader';
+const QUEUE_READER_ID = 'icp-queue-qr-reader';
+// กล้องอ่าน QR เดิมซ้ำหลายเฟรม → ไม่รับรหัสเดิมซ้ำภายในช่วงนี้
+const QUEUE_CAMERA_REPEAT_MS = 2500;
 const HARDWARE_SCAN_IDLE_MS = 250;
 const MIN_HARDWARE_SCAN_LENGTH = 3;
 type Phase = 'idle' | 'scanning' | 'confirming' | 'loading' | 'success' | 'error' | 'no-camera';
@@ -72,6 +75,8 @@ export default function ScannerPage() {
   const [addItemError, setAddItemError] = useState('');
   const [addItemManualCode, setAddItemManualCode] = useState('');
   const [queueNotice, setQueueNotice] = useState<QueueNotice>(null);
+  // หน้ายืนยัน: เปิดกล้องค้างไว้ให้สแกนใบถัดไปเข้าคิวต่อเนื่อง (คนเดียวนำส่งหลายใบ)
+  const [queueCameraOn, setQueueCameraOn] = useState(false);
   const scanBusy = useRef(false);
   const deliveryBusy = useRef(false);
   const deliveredRounds = useRef(new Set<string>());
@@ -211,6 +216,74 @@ export default function ScannerPage() {
       }
     }
   }, [deliveryItems]);
+
+  const fetchAndConfirmRef = useRef(fetchAndConfirm);
+  useEffect(() => { fetchAndConfirmRef.current = fetchAndConfirm; }, [fetchAndConfirm]);
+
+  // เข้าหน้ายืนยันจากการสแกนด้วยกล้อง → เปิดกล้องสแกนต่อให้เลย
+  useEffect(() => {
+    if (phase === 'confirming') {
+      // ใบแรกโหลดเสร็จแล้ว → ปลดล็อกให้ใบถัดไปเข้าคิวได้
+      scanBusy.current = false;
+      setQueueCameraOn(usedCameraRef.current);
+    }
+    else setQueueCameraOn(false);
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== 'confirming' || !queueCameraOn || addItemOpen) return;
+    let active = true;
+    let lastCode = '';
+    let lastAt = 0;
+    let scanner = new Html5Qrcode(QUEUE_READER_ID);
+    const config = { fps: 10, qrbox: { width: 220, height: 220 } };
+    const onScan = (text: string) => {
+      if (!active) return;
+      const code = extractScannedCode(text);
+      const now = Date.now();
+      if (!code || (code === lastCode && now - lastAt < QUEUE_CAMERA_REPEAT_MS)) return;
+      lastCode = code;
+      lastAt = now;
+      fetchAndConfirmRef.current(text, 'queue');
+    };
+    const startWith = async (source: MediaTrackConstraints | string) => {
+      try {
+        await scanner.start(source, config, onScan, () => {});
+      } catch (startErr) {
+        scanner = await resetScanner(scanner);
+        throw startErr;
+      }
+    };
+
+    (async () => {
+      try {
+        try {
+          await startWith({ facingMode: { exact: 'environment' } });
+        } catch {
+          const cameras = await Html5Qrcode.getCameras();
+          if (cameras.length === 0) throw new Error('ไม่พบกล้องในอุปกรณ์นี้');
+          await startFirstWorkingCamera(cameras, (id) => startWith(id));
+        }
+        if (!active) scanner.stop().catch(() => {});
+      } catch (camErr) {
+        if (active) {
+          console.warn('[QR camera]', camErr);
+          setQueueNotice({ tone: 'error', message: describeCameraError(camErr) });
+          setQueueCameraOn(false);
+        }
+      }
+    })();
+
+    return () => {
+      active = false;
+      try {
+        const state = scanner.getState();
+        if (state === Html5QrcodeScannerState.SCANNING || state === Html5QrcodeScannerState.PAUSED) {
+          scanner.stop().catch(() => {});
+        }
+      } catch { /* ignore */ }
+    };
+  }, [phase, queueCameraOn, addItemOpen]);
 
   async function confirmDeliver() {
     if (!deliveryItems.length || !delivererReady || deliveryBusy.current || phase !== 'confirming') return;
@@ -506,6 +579,21 @@ export default function ScannerPage() {
               </div>
 
               <p className="text-xs text-muted-foreground">ยิง QR Code ชิ้นถัดไปได้เลย ระบบจะเพิ่มเข้าคิวให้อัตโนมัติ</p>
+              {queueCameraOn && !addItemOpen && (
+                <div className="space-y-1">
+                  <div id={QUEUE_READER_ID} className="w-full overflow-hidden rounded-lg border border-border" />
+                  <p className="text-center text-xs text-muted-foreground">สแกน QR ใบถัดไปได้เลย ระบบจะเพิ่มเข้าคิวให้</p>
+                </div>
+              )}
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full flex items-center justify-center gap-2"
+                onClick={() => { setQueueNotice(null); setQueueCameraOn((on) => !on); }}
+              >
+                <QrCode className="h-4 w-4" />
+                {queueCameraOn ? 'ปิดกล้อง' : 'เปิดกล้องสแกนใบถัดไป'}
+              </Button>
               {queueNotice && (
                 <p
                   role={queueNotice.tone === 'error' ? 'alert' : 'status'}

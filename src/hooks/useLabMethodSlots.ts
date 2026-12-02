@@ -16,9 +16,10 @@ export function useLabMethodSlots() {
   });
 
   const masterItemsQuery = useQuery<MasterItemRaw[]>({
-    queryKey: ['master-items-for-petition-assign'],
+    queryKey: ['master-items-method-keys'],
     queryFn: async () => {
-      const res = await api.get<unknown>('/master-items');
+      // ใช้ endpoint เบา (item_no + common_name, cache ERP ฝั่ง server) แทน /master-items ทั้งก้อน
+      const res = await api.get<unknown>('/master-items/method-keys');
       const payload = res.data.data;
       if (Array.isArray(payload)) return payload as MasterItemRaw[];
       if (payload && typeof payload === 'object') {

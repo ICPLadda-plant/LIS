@@ -48,6 +48,29 @@ export const COA_REPORT_CSS = `
 .coa-brom-table th:nth-child(3), .coa-brom-table td:nth-child(3) { width: 24%; }
 .coa-brom-sign { margin-top: 30mm; margin-left: auto; width: 78mm; text-align: center; line-height: 1.55; }
 .coa-page:last-child { padding-top: 42mm; padding-bottom: 40mm; background: #fff url("${COA_FINAL_PAGE_TEMPLATE_URL}") center / 100% 100% no-repeat; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.coa-ltr-page, .coa-ltr-page:last-child { padding: 12mm 14mm 10mm; background: #fff; display: flex; flex-direction: column; }
+.coa-ltr-page .coa-table td, .coa-ltr-page .coa-table th { padding: 1.2mm 1.6mm; }
+.coa-ltr-logo { height: 14mm; }
+.coa-ltr-company { font-weight: 700; margin-top: 1mm; }
+.coa-ltr-small, .coa-ltr-small * { font-size: 9pt; }
+.coa-ltr-lab { text-align: center; vertical-align: middle !important; font-weight: 700; }
+.coa-ltr-title { text-align: center; font-weight: 700; font-size: 13pt; height: 15mm; }
+.coa-ltr-gap { margin-top: 1mm; }
+.coa-ltr-src { text-align: right; font-style: italic; font-size: 8pt; }
+.coa-ltr-info td { line-height: 1.9; }
+.coa-ltr-results th { font-weight: 400 !important; text-align: center; }
+.coa-ltr-results td { height: 8mm; }
+.coa-ltr-results tbody tr:last-child td { height: auto; min-height: 30mm; }
+.coa-ltr-remark { margin-top: 6mm; }
+.coa-ltr-signs { margin-top: 8mm; margin-left: 30mm; line-height: 1.6; }
+.coa-ltr-signs .coa-ltr-sign-row { display: grid; grid-template-columns: 26mm 72mm auto; align-items: end; }
+.coa-ltr-signs .coa-ltr-sign-row > :first-child { text-align: right; padding-right: 2mm; }
+.coa-ltr-signs .coa-ltr-name { grid-column: 2; text-align: center; margin-bottom: 3mm; }
+.coa-ltr-dots { border-bottom: 0.8pt dotted #000; min-height: 6mm; text-align: center; }
+.coa-ltr-dots .coa-signature-image { height: 12mm; margin-bottom: -1mm; }
+.coa-ltr-note { margin-top: 2mm; }
+.coa-ltr-note-indent { padding-left: 14mm; }
+.coa-ltr-footer { margin-top: auto; padding-top: 4mm; display: flex; gap: 40mm; font-size: 9pt; }
 @media screen { .coa-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
 .coa-root h1, .coa-root th, .coa-title, .print-heading { font-weight: ${A4_PRINT_HEADING_FONT_WEIGHT} !important; }
 `;
@@ -296,6 +319,128 @@ function BromadioloneCoaPage({ page, index }: { page: CoaReportPage; index: numb
   );
 }
 
+function blankDash(value?: string) {
+  return value && value !== "-" ? value : "";
+}
+
+/** แบบฟอร์ม FM-QP-07-08-001 ใบรายงานผลการทดสอบ (ใช้กับ Cyper… ที่ไม่มี TECH และ FIPRONIL 5% SC) */
+function LabTestReportCoaPage({ page, index, total }: { page: CoaReportPage; index: number; total: number }) {
+  const sample = page.samples[0];
+  const rows = (sample?.rows || []).filter((row) => !/date\s*of\s*analysis/i.test(row.testItem || ""));
+  const approved = page.approvedBy !== "-" ? page.approvedBy : "";
+  return (
+    <section className="coa-page coa-ltr-page" key={`${page.coaNo}-${index}`}>
+      <table className="coa-table">
+        <tbody>
+          <tr>
+            <td style={{ width: "33%" }}>
+              <img className="coa-ltr-logo" src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
+              <div className="coa-ltr-company">บริษัท ไอ ซี พี ลัดดา จำกัด</div>
+              <div className="coa-ltr-small">
+                <div>151 หมู่ 8 ตำบลสามควายเผือก อำเภอเมือง</div>
+                <div>นครปฐม จังหวัดนครปฐม 73000</div>
+                <div><b>โทรศัพท์</b> : 034-305281-2</div>
+              </div>
+            </td>
+            <td className="coa-ltr-lab">ห้องปฏิบัติการบริษัท ไอ ซี พี ลัดดา จำกัด</td>
+            <td style={{ width: "27%" }}>
+              <div className="coa-right">หน้า {index + 1}/{total}</div>
+              <div style={{ marginTop: "8mm" }}>เลขที่รายงาน {blankDash(page.coaNo)}</div>
+              <div>วันที่ {blankDash(page.issueDate)}</div>
+            </td>
+          </tr>
+          <tr><td colSpan={3} className="coa-ltr-title">รายงานผลการทดสอบ</td></tr>
+        </tbody>
+      </table>
+
+      <table className="coa-table coa-ltr-info coa-ltr-gap">
+        <tbody>
+          <tr>
+            <td>
+              <div className="coa-ltr-src">ข้อมูลจากลูกค้า</div>
+              <div>ชื่อ : {page.customer.name || ""}</div>
+              <div>บริษัท : {page.customer.company || ""}</div>
+              <div>หน่วยงาน : {page.customer.department || ""}</div>
+              <div>Email : {page.customer.email || ""}</div>
+              <div>โทร : {page.customer.phone || ""}</div>
+            </td>
+            <td>
+              <div className="coa-ltr-src">ข้อมูลจากลูกค้า</div>
+              <div>ชื่อตัวอย่าง : {sample?.product && sample.product !== "-" ? sample.product : ""}</div>
+              <div style={{ whiteSpace: "pre-line" }}>แบชนัมเบอร์ : {blankDash(sample?.batchLabel)}</div>
+              <div>วันที่ผลิต/นำเข้า : {blankDash(sample?.manufacturingDate)}</div>
+              <div>เลขที่ใบนำส่ง : {blankDash(page.petitionNo)}</div>
+              <div>ผู้ผลิต/ผู้ขาย : {sample?.manufacturer || ""}</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+
+      <table className="coa-table coa-ltr-info coa-ltr-gap">
+        <tbody>
+          <tr>
+            <td style={{ borderRight: "none" }}>
+              <div>เลขที่ตัวอย่าง : {sample?.sampleId || ""}</div>
+              <div>วันที่ทดสอบ : {blankDash(sample?.dateOfAnalysis)}</div>
+              <div>สภาพตัวอย่าง : {sample?.condition || ""}</div>
+            </td>
+            <td style={{ borderLeft: "none" }}>
+              <div>วันที่รับตัวอย่าง : </div>
+              <div>วันที่รายงานผล : {blankDash(page.issueDate)}</div>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <table className="coa-table coa-ltr-results" style={{ borderTop: "none" }}>
+        <thead>
+          <tr>
+            <th style={{ width: "34%" }}>รายการทดสอบ</th>
+            <th style={{ width: "18%" }}>ผลการทดสอบ</th>
+            <th style={{ width: "30%" }}>เกณฑ์กำหนด</th>
+            <th style={{ width: "18%" }}>วิธีทดสอบ</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, rowIndex) => {
+            const ai = isAiContentTestItem(row.testItem);
+            const unit = !ai && row.unit && !row.result?.endsWith(row.unit) ? ` ${row.unit}` : "";
+            return (
+              <tr key={rowIndex}>
+                <td>{row.testItem || ""}</td>
+                <td className={`coa-center${ai ? " coa-ai-result" : ""}`}>{ai
+                  ? <AiResultValue><PrintMediaValue value={row.result}>{row.result || ""}</PrintMediaValue></AiResultValue>
+                  : <PrintMediaValue value={row.result}>{row.result || ""}{unit}</PrintMediaValue>}</td>
+                <td className="coa-center">{blankDash(row.criteria)}</td>
+                <td className="coa-center">{blankDash(row.method)}</td>
+              </tr>
+            );
+          })}
+          <tr><td /><td /><td /><td /></tr>
+        </tbody>
+      </table>
+
+      <div className="coa-ltr-remark">หมายเหตุ {page.remark || ""}</div>
+
+      <div className="coa-ltr-signs">
+        <div className="coa-ltr-sign-row"><span>ผู้ทดสอบ</span><span className="coa-ltr-dots" /><span>นักเคมี</span></div>
+        <div className="coa-ltr-sign-row"><span className="coa-ltr-name">(.......................................................)</span></div>
+        <div className="coa-ltr-sign-row"><span>ผู้ตรวจสอบ</span><span className="coa-ltr-dots" /><span>หัวหน้าห้องปฏิบัติการ</span></div>
+        <div className="coa-ltr-sign-row"><span className="coa-ltr-name">(.......................................................)</span></div>
+        <div className="coa-ltr-sign-row"><span>ผู้อนุมัติ</span><span className="coa-ltr-dots"><ApprovalSignature page={page} /></span><span>ผู้บริหารห้องปฏิบัติการ</span></div>
+        <div className="coa-ltr-sign-row"><span className="coa-ltr-name">({approved || "......................................................."})</span></div>
+      </div>
+
+      <div className="coa-ltr-small coa-ltr-note">
+        <div><b>หมายเหตุ</b>: รายงานนี้มีผลเฉพาะกับตัวอย่างที่นำมาทดสอบเท่านั้น</div>
+        <div className="coa-ltr-note-indent">รายงานผลทดสอบต้องไม่ถูกทำสำเนาเฉพาะเพียงบางส่วน โดยได้รับความยินยอมเป็นลายลักษณ์อักษรจากห้องปฏิบัติการ ยกเว้นทำทั้งฉบับ</div>
+        <div className="coa-ltr-note-indent">* หมายเหตุ อยู่ในขอบข่ายการรับรองความสามารถห้องปฏิบัติการ</div>
+      </div>
+
+      <div className="coa-ltr-footer"><span>FM-QP-07-08-001-R00 (01/06/65) P1/1</span><span>End of Report</span></div>
+    </section>
+  );
+}
+
 function StandardCoaPage({ page, index }: { page: CoaReportPage; index: number }) {
   return (
     <section className="coa-page" key={`${page.coaNo}-${index}`}>
@@ -360,7 +505,9 @@ export default function CoaReportTemplate({ pages }: { pages: CoaReportPage[] })
     <div className="coa-root">
       <style>{COA_REPORT_CSS}</style>
       {pages.map((page, index) => (
-        page.template === "bromadiolone0005"
+        page.template === "labTestReport"
+          ? <LabTestReportCoaPage page={page} index={index} total={pages.length} key={`${page.coaNo}-${index}`} />
+          : page.template === "bromadiolone0005"
           ? <BromadioloneCoaPage page={page} index={index} key={`${page.coaNo}-${index}`} />
           : page.template === "liquid"
             ? <LiquidCoaPage page={page} index={index} key={`${page.coaNo}-${index}`} />
