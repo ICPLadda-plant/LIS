@@ -33,6 +33,9 @@ const todayKey = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/
 // ค่าที่กรอกบนหน้าแล้ว (ยังไม่ต้องบันทึก) แชร์ให้ทุกก้อนบนหน้า เมื่อมีค่าใหม่จะแจ้งทุกก้อนให้เติมช่องที่ยังว่าง
 const local: { day: string; slots: Daily; version: number } = { day: "", slots: {}, version: 0 };
 const listeners = new Set<(v: number) => void>();
+// กดล้างค่าที่ก้อนหนึ่ง → ทุกก้อนในคำขอ/พารามิเตอร์เดียวกันหยุดเติมช่องนั้น (เทียบ storageKey ส่วนคำขอ)
+const clearedListeners = new Set<(storageKey: string, keys: string[]) => void>();
+const groupOf = (storageKey: string) => storageKey.split(":", 1)[0];
 function remember(label: string, substance: string, value: string, isArea: boolean) {
   if (local.day !== todayKey()) { local.day = todayKey(); local.slots = {}; }
   const slot = (local.slots[label] ??= { bySubstance: {} });
@@ -73,8 +76,15 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
 
   useEffect(() => {
     listeners.add(setVersion);
+    const onCleared = (from: string, cleared: string[]) => {
+      if (!storageKey || from === storageKey || groupOf(from) !== groupOf(storageKey)) return;
+      cleared.forEach((key) => filledRef.current.add(key));
+      saveCleared(storageKey, cleared);
+    };
+    clearedListeners.add(onCleared);
     api.getDailyCalibration().catch(() => ({} as Daily)).then((d) => setServer(d ?? {}));
-    return () => { listeners.delete(setVersion); };
+    return () => { listeners.delete(setVersion); clearedListeners.delete(onCleared); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // จดค่าที่กรอกไว้แล้วของก้อนนี้ แล้วแจ้งก้อนอื่น
@@ -138,6 +148,15 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   const clear = () => {
     keys.forEach((key) => { filledRef.current.add(key); onChange(key, ""); });
     if (storageKey) saveCleared(storageKey, keys);
+    // ลืมค่าที่จำไว้บนหน้า (ไม่ให้ดึงค่าเก่ากลับ) แล้วแจ้งก้อนอื่นในคำขอเดียวกันให้ไม่เติมช่องเหล่านี้ซ้ำ
+    keys.forEach((key) => {
+      const slot = local.slots[baseLabel(key)];
+      if (!slot) return;
+      const sub = aiSubstanceFromKey(key).toLowerCase();
+      if (sub) delete slot.bySubstance[sub]; else { slot.bySubstance = {}; }
+      delete slot.any;
+    });
+    if (storageKey) clearedListeners.forEach((fn) => fn(storageKey, keys));
     new Set(keys.filter((k) => [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].includes(baseLabel(k))).map(suffix)).forEach((sfx) => {
       onChange(CCS_DIFFERENCE_LABEL + sfx, "");
       onChange(CCS_RESULT_LABEL + sfx, "");
