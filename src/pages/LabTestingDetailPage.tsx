@@ -937,7 +937,8 @@ export default function LabTestingDetailPage() {
       const currentValues = phase === 2 ? valuesPhase2 : values;
       const previousVal = currentValues[resultKey(item.seq, param._id!)]?.[fieldLabel];
       const isBlank = (v: unknown) => v == null || String(v).trim() === '';
-      const targets = isSharedDailyAiField(fieldLabel)
+      // ค่าที่หน้าเว็บเติมให้เอง (autoFilled) ไม่กระจายไปตัวอย่างอื่น — แต่ละก้อนเติมเอง และไม่ให้ทับช่องที่ผู้ใช้กดล้างค่าไว้
+      const targets = isSharedDailyAiField(fieldLabel) && !options.autoFilled
         ? sameDrugItems.filter((candidate) => {
             if (candidate.seq === item.seq) return false;
             const existing = currentValues[resultKey(candidate.seq, param._id!)]?.[fieldLabel];
