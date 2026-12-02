@@ -17,7 +17,7 @@ const LabRequest = require('../models/LabRequest');
 const StandardTime = require('../models/StandardTime');
 const LabFreeAssign = require('../models/LabFreeAssign');
 const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } = require('../lib/petitionStatusLog');
-const { isLabAwaitingSgConfirmation } = require('../lib/sgConfirmation');
+const { isLabAwaitingSgConfirmation, labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
 const { refreshLabExpected } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
@@ -41,7 +41,7 @@ const {
   validatePetitionSubmission,
 } = require('../lib/petitionSubmissionRules');
 const { canEditWholePetition } = require('../lib/productionPetitionEdit');
-const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups } = require('../lib/sampleLabelNumber');
 const { sendProductionCancel } = require('../lib/productionCallback');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
@@ -940,6 +940,8 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       doc.qcCompletedBy = actor;
       if (doc.qcReturnNote) { doc.qcRedoExplanation = redoExplanation; doc.qcReturnNote = undefined; }
     } else {
+      const sgPending = labSgPendingItems(doc);
+      if (sgPending.length) return res.status(409).json({ error: { message: `${labSgPendingMessage(sgPending)} — QC ต้องยืนยันค่า ถพ. ก่อนบันทึกผล Lab`, code: 'SG_PENDING' } });
       if (doc.labReturnNote && !redoExplanation) {
         return badRequest(res, 'กรุณาอธิบายว่าทำใหม่อย่างไร (ถูกส่งกลับให้แก้)');
       }
@@ -994,6 +996,8 @@ router.post('/:id/lab-slip-complete', serializePetitionWrite(async (req, res) =>
     if (['approved', 'rejected'].includes(doc.status) || doc.labCompletedAt) {
       return res.status(409).json({ error: { message: 'บันทึกผล Lab ของคำร้องนี้แล้ว' } });
     }
+    const sgPending = labSgPendingItems(doc, itemSeqs);
+    if (sgPending.length) return res.status(409).json({ error: { message: `${labSgPendingMessage(sgPending)} — QC ต้องยืนยันค่า ถพ. ก่อนบันทึกผล Lab`, code: 'SG_PENDING' } });
     const slips = (doc.labCompletedSlips || []).filter((s) => s.slip !== slip);
     slips.push({ slip, itemSeqs, completedAt: new Date(), completedBy: actor });
     doc.labCompletedSlips = slips;
@@ -1519,17 +1523,44 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
     if (!['deliveringQC', 'sampleSent'].includes(before.status)) {
       return res.status(409).json({ error: { message: 'คำขอนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' } });
     }
+    const actor = req.body?.actor || 'system';
+    const deliveredBy = req.body?.deliveredBy?.name ? await resolveEmployeeActor(req.body.deliveredBy) : undefined;
+    const versionGuard = { ...q, status: before.status, __v: before.__v == null ? { $exists: false } : before.__v };
+    // คำขอที่มีหลายใบนำส่ง: ส่งทีละใบ (ใบ P + L ของ batch เดียวกันส่งพร้อมกัน) ครบทุกใบจึงนับว่าคำขอส่งแล้ว
+    const deliveryPlan = planLabelDelivery(before, req.body || {});
+    if (deliveryPlan?.error) return res.status(409).json({ error: { message: deliveryPlan.error, code: deliveryPlan.code } });
+    if (deliveryPlan) {
+      const now = new Date();
+      const push = { $push: { labelDeliveries: { $each: deliveryPlan.keys.map((key) => ({ key, sentAt: now, sentBy: actor, deliveredBy: deliveredBy?.name })) } } };
+      const set = {};
+      if (deliveredBy) set.deliveredBy = deliveredBy;
+      if (deliveryPlan.complete) { set.status = 'sampleSent'; set.sampleSentAt = now; }
+      const doc = await Petition.findOneAndUpdate(versionGuard, { ...(Object.keys(set).length ? { $set: set } : {}), ...push, $inc: { __v: 1 } }, { new: true });
+      if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
+      logAudit(doc, {
+        event: deliveryPlan.complete && before.status !== doc.status ? 'statusChanged' : 'updated',
+        fromStatus: before.status,
+        toStatus: doc.status,
+        actor,
+        note: `สแกนส่งตัวอย่าง ใบนำส่ง ${deliveryPlan.labels.join(', ')} (${deliveryPlan.sentCount}/${deliveryPlan.total})`,
+        metadata: { labelKeys: deliveryPlan.keys, labels: deliveryPlan.labels, partial: !deliveryPlan.complete },
+      });
+      return res.json(doc);
+    }
+    if (before.sampleSentAt && before.status === 'sampleSent' && (before.labelDeliveries ?? []).length) {
+      return res.status(409).json({ error: { message: 'ส่งตัวอย่างครบทุกใบนำส่งแล้ว', code: 'ALREADY_SENT' } });
+    }
     const update = { status: 'sampleSent' };
-    if (req.body?.deliveredBy?.name) update.deliveredBy = await resolveEmployeeActor(req.body.deliveredBy);
+    if (deliveredBy) update.deliveredBy = deliveredBy;
     if (!before.sampleSentAt) update.sampleSentAt = new Date();
-    const doc = await Petition.findOneAndUpdate({ ...q, status: before.status, __v: before.__v == null ? { $exists: false } : before.__v }, { $set: update, $inc: { __v: 1 } }, { new: true });
+    const doc = await Petition.findOneAndUpdate(versionGuard, { $set: update, $inc: { __v: 1 } }, { new: true });
     if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
     if (before.status !== doc.status) {
       logAudit(doc, {
         event: 'statusChanged',
         fromStatus: before.status,
         toStatus: doc.status,
-        actor: req.body?.actor || 'system',
+        actor,
         note: 'สแกนส่งตัวอย่าง',
       });
     }
@@ -1569,6 +1600,10 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     // คำขอที่มีหลายเลขป้ายต่อฝั่ง: รับทีละป้าย และนับว่าฝั่งนี้รับแล้วเมื่อครบทุกป้าย
     const labelPlan = planLabelReceipt(before, side, req.body || {});
     if (labelPlan?.error) return res.status(409).json({ error: { message: labelPlan.error } });
+    // ส่งทีละใบนำส่ง: รับได้เฉพาะใบที่สแกนส่งแล้ว
+    const receiveGroups = labelPlan ? labelPlan.keys.map((key, i) => ({ key, label: labelPlan.labels[i] })) : sideLabelGroups(before, side);
+    const notSent = undeliveredLabelKeys(before, receiveGroups.map((group) => group.key));
+    if (notSent.length) return res.status(409).json({ error: { message: `ป้าย ${receiveGroups.filter((group) => notSent.includes(group.key)).map((group) => group.label).join(', ')} ยังไม่ได้สแกนส่ง กรุณาส่งตัวอย่างก่อนรับ`, code: 'LABEL_NOT_SENT' } });
     const labelPush = labelPlan ? { $push: { labelReceipts: { $each: labelPlan.keys.map((key) => ({ key, side, receivedAt: now, receivedBy: actor })) } } } : {};
     const labelNote = labelPlan ? ` ป้าย ${labelPlan.labels.join(', ')} (${labelPlan.receivedCount}/${labelPlan.total})` : '';
     if (labelPlan && !labelPlan.complete) {
@@ -1662,7 +1697,7 @@ function labItems(doc) {
 }
 
 async function setLabSampleNumbers(doc, mappings) {
-  if (!doc.sampleSentAt) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
+  if (!doc.sampleSentAt && !(doc.labelDeliveries ?? []).length) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
   const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
   const items = labItems(doc);
   if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
@@ -2161,7 +2196,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;

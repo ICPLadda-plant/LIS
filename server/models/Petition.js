@@ -183,6 +183,12 @@ const PetitionSchema = new mongoose.Schema(
       type: [new mongoose.Schema({ key: String, side: { type: String, enum: ['qc', 'lab'] }, receivedAt: Date, receivedBy: String }, { _id: false })],
       default: undefined,
     },
+    // ส่งตัวอย่างทีละใบนำส่ง (คำขอที่มีหลายกลุ่ม batch): key = กลุ่มใน sampleLabelNumbers.groups
+    // sampleSentAt/status sampleSent ตั้งเมื่อส่งครบทุกใบ
+    labelDeliveries: {
+      type: [new mongoose.Schema({ key: String, sentAt: Date, sentBy: String, deliveredBy: String }, { _id: false })],
+      default: undefined,
+    },
     // Per-track completion ("บันทึกผล" pressed). Petition → success only when every
     // required track is done (QC always; Lab when there is a lab-batch item).
     labCompletedAt: Date,

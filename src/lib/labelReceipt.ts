@@ -89,6 +89,25 @@ export function sideLabelText(petition: Petition, side: SampleLabelSide): string
   return numbers?.year ? seq + '/' + String(numbers.year % 100).padStart(2, '0') : seq;
 }
 
+/** ใบนำส่งที่ต้องสแกนส่งทีละใบ (mirror server deliveryLabelGroups): ใบ P + L ของกลุ่มเดียวกันส่งพร้อมกัน — [] = ส่งทั้งคำร้องแบบเดิม */
+export type DeliveryLabel = { key: string; labels: string[]; sent: boolean };
+export function deliveryLabels(petition: Petition): DeliveryLabel[] {
+  const keys = new Map<string, string[]>();
+  for (const side of ['qc', 'lab'] as const) {
+    for (const label of sideLabels(petition, side)) keys.set(label.key, [...(keys.get(label.key) ?? []), label.label]);
+  }
+  if (keys.size < 2) return [];
+  const sent = new Set((petition.labelDeliveries ?? []).map((entry) => entry.key));
+  return (petition.sampleLabelNumbers?.groups ?? []).filter((group) => keys.has(group.key))
+    .map((group) => ({ key: group.key, labels: keys.get(group.key)!, sent: sent.has(group.key) }));
+}
+
+/** ใบนำส่งนี้สแกนส่งแล้วหรือยัง (คำร้องที่ส่งครบ/ส่งแบบทั้งคำร้องถือว่าส่งแล้ว) */
+export function isLabelKeyDelivered(petition: Petition, key: string): boolean {
+  if (petition.sampleSentAt || petition.status !== 'deliveringQC') return true;
+  return (petition.labelDeliveries ?? []).some((entry) => entry.key === key);
+}
+
 /** ป้ายของฝั่งนี้ที่ยังไม่รับ — ใช้ทำรายการเลือกตามเลขนำส่ง */
 export function pendingSideLabels(petition: Petition, side: SampleLabelSide): SideLabel[] {
   if (petition[side === 'qc' ? 'qcReceivedAt' : 'labReceivedAt']) return [];

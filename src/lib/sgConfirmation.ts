@@ -67,6 +67,27 @@ function labTrackStarted(petition: SgPetition): boolean {
 // ปิดการรอยืนยันค่า ถพ. — คำร้องที่ส่ง Lab ไป Lab ทันที ไม่ต้องรอ QC ยืนยันค่า ถพ.
 export const LAB_WAITS_FOR_SG_CONFIRMATION = false;
 
+/**
+ * ตัวอย่างที่ยังรอ QC ยืนยันค่า ถพ. — Lab รับงาน/กรอก/บันทึกร่างได้ แต่ยังส่งบันทึกผลและพิมพ์ใบคำนวณไม่ได้
+ * itemSeqs = จำกัดเฉพาะรายการ (บันทึกทีละใบนำส่ง); งาน R&D / ไม่มี track QC ไม่ต้องรอ
+ * mirror: server/lib/sgConfirmation.js labSgPendingItems
+ */
+export function labSgPendingItems<T extends SgItem & { seq?: number }>(
+  petition: (Pick<Petition, "submittedBy" | "routeTargets"> & { items?: T[] }) | null | undefined,
+  itemSeqs?: number[],
+): T[] {
+  if (!petition || !Array.isArray(petition.items)) return [];
+  if (isResearchAndDevelopmentPetition(petition) || !requiresQcTrack(petition)) return [];
+  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item));
+}
+
+/** ข้อความแจ้งเหตุที่ปุ่มส่งผล/พิมพ์ใบคำนวณใช้ไม่ได้ เช่น "รอยืนยันค่า ถพ.: ยา A (B1)" */
+export function labSgPendingMessage(items: SgItem[]): string {
+  if (!items.length) return "";
+  const names = items.map((item) => [item.commonName || item.sampleName, item.batchNo && `(${item.batchNo})`].filter(Boolean).join(" "));
+  return `${SG_PENDING_LABEL}: ${[...new Set(names)].join(", ")}`;
+}
+
 export function isLabAwaitingSgConfirmation(petition: SgPetition | null | undefined): boolean {
   if (!LAB_WAITS_FOR_SG_CONFIRMATION) return false;
   if (!petition || !Array.isArray(petition.items)) return false;

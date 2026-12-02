@@ -148,7 +148,8 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       }
 
       // Assignment is intentionally performed after Lab receives the sample.
-      if (found.assignedTo && (claimOnReceive || !isFullAccess) && !isAssignedTo(found.assignedTo, user)) {
+      // ช่วงมอบหมายอิสระ: Lab คนใดก็รับตัวอย่างได้ แม้งานถูก assign ให้คนอื่น (ไม่ claim ทับ)
+      if (found.assignedTo && !claimOnReceive && !isFullAccess && !isAssignedTo(found.assignedTo, user)) {
         setErrorMsg(`คุณไม่ได้ถูก assign งานนี้ (มอบหมายให้: ${found.assignedTo.name})`);
         setPhase('error');
         return;

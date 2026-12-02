@@ -213,7 +213,9 @@ describe("LabTestingDetailPage", () => {
   });
 
   it("prints the analysis calculation sheet with the current form value", async () => {
-    mockState.activeFixtures = { ...fixtures, results: [...fixtures.results, savedDensity] };
+    // ยาน้ำส่ง Lab+QC: QC ยืนยันค่า ถพ. แล้วจึงพิมพ์ใบคำนวณได้
+    const confirmed = { ...fixtures.petition, items: [{ ...fixtures.petition.items[0], sgConfirmedAt: "2026-07-13T02:00:00.000Z" }] } as Petition;
+    mockState.activeFixtures = { ...fixtures, petition: confirmed, results: [...fixtures.results, savedDensity] };
     render(<LabTestingDetailPage />);
 
     const label = await screen.findByText("เลขที่ Standard");
@@ -226,6 +228,18 @@ describe("LabTestingDetailPage", () => {
 
     const preview = screen.getByRole("region", { name: "ใบคำนวณผลวิเคราะห์" });
     expect(within(preview).getByText("03458")).toBeInTheDocument();
+  });
+
+  it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ปุ่มพิมพ์ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ.", async () => {
+    mockState.activeFixtures = { ...fixtures, results: [...fixtures.results, savedDensity] };
+    render(<LabTestingDetailPage />);
+
+    const label = await screen.findByText("เลขที่ Standard");
+    let box: HTMLElement | null = label.parentElement;
+    while (box && !box.querySelector("input")) box = box.parentElement;
+    expect(box!.querySelector("input")).not.toBeDisabled();
+    expect(screen.getByTestId("lab-sg-pending")).toHaveTextContent("รอยืนยันค่า ถพ.: ABAMECTIN 1.8% W/V EC (A1)");
+    expect(screen.getByRole("button", { name: "พิมพ์เอกสาร" })).toBeDisabled();
   });
 
   it("shows label-tolerance criteria and saved-by metadata beside the parameter field name", async () => {

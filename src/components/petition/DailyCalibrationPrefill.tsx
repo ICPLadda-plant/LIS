@@ -97,6 +97,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       const base = baseLabel(key);
       const value = String(values[key] ?? "").trim();
       if (seenRef.current[key] === value) return;
+      // ช่องที่เคยมีค่าแล้วถูกทำให้ว่าง (ปุ่มล้างค่าผล Lab / ลบเอง) = ผู้ใช้ตั้งใจล้าง → ห้ามเติมกลับ
+      if (!value && seenRef.current[key]) filledRef.current.add(key);
       seenRef.current[key] = value;
       if (!value || !DAILY_CALIBRATION_LABELS.includes(base)) return;
       const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
@@ -122,7 +124,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       if (range) value = String(range[bound]);
       else {
         const candidates = [drugKey(aiSubstanceFromKey(key)), isArea ? name : ""].filter(Boolean);
-        const pick = (s?: Slot) => candidates.map((c) => s?.bySubstance?.[c]).find(Boolean) ?? (isArea ? undefined : s?.any);
+        // ช่องที่แยกตามสาร (key มี ::สาร) ใช้ค่าของสารนั้นเท่านั้น ห้ามใช้ค่ารวม (any) ที่อาจมาจากสารอื่น
+        const pick = (s?: Slot) => candidates.map((c) => s?.bySubstance?.[c]).find(Boolean) ?? (isArea || aiSubstanceFromKey(key) ? undefined : s?.any);
         // ค่าที่กรอกบนหน้านี้ใหม่กว่าค่าจากเซิร์ฟเวอร์ที่โหลดไว้ตอนเปิดหน้า
         value = (local.day === todayKey() ? pick(local.slots[base]) : undefined) ?? pick(server[base]);
       }
