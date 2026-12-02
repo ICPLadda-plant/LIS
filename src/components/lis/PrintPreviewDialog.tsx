@@ -389,7 +389,11 @@ export default function PrintPreviewDialog({
       {/* ไม่ auto-focus ช่องแรก (เช่น ช่องเลือกเดือน) เพื่อไม่ให้ highlight ตอนเปิดหน้าพิมพ์ */}
       <DialogContent className={`${sizeClass} flex flex-col overflow-hidden`} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="shrink-0 gap-3">
-          <DialogTitle>{previewOnly ? "ตัวอย่างเอกสาร" : "ตัวอย่างก่อนพิมพ์"} — {title ?? meta?.label ?? docType}</DialogTitle>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <DialogTitle>{previewOnly ? "ตัวอย่างเอกสาร" : "ตัวอย่างก่อนพิมพ์"} — {title ?? meta?.label ?? docType}</DialogTitle>
+            {/* pr-8: เว้นที่ให้ปุ่มปิด (absolute right-4 top-4) ไม่ทับ */}
+            {headerActions && <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:pr-8">{headerActions}</div>}
+          </div>
           {previewOnly ? (
             <DialogDescription className="sr-only">ตรวจสอบรายละเอียดเอกสารก่อนดำเนินการ</DialogDescription>
           ) : (
@@ -426,7 +430,6 @@ export default function PrintPreviewDialog({
         <DialogFooter className="shrink-0 items-center gap-3 sm:justify-between">
           {previewOnly ? (
             <div className="ml-auto flex gap-2">
-              {headerActions}
               <Button variant="outline" onClick={() => onOpenChange(false)}>
                 ปิด
               </Button>
@@ -474,11 +477,10 @@ export default function PrintPreviewDialog({
                 {configured && <span className="break-all text-sm text-muted-foreground">→ {printerTarget}</span>}
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex gap-2">
                 <Button variant="outline" onClick={() => onOpenChange(false)}>
                   ปิด
                 </Button>
-                {headerActions}
                 <Button onClick={() => void handlePrint()} disabled={!configured || printing} className="gap-2">
                   <Printer className="h-4 w-4" />
                   {printing ? "กำลังพิมพ์..." : outputMode === "local" ? "พิมพ์จากเครื่องนี้" : outputMode === "server" ? "พิมพ์ผ่าน Server" : "พิมพ์"}
