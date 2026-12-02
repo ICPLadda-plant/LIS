@@ -363,7 +363,8 @@ router.get("/daily-calibration", async (req, res) => {
         const isArea = AREA_LABELS.includes(label) || CONTROL_LABELS.includes(label) || label === "เลขที่ Standard";
         // Area Inj ต่างกันตามสาร → ไม่มีค่า any ใช้ได้เฉพาะสาร/ชื่อสามัญเดียวกัน
         if (!isArea) slot.any = value;
-        const sub = (substance.trim() || (isArea ? String(doc.commonName ?? "").trim() : "")).toLowerCase();
+        // เทียบชื่อสารอย่างเดียว (ตัด % / สูตร / สี) ให้ตรงกับหน้าเว็บ
+        const sub = (substance.trim() || (isArea ? String(doc.commonName ?? "") : "")).split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, "");
         if (sub) slot.bySubstance[sub] = value;
       }
     }
