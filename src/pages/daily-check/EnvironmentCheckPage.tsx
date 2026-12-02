@@ -9,7 +9,6 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
 import { api, type EnvCheckRecord, type EnvHoliday, type LiveTempHum } from "@/lib/api";
 import { evaluateEnv, fmtRange, isReadingStale, type EnvRoom } from "@/lib/dailyCheckEnv";
@@ -54,7 +53,6 @@ const EnvironmentCheckPage = () => {
   const [typingField, setTypingField] = useState<string | null>(null);
   // วันที่ที่เลือกของแต่ละห้อง (ไม่ได้เลือก = วันนี้)
   const [roomDates, setRoomDates] = useState<Record<string, string>>({});
-  const [holidayDrafts, setHolidayDrafts] = useState<Record<string, string | undefined>>({});
   const today = todayStr();
   const dateOf = (slug: string) => roomDates[slug] ?? today;
   const otherDates = [...new Set(rooms.map((r) => dateOf(r.slug)))].filter((d) => d !== today);
@@ -98,15 +96,6 @@ const EnvironmentCheckPage = () => {
   const holidayFor = (slug: string): EnvHoliday | undefined =>
     holidayQueries[holidayDates.indexOf(dateOf(slug))]?.data?.find((h) => h.room === slug);
 
-  const holidayMutation = useMutation({
-    mutationFn: api.saveEnvHoliday,
-    onSuccess: (_d, vars) => {
-      toast.success("บันทึกวันหยุดแล้ว");
-      setHolidayDrafts((prev) => ({ ...prev, [vars.room]: undefined }));
-      queryClient.invalidateQueries({ queryKey: ["env-holidays"] });
-    },
-    onError: (err: Error) => toast.error(err.message || "บันทึกวันหยุดไม่สำเร็จ"),
-  });
   const cancelHolidayMutation = useMutation({
     mutationFn: api.deleteEnvHoliday,
     onSuccess: () => {
@@ -115,13 +104,6 @@ const EnvironmentCheckPage = () => {
     },
     onError: (err: Error) => toast.error(err.message || "ยกเลิกไม่สำเร็จ"),
   });
-
-  const saveHoliday = (room: EnvRoom) => {
-    const reason = holidayDrafts[room.slug]?.trim();
-    if (!reason) return toast.error("กรุณากรอกเหตุผล");
-    if (!user?.name) return toast.error("ไม่พบชื่อผู้ใช้งานปัจจุบัน");
-    holidayMutation.mutate({ room: room.slug, date: dateOf(room.slug), reason, recorder: user.name, recorderId: user.id });
-  };
 
   const { data: liveReadings = [] } = useQuery({
     queryKey: ["temphum", "live"],
@@ -302,7 +284,6 @@ const EnvironmentCheckPage = () => {
               const isToday = selectedDate === today;
               const sunday = isSunday(selectedDate);
               const holiday = holidayFor(room.slug);
-              const holidayDraft = holidayDrafts[room.slug];
               const todayRec = recordFor(room.slug);
               const canRecord = isToday && !!currentPeriod;
               const d = getDraft(room);
@@ -405,30 +386,6 @@ const EnvironmentCheckPage = () => {
                   <CardContent className="space-y-4">
                     {dateInput}
 
-                    <label className="flex items-center gap-2 text-sm">
-                      <Checkbox
-                        checked={holidayDraft !== undefined}
-                        onCheckedChange={(v) => setHolidayDrafts((prev) => ({ ...prev, [room.slug]: v ? "" : undefined }))}
-                      />
-                      วันหยุด / ไม่ได้ทำงาน
-                    </label>
-
-                    {holidayDraft !== undefined ? (
-                      <>
-                        <Textarea
-                          rows={2}
-                          aria-label="เหตุผลที่ไม่ได้ทำงาน"
-                          placeholder="ระบุเหตุผล เช่น วันหยุดนักขัตฤกษ์"
-                          value={holidayDraft}
-                          onChange={(e) => setHolidayDrafts((prev) => ({ ...prev, [room.slug]: e.target.value }))}
-                          className="text-sm"
-                        />
-                        <Button className="w-full gap-2" onClick={() => saveHoliday(room)} disabled={holidayMutation.isPending}>
-                          <CalendarOff className="w-4 h-4" /> บันทึกวันหยุด
-                        </Button>
-                      </>
-                    ) : (
-                    <>
                     {/* แหล่งค่า */}
                     {!showResult && isToday && (
                       <div className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
@@ -542,8 +499,6 @@ const EnvironmentCheckPage = () => {
                             ? "กำลังบันทึก..."
                             : "บันทึกผล"}
                       </Button>
-                    )}
-                    </>
                     )}
                   </CardContent>
                 </Card>
