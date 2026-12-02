@@ -331,8 +331,9 @@ router.get("/daily-calibration", async (req, res) => {
     const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
     // ใช้ enteredAt หรือ calibStamps: ผล %AI ของ Lab มักไม่มี enteredAt แต่มี stamp ของค่าประจำวัน
     // ผลเก่าที่แค่ถูกแก้ช่องอื่นวันนี้ (updatedAt) ต้องไม่ถูกนับเป็นค่าของวันนี้
-    const docs = await QCTestResult.find({ $or: [{ enteredAt: { $gte: dayStart } }, { "calibStamps.at": { $gte: dayStart } }] })
-      .sort({ enteredAt: 1, updatedAt: 1 }).select("values commonName petitionId itemSeq enteredAt calibStamps").limit(300).lean();
+    // ใช้ค่าที่กรอกล่าสุด (ไม่จำกัดเฉพาะวันนี้): ดึงผลที่มีค่าประจำวันล่าสุด 300 รายการ
+    const docs = await QCTestResult.find({ $or: [{ "calibStamps.0": { $exists: true } }, { enteredAt: { $exists: true } }] })
+      .sort({ updatedAt: -1 }).select("values commonName petitionId itemSeq enteredAt updatedAt calibStamps").limit(300).lean();
     // ผลฝั่ง Lab มักไม่ได้บันทึก commonName → ดึงจากรายการในคำร้องแทน
     const missingIds = [...new Set(docs.filter((d) => !d.commonName && d.petitionId).map((d) => String(d.petitionId)))]
       .filter((id) => mongoose.Types.ObjectId.isValid(id));
@@ -347,9 +348,8 @@ router.get("/daily-calibration", async (req, res) => {
       for (const [key, raw] of Object.entries(flattenLegacyDottedValues(doc.values) || {})) {
         const value = String(raw ?? "").trim();
         if (!value) continue;
-        if (isCalibLabel(key) && isStaleCalib(doc, key, dayStart)) continue;
         const stamp = (doc.calibStamps || []).find((s) => s.label === key);
-        entries.push({ doc, key, value, at: new Date(stamp?.at ?? doc.enteredAt ?? 0).getTime() });
+        entries.push({ doc, key, value, at: new Date(stamp?.at ?? doc.enteredAt ?? doc.updatedAt ?? 0).getTime() });
       }
     }
     entries.sort((a, b) => a.at - b.at);

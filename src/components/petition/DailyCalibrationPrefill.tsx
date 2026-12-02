@@ -47,6 +47,7 @@ function remember(label: string, substance: string, value: string, isArea: boole
 }
 
 // ช่องที่ผู้ใช้กดล้างค่าแล้ว จำไว้ในเครื่องเฉพาะวันนี้ เพื่อไม่ให้เติมค่าประจำวันกลับหลัง refresh/เข้าใหม่
+const CLEARABLE_LABELS = [CORRELATION_LABEL, ...AREA_LABELS, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CONTROL_SAMPLE_LABEL];
 const CLEARED_STORE = "lis.dailyPrefillCleared";
 function loadCleared(id: string): string[] {
   try {
@@ -145,7 +146,10 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   }, [server, version, keys, values]);
 
   // ล้างค่าประจำวันของก้อนนี้ให้กรอกใหม่ (ไม่เติมซ้ำ) ค่าที่กรอกใหม่จะถูกใช้กับก้อนถัดไป
+  const allKeys = keys;
   const clear = () => {
+    // ล้างเฉพาะช่องที่กรอกเอง — Control ช่วงต่ำสุด/สูงสุด และเลขที่ Standard ห้ามลบ
+    const keys = allKeys.filter((key) => CLEARABLE_LABELS.includes(baseLabel(key)));
     keys.forEach((key) => { filledRef.current.add(key); onChange(key, ""); });
     if (storageKey) saveCleared(storageKey, keys);
     // ลืมค่าที่จำไว้บนหน้า (ไม่ให้ดึงค่าเก่ากลับ) แล้วแจ้งก้อนอื่นในคำขอเดียวกันให้ไม่เติมช่องเหล่านี้ซ้ำ
@@ -164,7 +168,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     const areaSuffixes = new Set(keys.filter((k) => AREA_LABELS.includes(baseLabel(k))).map(suffix));
     areaDerivedKeys.filter(({ key }) => areaSuffixes.has(suffix(key))).forEach(({ key }) => onChange(key, ""));
   };
-  if (!keys.some((key) => String(values[key] ?? "").trim())) return null;
+  if (!keys.some((key) => CLEARABLE_LABELS.includes(baseLabel(key)) && String(values[key] ?? "").trim())) return null;
   return (
     <div className="flex justify-end">
       <Button
