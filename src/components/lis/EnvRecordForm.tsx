@@ -1,4 +1,5 @@
 import type { EnvCheckRecord, EnvHoliday } from "@/lib/api";
+import { Check } from "lucide-react";
 import { ddmmBE } from "@/lib/balanceControlExport";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { firstNameOnly, fmtTime } from "@/lib/dailyCheckFormat";
@@ -27,7 +28,7 @@ body { font-family: ${A4_PRINT_FONT_FAMILY}; margin: 0; color: #000; }
 .erf .erf-fill { border-bottom: 1px solid #000; text-align: center; padding: 0 6px; min-width: 70px; }
 .erf .erf-place { flex: 1; }
 .erf table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 2px solid #000; }
-.erf th, .erf td { border: 1px solid #000; text-align: center; vertical-align: middle; padding: 0 2px; font-size: 11pt; height: 26px; overflow-wrap: anywhere; }
+.erf th, .erf td { border: 1px solid #000; text-align: center; vertical-align: middle; padding: 0 2px; font-size: 14pt; height: 26px; overflow-wrap: anywhere; }
 .erf th { font-weight: 400; height: 30px; }
 .erf tr.erf-day td { border-top: 2px solid #000; }
 .erf tr.erf-off td { background: #d9d9d9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
@@ -56,16 +57,16 @@ export function groupEnvByDay(records: EnvCheckRecord[], holidays: Pick<EnvHolid
 }
 
 const mark = (r: EnvCheckRecord | undefined, s: "pass" | "fail", key: "tempStatus" | "humidityStatus") =>
-  r?.[key] === s ? "√" : "";
+  r?.[key] === s ? <Check aria-label="✓" className="mx-auto inline-block h-[1em] w-[1em]" strokeWidth={2} /> : null;
 
 const Cells = ({ r }: { r?: EnvCheckRecord }) => (
   <>
     <td>{r ? fmtTime(r.checkedAt) : ""}</td>
-    <td>{r?.temperature ?? ""}</td>
+    <td>{r?.temperature?.toFixed(1) ?? ""}</td>
     <td>{mark(r, "pass", "tempStatus")}</td>
     <td>{mark(r, "fail", "tempStatus")}</td>
     <td />
-    <td>{r?.humidity ?? ""}</td>
+    <td>{r?.humidity?.toFixed(1) ?? ""}</td>
     <td>{mark(r, "pass", "humidityStatus")}</td>
     <td>{mark(r, "fail", "humidityStatus")}</td>
     <td>{r ? firstNameOnly(r.recorder) : ""}</td>
