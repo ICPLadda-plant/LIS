@@ -69,10 +69,13 @@ describe("EnvironmentCheckPage", () => {
     expect(screen.queryByRole("tab", { name: /รายการบันทึก/ })).not.toBeInTheDocument();
   });
 
-  it("flags out-of-range temperature before humidity is filled", () => {
+  it("flags out-of-range temperature after leaving the field, even before humidity is filled", () => {
     renderPage();
     const temp = screen.getAllByPlaceholderText("เช่น 22.5")[0];
+    fireEvent.focus(temp);
     fireEvent.change(temp, { target: { value: "40" } });
+    expect(temp).not.toHaveAttribute("aria-invalid", "true");
+    fireEvent.blur(temp);
     expect(temp).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText(/เกินเกณฑ์/)).toBeInTheDocument();
   });

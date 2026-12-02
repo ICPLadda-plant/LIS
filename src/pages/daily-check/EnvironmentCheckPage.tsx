@@ -50,6 +50,8 @@ const EnvironmentCheckPage = () => {
       : "เปิด 08:00–12:00 และ 13:00–17:00";
 
   const [drafts, setDrafts] = useState<Record<string, EnvDraft>>({});
+  // ช่องที่กำลังพิมพ์อยู่ — ยังไม่ประเมินเกณฑ์จนกว่าจะออกจากช่อง (กรอกเลขครบก่อน)
+  const [typingField, setTypingField] = useState<string | null>(null);
   // วันที่ที่เลือกของแต่ละห้อง (ไม่ได้เลือก = วันนี้)
   const [roomDates, setRoomDates] = useState<Record<string, string>>({});
   const [holidayDrafts, setHolidayDrafts] = useState<Record<string, string | undefined>>({});
@@ -356,8 +358,8 @@ const EnvironmentCheckPage = () => {
                 );
               }
 
-              const tNum = parseFloat(d.temperature);
-              const hNum = parseFloat(d.humidity);
+              const tNum = typingField === room.slug + ":t" ? NaN : parseFloat(d.temperature);
+              const hNum = typingField === room.slug + ":h" ? NaN : parseFloat(d.humidity);
               // เช็กแยกทีละช่อง: กรอกช่องเดียวก็ต้องขึ้นแดงทันทีถ้าเกิน
               const ev = !showResult && (!isNaN(tNum) || !isNaN(hNum)) ? evaluateEnv(tNum, hNum, room) : null;
               const tempFail = !!ev && !isNaN(tNum) && ev.tempStatus === "fail";
@@ -457,6 +459,8 @@ const EnvironmentCheckPage = () => {
                         placeholder={showResult && todayRec ? String(todayRec.temperature) : "เช่น 22.5"}
                         value={d.temperature}
                         onChange={(e) => setField(room.slug, { temperature: e.target.value })}
+                        onFocus={() => setTypingField(room.slug + ":t")}
+                        onBlur={() => setTypingField(null)}
                         disabled={createMutation.isPending || !canRecord}
                         aria-invalid={liveEval?.tempStatus === "fail"}
                         className={`text-sm h-9 ${liveEval?.tempStatus === "fail" ? "border-red-500 focus-visible:ring-red-500" : ""}`}
@@ -474,6 +478,8 @@ const EnvironmentCheckPage = () => {
                         placeholder={showResult && todayRec ? String(todayRec.humidity) : "เช่น 55"}
                         value={d.humidity}
                         onChange={(e) => setField(room.slug, { humidity: e.target.value })}
+                        onFocus={() => setTypingField(room.slug + ":h")}
+                        onBlur={() => setTypingField(null)}
                         disabled={createMutation.isPending || !canRecord}
                         aria-invalid={liveEval?.humidityStatus === "fail"}
                         className={`text-sm h-9 ${liveEval?.humidityStatus === "fail" ? "border-red-500 focus-visible:ring-red-500" : ""}`}
