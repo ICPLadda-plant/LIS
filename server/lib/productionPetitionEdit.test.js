@@ -2,6 +2,7 @@ const {
   applyItemNotes,
   buildEditedItems,
   canEditWholePetition,
+  labSendDatesChanged,
   replaceProductionNote,
   routeTargetsForItems,
 } = require('./productionPetitionEdit');
@@ -97,3 +98,16 @@ describe('productionPetitionEdit', () => {
   });
 });
 
+describe('labSendDatesChanged', () => {
+  const lab = (seq, day) => ({ seq, sendToLab: true, labelSampledDate: day });
+  test('เปลี่ยนวันส่งตัวอย่าง Lab = เปลี่ยน', () => {
+    expect(labSendDatesChanged([lab(1, '2026-12-02')], [lab(1, '2026-12-03')])).toBe(true);
+  });
+  test('วันส่งเดิม หรือเปลี่ยนเฉพาะตัวอย่าง QC = ไม่เปลี่ยน', () => {
+    expect(labSendDatesChanged([lab(1, '2026-12-02')], [lab(1, '2026-12-02')])).toBe(false);
+    expect(labSendDatesChanged(
+      [lab(1, '2026-12-02'), { seq: 2, sendToLab: false, labelSampledDate: '2026-12-02' }],
+      [lab(1, '2026-12-02'), { seq: 2, sendToLab: false, labelSampledDate: '2026-12-04' }],
+    )).toBe(false);
+  });
+});

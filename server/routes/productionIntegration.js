@@ -12,6 +12,7 @@ const {
   applyItemNotes,
   buildEditedItems,
   canEditWholePetition,
+  labSendDatesChanged,
   routeTargetsForItems,
 } = require('../lib/productionPetitionEdit');
 
@@ -141,6 +142,7 @@ router.put('/petitions/:petitionNo', async (req, res) => {
     const before = { status: petition.status, __v: petition.__v };
     let update;
     let auditNote;
+    let unsetAssignee = false;
     if (mode === 'full') {
       if (!canEditWholePetition(petition)) {
         return res.status(409).json({ error: { message: 'รับตัวอย่างแล้ว แก้ไขได้เฉพาะหมายเหตุ' } });
@@ -169,6 +171,15 @@ router.put('/petitions/:petitionNo', async (req, res) => {
         update.sampledBy = employeeId ? { employeeId, name: sampledName } : { name: sampledName };
       }
       auditNote = 'Production แก้ไขคำขอก่อนรับตัวอย่าง: ' + items.map((it) => `#${it.seq} ${it.batchNo} ${it.labelQuantity || ''}`.trim()).join(', ');
+      // เปลี่ยนวันส่งตัวอย่าง Lab หลัง assign แล้ว = ล้างการ assign ให้กลับไปรอมอบหมายตามวันใหม่
+      // (ยังไม่รับตัวอย่าง จึงยังไม่มีใครเริ่มงาน)
+      const hadAssignment = Boolean(petition.assignedTo?.employeeId || petition.substanceAssignments?.length);
+      if (hadAssignment && labSendDatesChanged(petition.items, items)) {
+        update.substanceAssignments = [];
+        update.assignedMachines = [];
+        unsetAssignee = true;
+        auditNote += ` | เปลี่ยนวันส่ง: ยกเลิกการมอบหมาย ${petition.assignedTo?.name || ''} (กลับไปรอมอบหมาย)`.trimEnd();
+      }
     } else {
       const itemNotes = Array.isArray(req.body?.itemNotes) ? req.body.itemNotes : [];
       update = { items: applyItemNotes(petition.toObject().items, itemNotes, note) };
@@ -178,7 +189,7 @@ router.put('/petitions/:petitionNo', async (req, res) => {
     }
     const saved = await Petition.findOneAndUpdate(
       { _id: petition._id, status: before.status, __v: before.__v == null ? { $exists: false } : before.__v },
-      { $set: update, $inc: { __v: 1 } },
+      { $set: update, ...(unsetAssignee ? { $unset: { assignedTo: 1 } } : {}), $inc: { __v: 1 } },
       { new: true, runValidators: true },
     );
     if (!saved) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
