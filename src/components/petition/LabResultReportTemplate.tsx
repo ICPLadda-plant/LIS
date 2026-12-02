@@ -74,6 +74,12 @@ export const LAB_REPORT_CSS = `
 .lr-accr img { display: block; width: 55.67mm; height: 35.92mm; max-width: none; margin-top: -1.63mm; }
 .lr-hd-accr { position: relative; vertical-align: bottom; padding-top: 6mm !important; }
 .lr-foot-c { flex: 1; text-align: center; }
+/* ฟอร์ม FM-QP-07-08-001 มีผู้ลงนาม 3 คน + โลโก้รับรองสูง จึงบีบระยะให้เหลือที่ว่างกันล้นไปหน้า 2 */
+.lr-page-fm { padding-top: 8mm; padding-bottom: 8mm; }
+.lr-page-fm .lr-sign { margin-top: 4mm; }
+.lr-page-fm .lr-sign-gap { margin-top: 3mm; }
+.lr-page-fm .lr-note { margin-top: 3mm; }
+.lr-page-fm .lr-foot { margin-top: 2mm; }
 .lr-root h1,
 .lr-root h2,
 .lr-root h3,
@@ -228,7 +234,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
 
 function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accredited?: boolean }) {
   return (
-    <section className="lr-page">
+    <section className="lr-page lr-page-fm">
       {/* Header */}
       <table className="lr-tbl">
         <tbody className="lr-header">
