@@ -29,6 +29,7 @@ import { standardNumbersForSubstance } from "@/lib/standardInUse";
 import { useAuth } from "@/hooks/useAuth";
 import { normalizeRoles } from "@/lib/roles";
 import LabHeadEditAction from "@/components/lis/approval/LabHeadEditAction";
+import { labSgPendingItems, labSgPendingMessage } from "@/lib/sgConfirmation";
 
 const PHYSICAL_PARAMETER_NAME = "กายภาพ";
 
@@ -116,7 +117,9 @@ export default function LabResultDetailPage() {
       ).filter(hasCalculationData)
     : [];
   // พิมพ์ได้ทันทีที่ Lab ออกผล ไม่ต้องรอ QC อนุมัติ
-  const calcPrintable = Boolean(petition && (petition.labCompletedAt || petition.labApprovedAt) && calcPages.length > 0);
+  // QC ยังไม่ยืนยันค่า ถพ. → ยังพิมพ์ใบคำนวณไม่ได้
+  const sgPendingText = labSgPendingMessage(labSgPendingItems(petition));
+  const calcPrintable = Boolean(petition && (petition.labCompletedAt || petition.labApprovedAt) && calcPages.length > 0 && !sgPendingText);
   const hasPbz = calcPages.some(isPaclobutrazolPage);
 
   // รวมเอกสารพิมพ์ทั้งหมดไว้ในปุ่มเดียว ผู้ใช้เลือกจากชื่อและคำอธิบาย แทนการไล่อ่านหลายปุ่ม
@@ -143,14 +146,14 @@ export default function LabResultDetailPage() {
       ? [{
           key: "calculation",
           label: hasPbz ? "ใบคำนวณผล (แบบเดิม)" : "ใบคำนวณผล",
-          description: calcPrintable ? "ค่าดิบและการคำนวณสารสำคัญ" : "พิมพ์ได้หลัง Lab ออกผล",
+          description: calcPrintable ? "ค่าดิบและการคำนวณสารสำคัญ" : sgPendingText || "พิมพ์ได้หลัง Lab ออกผล",
           icon: Calculator,
           enabled: calcPrintable,
           open: () => setCalcVariant("default"),
         }, ...(hasPbz ? [{
           key: "calculationStandard",
           label: "ใบคำนวณผล (แบบมาตรฐาน)",
-          description: calcPrintable ? "รูปแบบเดียวกับใบคำนวณสารอื่น" : "พิมพ์ได้หลัง Lab ออกผล",
+          description: calcPrintable ? "รูปแบบเดียวกับใบคำนวณสารอื่น" : sgPendingText || "พิมพ์ได้หลัง Lab ออกผล",
           icon: Calculator,
           enabled: calcPrintable,
           open: () => setCalcVariant("standard"),

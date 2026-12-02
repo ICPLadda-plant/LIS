@@ -17,7 +17,7 @@ const LabRequest = require('../models/LabRequest');
 const StandardTime = require('../models/StandardTime');
 const LabFreeAssign = require('../models/LabFreeAssign');
 const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } = require('../lib/petitionStatusLog');
-const { isLabAwaitingSgConfirmation } = require('../lib/sgConfirmation');
+const { isLabAwaitingSgConfirmation, labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
 const { refreshLabExpected } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
@@ -940,6 +940,8 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       doc.qcCompletedBy = actor;
       if (doc.qcReturnNote) { doc.qcRedoExplanation = redoExplanation; doc.qcReturnNote = undefined; }
     } else {
+      const sgPending = labSgPendingItems(doc);
+      if (sgPending.length) return res.status(409).json({ error: { message: `${labSgPendingMessage(sgPending)} — QC ต้องยืนยันค่า ถพ. ก่อนบันทึกผล Lab`, code: 'SG_PENDING' } });
       if (doc.labReturnNote && !redoExplanation) {
         return badRequest(res, 'กรุณาอธิบายว่าทำใหม่อย่างไร (ถูกส่งกลับให้แก้)');
       }
@@ -994,6 +996,8 @@ router.post('/:id/lab-slip-complete', serializePetitionWrite(async (req, res) =>
     if (['approved', 'rejected'].includes(doc.status) || doc.labCompletedAt) {
       return res.status(409).json({ error: { message: 'บันทึกผล Lab ของคำร้องนี้แล้ว' } });
     }
+    const sgPending = labSgPendingItems(doc, itemSeqs);
+    if (sgPending.length) return res.status(409).json({ error: { message: `${labSgPendingMessage(sgPending)} — QC ต้องยืนยันค่า ถพ. ก่อนบันทึกผล Lab`, code: 'SG_PENDING' } });
     const slips = (doc.labCompletedSlips || []).filter((s) => s.slip !== slip);
     slips.push({ slip, itemSeqs, completedAt: new Date(), completedBy: actor });
     doc.labCompletedSlips = slips;

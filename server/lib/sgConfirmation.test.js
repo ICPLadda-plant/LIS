@@ -38,3 +38,14 @@ test('reads the ถพ. value and temperature from the chosen entry', () => {
   assert.deepEqual(readSgReading({ values: { __formEntryIndex: 1 }, entries: [{ 'ค่าถพ.': 1 }, { 'ค่าถพ.::A': '1.100', 'อุณหภูมิ': '' }] }), { value: '1.100', temperature: '' });
   assert.deepEqual(readSgReading(null), { value: '', temperature: '' });
 });
+
+test('labSgPendingItems: ยาน้ำส่งทั้ง Lab+QC ที่ยังไม่ยืนยัน ถพ. ต้องรอ; ยืนยันแล้ว/ส่ง Lab อย่างเดียว/GR/R&D ไม่รอ', () => {
+  const { labSgPendingItems, labSgPendingMessage } = require('./sgConfirmation');
+  const gr = { seq: 2, commonName: 'CARBOFURAN 3% GR', batchNo: 'G1', sendToLab: true, sendToQc: true };
+  const labOnly = { ...waterItem, seq: 3, sendToQc: false };
+  assert.deepEqual(labSgPendingItems(petition({ items: [waterItem, gr, labOnly] })).map((i) => i.seq), [1]);
+  assert.deepEqual(labSgPendingItems(petition({ items: [{ ...waterItem, sgConfirmedAt: new Date() }] })), []);
+  assert.deepEqual(labSgPendingItems(petition({ submittedBy: { department: 'R&D' } })), []);
+  assert.deepEqual(labSgPendingItems(petition({ items: [waterItem, gr] }), [2]), []);
+  assert.match(labSgPendingMessage([waterItem]), /^รอยืนยันค่า ถพ\.: CYPERMETHRIN 25% W\/V EC \(26S-CYP-001\)$/);
+});

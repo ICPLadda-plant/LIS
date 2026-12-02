@@ -59,7 +59,7 @@ import { createResultAutosaveQueue, currentSampleResults, pendingAdditionalSampl
 import { useItemGroupMembership } from '@/hooks/useItemGroupMembership';
 import { isResearchAndDevelopmentPetition, mergeQcLabDuplicateItems, shouldSendItemToLab, shouldSendItemToQc } from '@/lib/petitionRouting';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
-import { isForcedWwReportingItem, isWaterFormulationItem } from '@/lib/sgConfirmation';
+import { isForcedWwReportingItem, isWaterFormulationItem, labSgPendingItems, labSgPendingMessage, SG_PENDING_LABEL } from '@/lib/sgConfirmation';
 import {
   type Petition,
   type AdditionalSampleRequest,
@@ -1369,12 +1369,16 @@ export default function LabTestingDetailPage() {
   const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? routedLabItem ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
+  // QC ยังไม่ยืนยันค่า ถพ.: กรอก/บันทึกร่างได้ แต่ส่งบันทึกผลและพิมพ์ใบคำนวณไม่ได้
+  const sgPendingAll = labSgPendingItems(petition, labItems.map((it) => Number(it.seq)));
+  const sgPendingSlip = multiSlip ? labSgPendingItems(petition, activeSlipItems.map((it) => Number(it.seq))) : sgPendingAll;
+  const sgPendingText = labSgPendingMessage(sgPendingAll);
   const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
     && activeSlipItems.every((item) => canEditItem(item) && matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
     && validate(activeSlipItems).length === 0;
 
   const handleSaveSlip = async () => {
-    if (pendingSample || submitting || !canSaveSlip) return;
+    if (pendingSample || submitting || !canSaveSlip || sgPendingSlip.length) return;
     const ok = await confirm({
       title: `ยืนยันบันทึกผลใบนำส่ง ${activeSlip}`,
       description: 'หลังบันทึกแล้วจะแก้ไขผลของใบนี้ไม่ได้ ใบนำส่งอื่นยังกรอกต่อได้ตามปกติ',
@@ -1445,6 +1449,7 @@ export default function LabTestingDetailPage() {
 
   const handleSubmitResult = async () => {
     if (!hasAllLabOwnedParams || pendingDensity || pendingSample || submitting || additionalSampleOpen || loadedResultsKey !== resultsKey) return;
+    if (sgPendingAll.length) { toast.error(sgPendingText); return; }
     const missing = validate();
     if (missing.length > 0) {
       toast.error('กรอกข้อมูลไม่ครบ', {
@@ -1556,10 +1561,13 @@ export default function LabTestingDetailPage() {
                 ผู้นำส่ง: {petition.submittedBy?.name ?? '-'}
                 {labReceivedBy(petition) && ` · ผู้รับงาน: ${labReceivedBy(petition)}`}
               </span>
+              {sgPendingText && (
+                <span data-testid="lab-sg-pending" className="text-sm font-medium text-amber-700">{sgPendingText}</span>
+              )}
               {calculationPages.some(isPaclobutrazolPage) ? (
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="primary-outline" className="gap-2">
+                    <Button type="button" variant="primary-outline" className="gap-2" disabled={sgPendingAll.length > 0} title={sgPendingText || undefined}>
                       <Printer className="h-4 w-4" />
                       พิมพ์เอกสาร
                       <ChevronDown className="h-4 w-4" />
@@ -1576,7 +1584,8 @@ export default function LabTestingDetailPage() {
                   type="button"
                   variant="primary-outline"
                   className="gap-2"
-                  disabled={calculationPages.length === 0}
+                  disabled={calculationPages.length === 0 || sgPendingAll.length > 0}
+                  title={sgPendingText || undefined}
                   onClick={() => setCalculationVariant('default')}
                 >
                   <Printer className="h-4 w-4" />
@@ -2711,11 +2720,13 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
               <Button
                 variant={isComplete || canSaveSlip ? 'primary' : 'outline'}
                 onClick={isComplete ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
-                disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}
+                disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey
+                  || (isComplete && sgPendingAll.length > 0) || (!isComplete && canSaveSlip && sgPendingSlip.length > 0)}
+                title={(isComplete && sgPendingAll.length) || (!isComplete && canSaveSlip && sgPendingSlip.length) ? sgPendingText : undefined}
                 className="gap-2"
               >
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-                {isComplete || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
+                {(isComplete && sgPendingAll.length) || (!isComplete && canSaveSlip && sgPendingSlip.length) ? SG_PENDING_LABEL : isComplete || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
               </Button>
               )}
               </>
