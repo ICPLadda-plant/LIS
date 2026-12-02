@@ -609,7 +609,7 @@ const EnvironmentCheckPage = () => {
               value={formMonth}
               max={currentMonthStr()}
               onChange={(e) => e.target.value && setFormMonth(e.target.value)}
-              className="h-10 w-52 text-base"
+              className="h-12 w-64 border-2 border-primary bg-primary/10 text-xl font-semibold text-primary md:text-xl"
             />
           }
         >
