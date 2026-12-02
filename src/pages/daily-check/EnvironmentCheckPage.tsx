@@ -370,7 +370,7 @@ const EnvironmentCheckPage = () => {
                           </Badge>
                         )}
                         <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setFormRoom(room)}>
-                          <FileText className="w-3.5 h-3.5" /> แบบฟอร์ม
+                        <FileText className="w-3.5 h-3.5" /> ปริ้น
                         </Button>
                       </div>
                     </div>
