@@ -130,10 +130,21 @@ function routeTargetsForItems(items) {
   return items.some((item) => item.sendToLab === true) ? ['lab'] : [];
 }
 
+// วันส่งของตัวอย่าง Lab เปลี่ยนไหม (เทียบตามลำดับรายการ) — เปลี่ยน = การ assign เดิมใช้ไม่ได้ ต้องกลับไปรอมอบหมาย
+function labSendDatesChanged(previousItems, nextItems) {
+  const days = (items) => (Array.isArray(items) ? items : [])
+    .filter((item) => item.sendToLab === true)
+    .map((item) => `${item.seq}:${text(item.labelSampledDate).slice(0, 10)}`)
+    .sort()
+    .join('|');
+  return days(previousItems) !== days(nextItems);
+}
+
 module.exports = {
   applyItemNotes,
   buildEditedItems,
   canEditWholePetition,
+  labSendDatesChanged,
   petitionReceived,
   replaceProductionNote,
   routeTargetsForItems,

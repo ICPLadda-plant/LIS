@@ -1,12 +1,34 @@
-import type { Petition, QCTestResult } from '@/types/petition.types';
+import type { Petition, PetitionItem, QCTestResult } from '@/types/petition.types';
 import type { LabRequest } from '@/types/labRequest.types';
 import type { ParameterItem } from '@/lib/api';
-import { buildApprovalGroups } from '@/lib/qcApprovalRows';
+import { buildApprovalGroups, type ApprovalItemGroup } from '@/lib/qcApprovalRows';
 import { buildLabReportPages, type LabReportPage } from '@/lib/labReport';
+import { shouldSendItemToQc } from '@/lib/petitionRouting';
 
 const PHYSICAL_PARAMETER_NAME = 'กายภาพ';
 // ค่า ถพ. (QC ที่แชร์ให้ Lab) ต้องเข้ารายงานเพื่อแสดง Density
 const isDensityParam = (p: ParameterItem) => p.scope === 'qc' && p.shareWithLab === true && /ถ\.?\s*พ|density/i.test(p.name ?? '');
+
+const sameSampleKey = (item: PetitionItem) => {
+  const batch = (item.batchNo ?? '').trim().toLowerCase();
+  return batch ? `${batch}|${(item.commonName ?? item.sampleName ?? '').trim().toLowerCase()}` : '';
+};
+
+// batch เดียวที่ฝ่ายผลิตแยกเป็นรายการส่ง QC (QC กรอกค่า ถพ.) กับรายการส่ง Lab อย่างเดียว:
+// รายการ Lab ไม่มีพารามิเตอร์/ผล ถพ. ของตัวเอง → ยืมกลุ่ม ถพ. จากรายการส่ง QC ที่ batch + ชื่อยาเดียวกัน
+// (หน้ากรอกผล Lab ยืมแบบเดียวกันใน LabTestingDetailPage.withSiblingDensityResults)
+function withSiblingDensity(petition: Petition, groups: ApprovalItemGroup[]): ApprovalItemGroup[] {
+  const items = petition.items ?? [];
+  const isDensityGroup = (name: string) => /ถ\.?\s*พ|density/i.test(name);
+  return groups.map((group) => {
+    const item = items.find((it) => it.seq === group.seq);
+    if (!item || shouldSendItemToQc(item) || group.params.some((p) => isDensityGroup(p.parameterName))) return group;
+    const key = sameSampleKey(item);
+    const source = key ? items.find((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key) : undefined;
+    const density = source && groups.find((g) => g.seq === source.seq)?.params.filter((p) => isDensityGroup(p.parameterName));
+    return density?.length ? { ...group, params: [...group.params, ...density] } : group;
+  });
+}
 
 /**
  * รวม 3 ขั้นสร้าง "ผลวิเคราะห์ Lab" ให้เป็น code path เดียว: กรอง parameter เฉพาะฝั่ง Lab
@@ -25,6 +47,6 @@ export function buildLabResultReportPages(input: {
     || parameter.name?.trim() === PHYSICAL_PARAMETER_NAME
     || isDensityParam(parameter)
   ));
-  const groups = buildApprovalGroups(petition, labParams, qcResults, groupMembership);
+  const groups = withSiblingDensity(petition, buildApprovalGroups(petition, labParams, qcResults, groupMembership));
   return buildLabReportPages(petition, labRequests, groups);
 }

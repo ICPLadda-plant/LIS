@@ -1,0 +1,53 @@
+import { describe, expect, it } from 'vitest';
+import type { ParameterItem } from '@/lib/api';
+import type { Petition, QCTestResult } from '@/types/petition.types';
+import { buildLabResultReportPages } from './labResultReport';
+import { buildChemAnalysisSheets } from './chemAnalysisReport';
+
+// โครงเดียวกับ P-2611-0213 / ใบนำส่ง L171/69: batch เดียวแยกเป็นรายการส่ง QC (QC กรอกค่า ถพ.)
+// กับรายการส่ง Lab อย่างเดียว (Lab กรอก %AI) — ใบรายงานผลการวิเคราะห์ของรายการ Lab ต้องได้ ถ.พ.
+const name = 'GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)';
+const petition = {
+  _id: 'p1', petitionNo: 'P-2611-0213', dept: 'production', status: 'inProgress',
+  labApprovedAt: '2026-12-02T04:28:45.756Z', labReceivedAt: '2026-12-02T02:09:18.108Z',
+  submittedBy: { name: 'ผู้ส่ง', department: 'ผลิต 3', submittedAt: '2026-11-30T10:51:39.097Z' },
+  items: [
+    { seq: 1, sampleName: name, commonName: name, batchNo: '26S-GFSAM-15SL-LO-111', sendToLab: false, sendToQc: true },
+    { seq: 2, sampleName: name, commonName: name, batchNo: '26S-GFSAM-15SL-LO-111', sampleId: '3624', sendToLab: true, sendToQc: false },
+    { seq: 3, sampleName: name, commonName: name, batchNo: '26S-GFSAM-15SL-LO-112', sendToLab: false, sendToQc: true },
+  ],
+  createdAt: '2026-11-30T10:51:39.097Z', updatedAt: '2026-12-02T04:28:45.756Z',
+} as unknown as Petition;
+
+const parameters = [
+  { _id: 'sg', name: 'ค่า ถพ.', scope: 'qc', shareWithLab: true, applyAll: true, multiEntry: true,
+    valueFields: [{ label: 'อุณหภูมิ', type: 'float' }, { label: 'ค่าถพ.', type: 'float' }] },
+  { _id: 'ai', name: '%AI', scope: 'lab', applyAll: true, valueFields: [{ label: '%AI', type: 'float', unit: '%' }] },
+] as unknown as ParameterItem[];
+
+const results = [
+  { petitionId: 'p1', itemSeq: 1, parameterId: 'sg', values: {}, entries: [{ 'อุณหภูมิ': 30.03, 'ค่าถพ.': 1.06 }] },
+  { petitionId: 'p1', itemSeq: 2, parameterId: 'ai', values: { '%AI': '15.17' } },
+  { petitionId: 'p1', itemSeq: 3, parameterId: 'sg', values: {}, entries: [{ 'อุณหภูมิ': 30, 'ค่าถพ.': 1.059 }] },
+] as unknown as QCTestResult[];
+
+const sheetFor = (qcResults: QCTestResult[]) => {
+  const pages = buildLabResultReportPages({ petition, labRequests: [], parameters, qcResults, groupMembership: new Map() });
+  return buildChemAnalysisSheets(petition, pages)[0];
+};
+
+describe('lab report ถ.พ. for a batch split into a QC item and a Lab-only item', () => {
+  it('fills ถ.พ. from the QC item of the same batch, not from another batch', () => {
+    expect(sheetFor(results).lab.samples[0]).toMatchObject({ batchNo: '26S-GFSAM-15SL-LO-111', sg: '1.060 g/cm³', ai: ['15.17'] });
+  });
+
+  it('leaves ถ.พ. blank when no QC item shares the batch', () => {
+    const noSibling = results.filter((r) => r.itemSeq !== 1);
+    const pages = buildLabResultReportPages({
+      petition: { ...petition, items: petition.items!.filter((it) => it.seq !== 1) } as Petition,
+      labRequests: [], parameters, qcResults: noSibling, groupMembership: new Map(),
+    });
+    const sheet = buildChemAnalysisSheets({ ...petition, items: petition.items!.filter((it) => it.seq !== 1) } as Petition, pages)[0];
+    expect(sheet.lab.samples[0]).toMatchObject({ batchNo: '26S-GFSAM-15SL-LO-111', sg: '' });
+  });
+});
