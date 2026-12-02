@@ -61,11 +61,11 @@ const mark = (r: EnvCheckRecord | undefined, s: "pass" | "fail", key: "tempStatu
 const Cells = ({ r }: { r?: EnvCheckRecord }) => (
   <>
     <td>{r ? fmtTime(r.checkedAt) : ""}</td>
-    <td>{r?.temperature ?? ""}</td>
+    <td>{r?.temperature?.toFixed(1) ?? ""}</td>
     <td>{mark(r, "pass", "tempStatus")}</td>
     <td>{mark(r, "fail", "tempStatus")}</td>
     <td />
-    <td>{r?.humidity ?? ""}</td>
+    <td>{r?.humidity?.toFixed(1) ?? ""}</td>
     <td>{mark(r, "pass", "humidityStatus")}</td>
     <td>{mark(r, "fail", "humidityStatus")}</td>
     <td>{r ? firstNameOnly(r.recorder) : ""}</td>
