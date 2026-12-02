@@ -1,4 +1,5 @@
 import type { EnvCheckRecord, EnvHoliday } from "@/lib/api";
+import { Check } from "lucide-react";
 import { ddmmBE } from "@/lib/balanceControlExport";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { firstNameOnly, fmtTime } from "@/lib/dailyCheckFormat";
@@ -56,7 +57,7 @@ export function groupEnvByDay(records: EnvCheckRecord[], holidays: Pick<EnvHolid
 }
 
 const mark = (r: EnvCheckRecord | undefined, s: "pass" | "fail", key: "tempStatus" | "humidityStatus") =>
-  r?.[key] === s ? "√" : "";
+  r?.[key] === s ? <Check aria-label="✓" className="mx-auto inline-block h-[1.1em] w-[1.1em]" strokeWidth={3} /> : null;
 
 const Cells = ({ r }: { r?: EnvCheckRecord }) => (
   <>
