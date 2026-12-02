@@ -103,7 +103,7 @@ export default function LabResultDetailPage() {
   const reportPages = useMemo(() => labReportPagesWithResults(pages), [pages]);
   const report = <LabResultReportTemplate pages={reportPages} />;
   const labResultPrintable = petition ? canPrintLabResult(petition) && reportPages.length > 0 : false;
-  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, pages) : []), [petition, pages]);
+  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, pages, results) : []), [petition, pages, results]);
   const chemReportPrintable = petition ? canPrintChemAnalysisReport(petition) && chemSheets.length > 0 : false;
   // ใบคำนวณใช้ได้ทุกสาร: หัวกระดาษจากหน้ารายงาน แต่ค่าดิบ (Area Inj / % Sample) มาจาก groups
   // ของหน้านี้ ซึ่งเปิด includeResultOnlyFields — รายงาน Lab ปกติไม่มีแถวเหล่านี้

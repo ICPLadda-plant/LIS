@@ -1,8 +1,8 @@
-import type { EnvCheckRecord } from "@/lib/api";
+import type { EnvCheckRecord, EnvHoliday } from "@/lib/api";
 import { ddmmBE } from "@/lib/balanceControlExport";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { firstNameOnly, fmtTime } from "@/lib/dailyCheckFormat";
-import type { EnvRoom } from "@/lib/dailyCheckEnv";
+import { fmtRange, type EnvRoom } from "@/lib/dailyCheckEnv";
 import { getDailyCheckPeriod } from "@/lib/dailyCheckPeriod";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
@@ -11,7 +11,7 @@ import { A4_PRINT_FONT_FAMILY, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printC
 
 export const ENV_FORM_CODE = "FM-QP-06-03-002-R00 (01/06/65)";
 export const ENV_FORM_TITLE = "บันทึกการตรวจวัดอุณหภูมิและความชื้น";
-const DAYS_PER_PAGE = 15;
+const DAYS_PER_PAGE = 13;
 
 export const ENV_RECORD_FORM_CSS = `
 @page { size: A4 portrait; margin: 0; }
@@ -20,7 +20,8 @@ body { font-family: ${A4_PRINT_FONT_FAMILY}; margin: 0; color: #000; }
 .erf { color: #000; background: #fff; display: flex; flex-direction: column; width: 196mm; min-height: 281mm; margin: 7mm auto 0; font-size: 12pt; line-height: 1.1; padding: 6px 4px; break-inside: avoid; }
 .erf + .erf { break-before: page; }
 .erf .erf-head { position: relative; display: flex; align-items: center; justify-content: center; min-height: 56px; }
-.erf .erf-head img { position: absolute; left: 0; top: 0; height: 52px; width: auto; }
+.erf .erf-logo { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; align-items: center; font-size: 8pt; }
+.erf .erf-logo img { height: 46px; width: auto; }
 .erf .erf-head h1 { margin: 0; font-size: 17pt; font-weight: ${A4_PRINT_HEADING_FONT_WEIGHT}; }
 .erf .erf-info { display: flex; align-items: end; gap: 6px; margin: 14px 0 18px; font-size: 12pt; }
 .erf .erf-fill { border-bottom: 1px solid #000; text-align: center; padding: 0 6px; min-width: 70px; }
@@ -29,19 +30,22 @@ body { font-family: ${A4_PRINT_FONT_FAMILY}; margin: 0; color: #000; }
 .erf th, .erf td { border: 1px solid #000; text-align: center; vertical-align: middle; padding: 0 2px; font-size: 11pt; height: 26px; overflow-wrap: anywhere; }
 .erf th { font-weight: 400; height: 30px; }
 .erf tr.erf-day td { border-top: 2px solid #000; }
+.erf tr.erf-off td { background: #d9d9d9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .erf .erf-sign { border: 2px solid #000; border-top: 0; padding: 18px 4px 6px; font-size: 12pt; }
 .erf .erf-sign-row { display: flex; justify-content: space-between; }
 .erf .erf-sign span.erf-line { display: inline-block; border-bottom: 1px solid #000; min-width: 220px; }
 .erf .erf-foot { display: flex; justify-content: space-between; margin-top: auto; padding-top: 10px; font-size: 10pt; }
 `;
 
-type DayRow = { date: string; morning?: EnvCheckRecord; afternoon?: EnvCheckRecord };
+type DayRow = { date: string; morning?: EnvCheckRecord; afternoon?: EnvCheckRecord; offReason?: string };
 
-/** จัดบันทึกเป็นรายวัน วันละ 2 แถว (เช้า/บ่าย) ใช้ค่าล่าสุดของแต่ละรอบ */
-export function groupEnvByDay(records: EnvCheckRecord[]): DayRow[] {
+/** จัดบันทึกเป็นรายวัน วันละ 2 แถว (เช้า/บ่าย) ใช้ค่าล่าสุดของแต่ละรอบ; วันหยุดเป็นแถวว่างสีเทา */
+export function groupEnvByDay(records: EnvCheckRecord[], holidays: Pick<EnvHoliday, "date" | "reason">[] = []): DayRow[] {
   const byDate = new Map<string, DayRow>();
+  for (const h of holidays) byDate.set(h.date, { date: h.date, offReason: h.reason });
   const sorted = [...records].sort((a, b) => a.checkedAt.localeCompare(b.checkedAt));
   for (const r of sorted) {
+    if (byDate.get(r.date)?.offReason) continue;
     const period = r.period ?? getDailyCheckPeriod(r.checkedAt);
     if (period !== "morning" && period !== "afternoon") continue;
     const row = byDate.get(r.date) ?? { date: r.date };
@@ -70,12 +74,13 @@ const Cells = ({ r }: { r?: EnvCheckRecord }) => (
 );
 
 interface Props {
-  room: Pick<EnvRoom, "label" | "tempMin" | "tempMax" | "humidityMax">;
+  room: Pick<EnvRoom, "label" | "tempMin" | "tempMax" | "humidityMin" | "humidityMax">;
   records: EnvCheckRecord[];
+  holidays?: Pick<EnvHoliday, "date" | "reason">[];
 }
 
-export default function EnvRecordForm({ room, records }: Props) {
-  const days = groupEnvByDay(records);
+export default function EnvRecordForm({ room, records, holidays }: Props) {
+  const days = groupEnvByDay(records, holidays);
   const pages: DayRow[][] = [];
   for (let i = 0; i < days.length; i += DAYS_PER_PAGE) pages.push(days.slice(i, i + DAYS_PER_PAGE));
   if (pages.length === 0) pages.push([]);
@@ -87,17 +92,20 @@ export default function EnvRecordForm({ room, records }: Props) {
         return (
           <section key={pageIndex} className="erf bg-white text-black" style={{ width: "756px" }}>
             <header className="erf-head">
-              <img src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
+              <div className="erf-logo">
+                <img src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
+                <span>บริษัท ไอ ซี พี ลัดดา จำกัด</span>
+              </div>
               <h1>{ENV_FORM_TITLE}</h1>
             </header>
             <div className="erf-info">
               <span>สถานที่ :</span>
               <span className="erf-fill erf-place">{room.label}</span>
               <span>อุณหภูมิที่ควบคุม :</span>
-              <span className="erf-fill">{room.tempMin} – {room.tempMax}</span>
+              <span className="erf-fill">{fmtRange(room.tempMin, room.tempMax)}</span>
               <span>°C</span>
               <span>ความชื้นที่ควบคุม :</span>
-              <span className="erf-fill">≤ {room.humidityMax}</span>
+              <span className="erf-fill">{fmtRange(room.humidityMin, room.humidityMax)}</span>
               <span>%RH</span>
             </div>
             <table>
@@ -119,7 +127,14 @@ export default function EnvRecordForm({ room, records }: Props) {
                 <tr><th>Pass</th><th>Fail</th><th>Pass</th><th>Fail</th></tr>
               </thead>
               <tbody>
-                {rows.flatMap((day, i) => [
+                {rows.flatMap((day, i) => day?.offReason ? [
+                  <tr key={`${i}-m`} className="erf-day erf-off">
+                    <td rowSpan={2}>{ddmmBE(day.date)}</td>
+                    <td colSpan={9} rowSpan={2} />
+                    <td rowSpan={2}>{day.offReason}</td>
+                  </tr>,
+                  <tr key={`${i}-a`} className="erf-off" />,
+                ] : [
                   <tr key={`${i}-m`} className="erf-day">
                     <td rowSpan={2}>{day ? ddmmBE(day.date) : ""}</td>
                     <Cells r={day?.morning} />

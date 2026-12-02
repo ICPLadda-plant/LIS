@@ -1,17 +1,18 @@
 import { useMemo, useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Thermometer, Droplets, CheckCircle2, Clock, RotateCcw,
-  Radio, FileText,
+  Radio, FileText, CalendarOff,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import { api, type EnvCheckRecord, type LiveTempHum } from "@/lib/api";
-import { evaluateEnv, isReadingStale, type EnvRoom } from "@/lib/dailyCheckEnv";
+import { api, type EnvCheckRecord, type EnvHoliday, type LiveTempHum } from "@/lib/api";
+import { evaluateEnv, fmtRange, isReadingStale, type EnvRoom } from "@/lib/dailyCheckEnv";
 import { getCurrentDailyCheckPeriod, getDailyCheckPeriod, getDailyCheckPeriodLabel } from "@/lib/dailyCheckPeriod";
 import { useAuth } from "@/context/AuthContext";
 import { useEnvRooms } from "@/hooks/useEnvRooms";
@@ -33,6 +34,7 @@ const todayStr = () => {
 };
 const fmtTime = (iso: string) => formatTime(iso);
 const emptyDraft = (): EnvDraft => ({ temperature: "", humidity: "", note: "" });
+const isSunday = (date: string) => new Date(`${date}T00:00:00`).getDay() === 0;
 
 const EnvironmentCheckPage = () => {
   const { user } = useAuth();
@@ -48,6 +50,12 @@ const EnvironmentCheckPage = () => {
       : "เปิด 08:00–12:00 และ 13:00–17:00";
 
   const [drafts, setDrafts] = useState<Record<string, EnvDraft>>({});
+  // วันที่ที่เลือกของแต่ละห้อง (ไม่ได้เลือก = วันนี้)
+  const [roomDates, setRoomDates] = useState<Record<string, string>>({});
+  const [holidayDrafts, setHolidayDrafts] = useState<Record<string, string | undefined>>({});
+  const today = todayStr();
+  const dateOf = (slug: string) => roomDates[slug] ?? today;
+  const otherDates = [...new Set(rooms.map((r) => dateOf(r.slug)))].filter((d) => d !== today);
   const [formRoom, setFormRoom] = useState<EnvRoom | null>(null);
   const [formMonth, setFormMonth] = useState(() => currentMonthStr());
   const formRange = monthRange(formMonth);
@@ -57,12 +65,61 @@ const EnvironmentCheckPage = () => {
     queryFn: () => api.getEnvChecks({ room: formRoom!.slug, from: formRange!.from, to: formRange!.to }),
     enabled: !!formRoom && !!formRange,
   });
+  const { data: formHolidays = [] } = useQuery({
+    queryKey: ["env-holidays", "form", formRoom?.slug, formMonth],
+    queryFn: () => api.getEnvHolidays({ room: formRoom!.slug, from: formRange!.from, to: formRange!.to }),
+    enabled: !!formRoom && !!formRange,
+  });
 
   const { data: todayRecords = [] } = useQuery({
     queryKey: ["env-checks", "today"],
-    queryFn: () => api.getEnvChecks({ date: todayStr() }),
+    queryFn: () => api.getEnvChecks({ date: today }),
     refetchOnWindowFocus: true,
   });
+
+  const otherDateQueries = useQueries({
+    queries: otherDates.map((date) => ({
+      queryKey: ["env-checks", "date", date],
+      queryFn: () => api.getEnvChecks({ date }),
+    })),
+  });
+  const recordsByDate: Record<string, EnvCheckRecord[]> = { [today]: todayRecords };
+  otherDates.forEach((d, i) => { recordsByDate[d] = otherDateQueries[i]?.data ?? []; });
+
+  const holidayDates = [today, ...otherDates];
+  const holidayQueries = useQueries({
+    queries: holidayDates.map((date) => ({
+      queryKey: ["env-holidays", date],
+      queryFn: () => api.getEnvHolidays({ date }),
+    })),
+  });
+  const holidayFor = (slug: string): EnvHoliday | undefined =>
+    holidayQueries[holidayDates.indexOf(dateOf(slug))]?.data?.find((h) => h.room === slug);
+
+  const holidayMutation = useMutation({
+    mutationFn: api.saveEnvHoliday,
+    onSuccess: (_d, vars) => {
+      toast.success("บันทึกวันหยุดแล้ว");
+      setHolidayDrafts((prev) => ({ ...prev, [vars.room]: undefined }));
+      queryClient.invalidateQueries({ queryKey: ["env-holidays"] });
+    },
+    onError: (err: Error) => toast.error(err.message || "บันทึกวันหยุดไม่สำเร็จ"),
+  });
+  const cancelHolidayMutation = useMutation({
+    mutationFn: api.deleteEnvHoliday,
+    onSuccess: () => {
+      toast.success("ยกเลิกวันหยุดแล้ว");
+      queryClient.invalidateQueries({ queryKey: ["env-holidays"] });
+    },
+    onError: (err: Error) => toast.error(err.message || "ยกเลิกไม่สำเร็จ"),
+  });
+
+  const saveHoliday = (room: EnvRoom) => {
+    const reason = holidayDrafts[room.slug]?.trim();
+    if (!reason) return toast.error("กรุณากรอกเหตุผล");
+    if (!user?.name) return toast.error("ไม่พบชื่อผู้ใช้งานปัจจุบัน");
+    holidayMutation.mutate({ room: room.slug, date: dateOf(room.slug), reason, recorder: user.name, recorderId: user.id });
+  };
 
   const { data: liveReadings = [] } = useQuery({
     queryKey: ["temphum", "live"],
@@ -172,6 +229,10 @@ const EnvironmentCheckPage = () => {
       toast.error("ค่าอุณหภูมิ/ความชื้นไม่ถูกต้อง");
       return;
     }
+    if (evaluateEnv(temperature, humidity, room).status === "fail") {
+      toast.error("ค่าเกินเกณฑ์ ไม่สามารถบันทึกได้");
+      return;
+    }
     if (!user?.name) {
       toast.error("ไม่พบชื่อผู้ใช้งานปัจจุบัน");
       return;
@@ -183,6 +244,7 @@ const EnvironmentCheckPage = () => {
       humidity,
       tempMin: room.tempMin,
       tempMax: room.tempMax,
+      humidityMin: room.humidityMin,
       humidityMax: room.humidityMax,
       note: d.note.trim(),
       recorder: user.name,
@@ -196,6 +258,12 @@ const EnvironmentCheckPage = () => {
 
   const checkedCount = Object.keys(latestByRoom).length;
   const passCount = Object.values(latestByRoom).filter((r) => r.status === "pass").length;
+
+  // ค่าล่าสุดของวันที่เลือก (วันอื่นแสดงอย่างเดียว ไม่จำกัดรอบ)
+  const recordFor = (slug: string): EnvCheckRecord | undefined => {
+    const date = dateOf(slug);
+    return date === today ? latestByRoom[slug] : recordsByDate[date]?.find((r) => r.room === slug);
+  };
 
   return (
     <>
@@ -228,14 +296,65 @@ const EnvironmentCheckPage = () => {
 
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
             {rooms.map((room) => {
-              const todayRec = latestByRoom[room.slug];
+              const selectedDate = dateOf(room.slug);
+              const isToday = selectedDate === today;
+              const sunday = isSunday(selectedDate);
+              const holiday = holidayFor(room.slug);
+              const holidayDraft = holidayDrafts[room.slug];
+              const todayRec = recordFor(room.slug);
+              const canRecord = isToday && !!currentPeriod;
               const d = getDraft(room);
               const live = liveForRoom(room);
               const liveStale = live ? isReadingStale(live.receivedAt, Date.now()) : false;
               const isCheckedToday = !!todayRec;
               const dirty = !!drafts[room.slug] && (drafts[room.slug].temperature !== "" || drafts[room.slug].humidity !== "");
-              const showResult = isCheckedToday && !dirty;
+              const showResult = (isCheckedToday && !dirty) || (!isToday && !!todayRec);
               const allPass = todayRec?.status === "pass";
+
+              const dateInput = (
+                <Input
+                  type="date"
+                  aria-label={`วันที่ ${room.label}`}
+                  value={selectedDate}
+                  max={today}
+                  onChange={(e) => setRoomDates((prev) => ({ ...prev, [room.slug]: e.target.value || today }))}
+                  className="h-8 text-sm"
+                />
+              );
+
+              if (sunday || holiday) {
+                return (
+                  <Card key={room.slug} className="bg-muted shadow-sm">
+                    <CardHeader className="pb-3">
+                      <CardTitle className="text-base flex items-center gap-2 text-muted-foreground">
+                        <CalendarOff className="w-4 h-4" />
+                        {room.label}
+                      </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-3">
+                      {dateInput}
+                      <p className="text-sm font-medium text-muted-foreground">
+                        {sunday ? "วันอาทิตย์ — วันหยุด" : "วันหยุด / ไม่ได้ทำงาน"}
+                      </p>
+                      {holiday && (
+                        <>
+                          <p className="text-xs text-muted-foreground">เหตุผล: {holiday.reason}</p>
+                          <p className="text-xs text-muted-foreground">ผู้บันทึก: {holiday.recorder}</p>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="w-full"
+                            disabled={cancelHolidayMutation.isPending}
+                            onClick={() => cancelHolidayMutation.mutate(holiday._id)}
+                          >
+                            ยกเลิกวันหยุด
+                          </Button>
+                        </>
+                      )}
+                    </CardContent>
+                  </Card>
+                );
+              }
 
               const tNum = parseFloat(d.temperature);
               const hNum = parseFloat(d.humidity);
@@ -270,7 +389,7 @@ const EnvironmentCheckPage = () => {
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      เกณฑ์ {room.tempMin}–{room.tempMax}°C / ≤{room.humidityMax}%RH
+                      เกณฑ์ {fmtRange(room.tempMin, room.tempMax)} °C / {fmtRange(room.humidityMin, room.humidityMax)} %RH
                     </p>
                     {showResult && todayRec && (
                       <p className="text-xs text-muted-foreground">
@@ -279,8 +398,34 @@ const EnvironmentCheckPage = () => {
                     )}
                   </CardHeader>
                   <CardContent className="space-y-4">
+                    {dateInput}
+
+                    <label className="flex items-center gap-2 text-sm">
+                      <Checkbox
+                        checked={holidayDraft !== undefined}
+                        onCheckedChange={(v) => setHolidayDrafts((prev) => ({ ...prev, [room.slug]: v ? "" : undefined }))}
+                      />
+                      วันหยุด / ไม่ได้ทำงาน
+                    </label>
+
+                    {holidayDraft !== undefined ? (
+                      <>
+                        <Textarea
+                          rows={2}
+                          aria-label="เหตุผลที่ไม่ได้ทำงาน"
+                          placeholder="ระบุเหตุผล เช่น วันหยุดนักขัตฤกษ์"
+                          value={holidayDraft}
+                          onChange={(e) => setHolidayDrafts((prev) => ({ ...prev, [room.slug]: e.target.value }))}
+                          className="text-sm"
+                        />
+                        <Button className="w-full gap-2" onClick={() => saveHoliday(room)} disabled={holidayMutation.isPending}>
+                          <CalendarOff className="w-4 h-4" /> บันทึกวันหยุด
+                        </Button>
+                      </>
+                    ) : (
+                    <>
                     {/* แหล่งค่า */}
-                    {!showResult && (
+                    {!showResult && isToday && (
                       <div className="flex items-center justify-between gap-2 rounded-md bg-muted/40 px-2.5 py-1.5">
                         <span className={`flex items-center gap-1.5 text-xs ${liveStale ? "text-amber-600" : "text-muted-foreground"}`}>
                           <Radio className={`w-3.5 h-3.5 ${live ? (liveStale ? "text-amber-500" : "text-green-500") : "text-muted-foreground/50"}`} />
@@ -309,8 +454,9 @@ const EnvironmentCheckPage = () => {
                         placeholder={showResult && todayRec ? String(todayRec.temperature) : "เช่น 22.5"}
                         value={d.temperature}
                         onChange={(e) => setField(room.slug, { temperature: e.target.value })}
-                        disabled={createMutation.isPending || !currentPeriod}
-                        className="text-sm h-9"
+                        disabled={createMutation.isPending || !canRecord}
+                        aria-invalid={liveEval?.tempStatus === "fail"}
+                        className={`text-sm h-9 ${liveEval?.tempStatus === "fail" ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                       />
                     </div>
 
@@ -325,34 +471,39 @@ const EnvironmentCheckPage = () => {
                         placeholder={showResult && todayRec ? String(todayRec.humidity) : "เช่น 55"}
                         value={d.humidity}
                         onChange={(e) => setField(room.slug, { humidity: e.target.value })}
-                        disabled={createMutation.isPending || !currentPeriod}
-                        className="text-sm h-9"
+                        disabled={createMutation.isPending || !canRecord}
+                        aria-invalid={liveEval?.humidityStatus === "fail"}
+                        className={`text-sm h-9 ${liveEval?.humidityStatus === "fail" ? "border-red-500 focus-visible:ring-red-500" : ""}`}
                       />
                     </div>
 
                     {liveEval && (
                       <p className={`text-xs ${liveEval.status === "pass" ? "text-green-600" : "text-red-600"}`}>
-                        {liveEval.status === "pass" ? "อยู่ในเกณฑ์" : "เกินเกณฑ์"}
+                        {liveEval.status === "pass" ? "อยู่ในเกณฑ์" : "เกินเกณฑ์ — บันทึกไม่ได้"}
                         {liveEval.tempStatus === "fail" ? " • อุณหภูมิ" : ""}
                         {liveEval.humidityStatus === "fail" ? " • ความชื้น" : ""}
                       </p>
                     )}
 
-                    {/* หมายเหตุ (แนะนำเมื่อเกินเกณฑ์) */}
+                    {/* หมายเหตุ */}
                     {!showResult && (
                       <div>
                         <label className="text-xs font-medium text-muted-foreground mb-1 block">
-                          หมายเหตุ {outOfRange && <span className="text-red-500">(ควรระบุการแก้ไขเมื่อเกินเกณฑ์)</span>}
+                          หมายเหตุ
                         </label>
                         <Textarea
                           rows={2}
                           placeholder="บันทึกเพิ่มเติม / การแก้ไข"
                           value={d.note}
                           onChange={(e) => setField(room.slug, { note: e.target.value })}
-                          disabled={createMutation.isPending || !currentPeriod}
+                          disabled={createMutation.isPending || !canRecord}
                           className="text-sm"
                         />
                       </div>
+                    )}
+
+                    {!isToday && !todayRec && (
+                      <p className="text-xs text-muted-foreground">ไม่มีบันทึกในวันนี้</p>
                     )}
 
                     {showResult && todayRec?.note && (
@@ -365,7 +516,7 @@ const EnvironmentCheckPage = () => {
                       <Input value={showResult && todayRec ? todayRec.recorder : (user?.name ?? "")} readOnly disabled className="text-xs h-8 bg-muted/40" />
                     </div>
 
-                    {showResult ? (
+                    {!isToday ? null : showResult ? (
                       <Button variant="outline" className="w-full gap-2" onClick={() => handleRecheck(room.slug)}>
                         <RotateCcw className="w-4 h-4" /> บันทึกซ้ำ
                       </Button>
@@ -373,7 +524,7 @@ const EnvironmentCheckPage = () => {
                       <Button
                         className="w-full gap-2"
                         onClick={() => handleSave(room)}
-                        disabled={createMutation.isPending || !currentPeriod}
+                        disabled={createMutation.isPending || !currentPeriod || outOfRange}
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         {!currentPeriod
@@ -382,6 +533,8 @@ const EnvironmentCheckPage = () => {
                             ? "กำลังบันทึก..."
                             : "บันทึกผล"}
                       </Button>
+                    )}
+                    </>
                     )}
                   </CardContent>
                 </Card>
@@ -407,7 +560,7 @@ const EnvironmentCheckPage = () => {
             />
           }
         >
-          <EnvRecordForm room={formRoom} records={formRecords} />
+          <EnvRecordForm room={formRoom} records={formRecords} holidays={formHolidays} />
         </PrintPreviewDialog>
       )}
     </>

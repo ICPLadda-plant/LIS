@@ -119,7 +119,7 @@ export default function QCApprovalReviewPage() {
     () => (petition ? buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership }) : []),
     [petition, labRequests, parameters, results, groupMembership],
   );
-  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, labReportPages) : []), [petition, labReportPages]);
+  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, labReportPages, results) : []), [petition, labReportPages, results]);
   const chemReportPrintable = Boolean(petition && canSeeLab && canPrintChemAnalysisReport(petition) && chemSheets.length > 0);
 
   const side = useMemo(() => {

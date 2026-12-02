@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const EnvCheck = require('../models/EnvCheck');
+const EnvHoliday = require('../models/EnvHoliday');
 const { getDailyCheckPeriod, isDailyCheckPeriod } = require('../lib/dailyCheckPeriod');
 
 const todayStr = () => {
@@ -12,7 +13,7 @@ const todayStr = () => {
 };
 
 const evalTemp = (t, min, max) => (t >= min && t <= max ? 'pass' : 'fail');
-const evalHum = (h, max) => (h <= max ? 'pass' : 'fail');
+const evalHum = (h, min, max) => (h >= min && h <= max ? 'pass' : 'fail');
 
 // GET /api/env-checks
 // Query: ?date=YYYY-MM-DD|all | ?from=&to= | ?room= | ?status=pass|fail ; default today
@@ -45,7 +46,7 @@ router.post('/', async (req, res) => {
   try {
     const {
       room, roomName, temperature, humidity,
-      tempMin, tempMax, humidityMax,
+      tempMin, tempMax, humidityMin = 0, humidityMax,
       note, recorder, recorderId, recorderEmail,
     } = req.body;
 
@@ -55,16 +56,19 @@ router.post('/', async (req, res) => {
     if (typeof temperature !== 'number' || typeof humidity !== 'number') {
       return res.status(400).json({ error: 'temperature และ humidity ต้องเป็นตัวเลข' });
     }
-    if (typeof tempMin !== 'number' || typeof tempMax !== 'number' || typeof humidityMax !== 'number') {
-      return res.status(400).json({ error: 'เกณฑ์ tempMin/tempMax/humidityMax ต้องเป็นตัวเลข' });
+    if ([tempMin, tempMax, humidityMin, humidityMax].some((v) => typeof v !== 'number')) {
+      return res.status(400).json({ error: 'เกณฑ์ tempMin/tempMax/humidityMin/humidityMax ต้องเป็นตัวเลข' });
     }
     if (!recorder || !String(recorder).trim()) {
       return res.status(400).json({ error: 'recorder ต้องระบุ' });
     }
 
     const tempStatus = evalTemp(temperature, tempMin, tempMax);
-    const humidityStatus = evalHum(humidity, humidityMax);
+    const humidityStatus = evalHum(humidity, humidityMin, humidityMax);
     const status = (tempStatus === 'pass' && humidityStatus === 'pass') ? 'pass' : 'fail';
+    if (status === 'fail') {
+      return res.status(400).json({ error: 'ค่าเกินเกณฑ์ ไม่สามารถบันทึกได้' });
+    }
     const now = new Date();
     const period = getDailyCheckPeriod(now);
     if (!period) {
@@ -73,7 +77,7 @@ router.post('/', async (req, res) => {
 
     const created = await EnvCheck.create({
       room, roomName, temperature, humidity,
-      tempMin, tempMax, humidityMax,
+      tempMin, tempMax, humidityMin, humidityMax,
       tempStatus, humidityStatus, status,
       note: note ? String(note) : '',
       recorder: String(recorder).trim(),
@@ -91,6 +95,54 @@ router.post('/', async (req, res) => {
 });
 
 // GET /api/env-checks/summary/today
+// GET /api/env-checks/holidays?room=&date= | ?from=&to=
+router.get('/holidays', async (req, res) => {
+  try {
+    const { room, date, from, to } = req.query;
+    const q = {};
+    if (room) q.room = String(room);
+    if (date) q.date = String(date);
+    else if (from || to) {
+      q.date = {};
+      if (from) q.date.$gte = String(from);
+      if (to) q.date.$lte = String(to);
+    }
+    res.json({ data: await EnvHoliday.find(q).sort({ date: 1 }).lean() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/env-checks/holidays — 1 ห้อง/1 วัน บันทึกซ้ำ = แก้เหตุผล
+router.post('/holidays', async (req, res) => {
+  try {
+    const { room, date, reason, recorder, recorderId } = req.body;
+    if (!room || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
+      return res.status(400).json({ error: 'room และ date (YYYY-MM-DD) ต้องระบุ' });
+    }
+    if (!reason || !String(reason).trim()) return res.status(400).json({ error: 'กรุณาระบุเหตุผล' });
+    if (!recorder || !String(recorder).trim()) return res.status(400).json({ error: 'recorder ต้องระบุ' });
+    const saved = await EnvHoliday.findOneAndUpdate(
+      { room: String(room), date: String(date) },
+      { reason: String(reason).trim(), recorder: String(recorder).trim(), recorderId: recorderId || '' },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    );
+    res.status(201).json({ data: saved });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// DELETE /api/env-checks/holidays/:id — ยกเลิกวันหยุด
+router.delete('/holidays/:id', async (req, res) => {
+  try {
+    await EnvHoliday.findByIdAndDelete(req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.get('/summary/today', async (req, res) => {
   try {
     const date = todayStr();

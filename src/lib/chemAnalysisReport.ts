@@ -1,9 +1,10 @@
-import type { Petition, PetitionItem, PetitionItemApproval } from "@/types/petition.types";
+import type { Petition, PetitionItem, PetitionItemApproval, QCTestResult } from "@/types/petition.types";
 import type { LabReportPage, LabReportRow } from "@/lib/labReport";
 import { buddhistDate } from "@/lib/labReport";
 import { itemRequiresSide } from "@/lib/itemApprovals";
 import { mediaUrlsFromText } from "@/lib/mediaUrls";
-import { formatSpecificGravity } from "@/lib/formSpecificGravity";
+import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
+import { isSgValueKey } from "@/lib/densitySync";
 import { labReceivedAt } from "@/lib/receiveStatus";
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
@@ -68,6 +69,21 @@ const aiValue = (value?: string | null) => {
 };
 
 const unique = (values: Array<string | undefined | null>) => [...new Set(values.map((v) => clean(v)).filter(Boolean))];
+
+// ค่า ถพ. ที่ QC กรอกไว้ (พารามิเตอร์ "ค่า ถพ." ฝั่ง QC ไม่อยู่ในรายงาน Lab และ QC ไม่ต้องกดยืนยันแล้ว)
+// ใช้ entry ที่เลือกไว้สำหรับฟอร์มก่อน แล้วค่อยหา entry อื่นที่มีค่า
+export function qcSpecificGravity(results: QCTestResult[], seq: number): string {
+  for (const result of results) {
+    if (Number(result.itemSeq) !== Number(seq)) continue;
+    const entries = (Array.isArray(result.entries) ? result.entries : []) as Record<string, unknown>[];
+    const picked = entries[Number(result.values?.[FORM_ENTRY_INDEX_KEY] ?? 0)];
+    for (const row of [picked, result.values, ...entries]) {
+      const key = Object.keys(row ?? {}).find((k) => isSgValueKey(k) && clean(String(row?.[k] ?? "")));
+      if (key) return clean(String(row?.[key]));
+    }
+  }
+  return "";
+}
 
 /**
  * ใบรายงานผลการวิเคราะห์ (F-CHM-01-01) เปิดได้ตั้งแต่หัวหน้า Lab อนุมัติผล เพื่อให้ QC ดูและพิมพ์ประกอบการตัดสินได้
@@ -140,7 +156,7 @@ function timeOf(iso?: string | null): string {
  * ประกอบข้อมูลฟอร์ม F-CHM-01-01 จากหน้ารายงานผล Lab (เรียงตาม petition.items)
  * ใช้เฉพาะรายการที่ส่ง Lab และแบ่งใบละ 7 ตัวอย่างตามช่องในฟอร์ม
  */
-export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportPage[]): ChemReportSheet[] {
+export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportPage[], qcResults: QCTestResult[] = []): ChemReportSheet[] {
   const entries = (petition.items ?? [])
     .map((item, index) => ({ item, page: labPages[index] }))
     .filter((entry): entry is { item: PetitionItem; page: LabReportPage } => (
@@ -158,7 +174,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       const sg = findRow(rows, SG_PATTERN);
       return {
         ai: ai.map((row) => aiValue(row.result)),
-        sg: formatSpecificGravity(clean(item.sgConfirmedValue) || clean(sg?.result)),
+        sg: formatSpecificGravity(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq)),
         batchNo: clean(page.sample.batchNo),
         productionDate: clean(page.sample.productionDate),
         testRound: String(testRound(petition, item)),

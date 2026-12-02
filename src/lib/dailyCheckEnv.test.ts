@@ -1,11 +1,11 @@
 import { describe, it, expect } from "vitest";
-import { ENV_ROOMS, evaluateEnv, getEnvRoom, isReadingStale, STALE_AFTER_MS, validateEnvRoomConfig, mergeEnvRooms, type EnvRoomConfig } from "./dailyCheckEnv";
+import { ENV_ROOMS, evaluateEnv, fmtRange, getEnvRoom, isReadingStale, STALE_AFTER_MS, validateEnvRoomConfig, mergeEnvRooms, type EnvRoomConfig } from "./dailyCheckEnv";
 
-const room = ENV_ROOMS[0]; // tempMin 15, tempMax 25, humidityMax 70
+const room = ENV_ROOMS[0]; // 25 ± 5 °C, 60 ± 20 %RH
 
 describe("evaluateEnv", () => {
-  it("passes when temp within range and humidity at/under max", () => {
-    expect(evaluateEnv(22, 55, room)).toEqual({
+  it("passes when temp and humidity within range", () => {
+    expect(evaluateEnv(25, 60, room)).toEqual({
       tempStatus: "pass",
       humidityStatus: "pass",
       status: "pass",
@@ -13,26 +13,35 @@ describe("evaluateEnv", () => {
   });
 
   it("treats range bounds as inclusive", () => {
-    expect(evaluateEnv(15, 70, room).status).toBe("pass");
-    expect(evaluateEnv(25, 70, room).status).toBe("pass");
+    expect(evaluateEnv(20, 40, room).status).toBe("pass");
+    expect(evaluateEnv(30, 80, room).status).toBe("pass");
   });
 
   it("fails temperature below min", () => {
-    const r = evaluateEnv(14.9, 50, room);
+    const r = evaluateEnv(19.9, 50, room);
     expect(r.tempStatus).toBe("fail");
     expect(r.status).toBe("fail");
   });
 
   it("fails temperature above max", () => {
-    const r = evaluateEnv(25.1, 50, room);
+    const r = evaluateEnv(30.1, 50, room);
     expect(r.tempStatus).toBe("fail");
     expect(r.status).toBe("fail");
   });
 
   it("fails humidity above max", () => {
-    const r = evaluateEnv(22, 70.1, room);
+    const r = evaluateEnv(25, 80.1, room);
     expect(r.humidityStatus).toBe("fail");
     expect(r.status).toBe("fail");
+  });
+
+  it("fails humidity below min", () => {
+    expect(evaluateEnv(25, 39.9, room).humidityStatus).toBe("fail");
+  });
+
+  it("formats range like the paper form", () => {
+    expect(fmtRange(20, 30)).toBe("25 ± 5");
+    expect(fmtRange(40, 80)).toBe("60 ± 20");
   });
 });
 
@@ -76,7 +85,7 @@ describe("isReadingStale", () => {
 });
 
 describe("validateEnvRoomConfig", () => {
-  const good = { boardId: "b", tempMin: 15, tempMax: 25, humidityMax: 70 };
+  const good = { boardId: "b", tempMin: 20, tempMax: 30, humidityMin: 40, humidityMax: 80 };
 
   it("returns null for a valid config", () => {
     expect(validateEnvRoomConfig(good)).toBeNull();
@@ -95,6 +104,10 @@ describe("validateEnvRoomConfig", () => {
     expect(validateEnvRoomConfig({ ...good, humidityMax: 0 })?.field).toBe("humidityMax");
   });
 
+  it("rejects humidityMin above humidityMax", () => {
+    expect(validateEnvRoomConfig({ ...good, humidityMin: 90 })?.field).toBe("humidityMin");
+  });
+
   it("allows an empty boardId (manual entry)", () => {
     expect(validateEnvRoomConfig({ ...good, boardId: "" })).toBeNull();
   });
@@ -102,7 +115,7 @@ describe("validateEnvRoomConfig", () => {
 
 describe("mergeEnvRooms", () => {
   const configs: EnvRoomConfig[] = [
-    { slug: "balance", boardId: "BAL-1", tempMin: 18, tempMax: 24, humidityMax: 60 },
+    { slug: "balance", boardId: "BAL-1", tempMin: 18, tempMax: 24, humidityMin: 30, humidityMax: 60 },
   ];
 
   it("overlays DB values onto defaults, preserving label", () => {

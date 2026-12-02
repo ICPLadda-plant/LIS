@@ -9,6 +9,7 @@ export interface EnvRoom {
   boardId: string;
   tempMin: number;     // °C inclusive lower bound
   tempMax: number;     // °C inclusive upper bound
+  humidityMin: number; // %RH inclusive lower bound
   humidityMax: number; // %RH inclusive upper bound
 }
 
@@ -16,9 +17,10 @@ export interface EnvRoom {
 // DEMO: boardId = slug ชั่วคราว → Node-RED ยิง { board: "balance", ... } แล้วห้องติดเลย
 //       ใช้งานจริงให้เปลี่ยน boardId เป็นชื่อ device จริงของแต่ละห้อง (แก้บรรทัดเดียว/ห้อง)
 export const ENV_ROOMS: EnvRoom[] = [
-  { slug: "balance",     label: "ห้องชั่งสาร",       boardId: "balance",     tempMin: 15, tempMax: 25, humidityMax: 70 },
-  { slug: "sample-prep", label: "ห้องเตรียมตัวอย่าง", boardId: "sample-prep", tempMin: 15, tempMax: 25, humidityMax: 70 },
-  { slug: "analysis",    label: "ห้องวิเคราะห์",      boardId: "analysis",    tempMin: 15, tempMax: 25, humidityMax: 70 },
+  // ตามแบบฟอร์ม FM-QP-06-03-002: 25 ± 5 °C, 60 ± 20 %RH
+  { slug: "balance",     label: "ห้องชั่งสาร",       boardId: "balance",     tempMin: 20, tempMax: 30, humidityMin: 40, humidityMax: 80 },
+  { slug: "sample-prep", label: "ห้องเตรียมตัวอย่าง", boardId: "sample-prep", tempMin: 20, tempMax: 30, humidityMin: 40, humidityMax: 80 },
+  { slug: "analysis",    label: "ห้องวิเคราะห์",      boardId: "analysis",    tempMin: 20, tempMax: 30, humidityMin: 40, humidityMax: 80 },
 ];
 
 export const getEnvRoom = (slug: string): EnvRoom | undefined =>
@@ -48,15 +50,20 @@ export interface EnvEvaluation {
 export const evaluateEnv = (
   temperature: number,
   humidity: number,
-  room: Pick<EnvRoom, "tempMin" | "tempMax" | "humidityMax">,
+  room: Pick<EnvRoom, "tempMin" | "tempMax" | "humidityMin" | "humidityMax">,
 ): EnvEvaluation => {
   const tempStatus: EnvStatus =
     temperature >= room.tempMin && temperature <= room.tempMax ? "pass" : "fail";
-  const humidityStatus: EnvStatus = humidity <= room.humidityMax ? "pass" : "fail";
+  const humidityStatus: EnvStatus =
+    humidity >= (room.humidityMin ?? 0) && humidity <= room.humidityMax ? "pass" : "fail";
   const status: EnvStatus =
     tempStatus === "pass" && humidityStatus === "pass" ? "pass" : "fail";
   return { tempStatus, humidityStatus, status };
 };
+
+/** min/max → "25 ± 5" แบบฟอร์มกระดาษ */
+export const fmtRange = (min: number, max: number): string =>
+  `${+((min + max) / 2).toFixed(2)} ± ${+((max - min) / 2).toFixed(2)}`;
 
 /** DB-stored per-room override. `label` is not stored — it comes from ENV_ROOMS. */
 export type EnvRoomConfig = {
@@ -64,6 +71,7 @@ export type EnvRoomConfig = {
   boardId: string;
   tempMin: number;
   tempMax: number;
+  humidityMin: number;
   humidityMax: number;
 };
 
@@ -72,10 +80,11 @@ export type EnvRoomConfigInput = {
   boardId: string;
   tempMin: number;
   tempMax: number;
+  humidityMin: number;
   humidityMax: number;
 };
 
-export type EnvRoomConfigErrorField = "boardId" | "tempMin" | "tempMax" | "humidityMax";
+export type EnvRoomConfigErrorField = "boardId" | "tempMin" | "tempMax" | "humidityMin" | "humidityMax";
 export type EnvRoomConfigError = { field: EnvRoomConfigErrorField; message: string } | null;
 
 /** Validate a config draft. Mirrors the server-side checks in routes/envRoomConfig.js. */
@@ -83,11 +92,13 @@ export const validateEnvRoomConfig = (input: {
   boardId?: unknown;
   tempMin?: unknown;
   tempMax?: unknown;
+  humidityMin?: unknown;
   humidityMax?: unknown;
 }): EnvRoomConfigError => {
   const fields: [EnvRoomConfigErrorField, unknown][] = [
     ["tempMin", input.tempMin],
     ["tempMax", input.tempMax],
+    ["humidityMin", input.humidityMin],
     ["humidityMax", input.humidityMax],
   ];
   for (const [field, v] of fields) {
@@ -101,6 +112,9 @@ export const validateEnvRoomConfig = (input: {
   if ((input.humidityMax as number) <= 0) {
     return { field: "humidityMax", message: "ความชื้นสูงสุดต้องมากกว่า 0" };
   }
+  if ((input.humidityMin as number) < 0 || (input.humidityMin as number) > (input.humidityMax as number)) {
+    return { field: "humidityMin", message: "ความชื้นต่ำสุดต้องอยู่ระหว่าง 0 ถึงความชื้นสูงสุด" };
+  }
   return null;
 };
 
@@ -110,7 +124,7 @@ export const mergeEnvRooms = (defaults: EnvRoom[], configs: EnvRoomConfig[]): En
   return defaults.map((d) => {
     const c = bySlug.get(d.slug);
     return c
-      ? { ...d, boardId: c.boardId, tempMin: c.tempMin, tempMax: c.tempMax, humidityMax: c.humidityMax }
+      ? { ...d, boardId: c.boardId, tempMin: c.tempMin, tempMax: c.tempMax, humidityMin: c.humidityMin ?? 0, humidityMax: c.humidityMax }
       : d;
   });
 };

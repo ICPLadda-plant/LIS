@@ -56,6 +56,14 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheets[0].qc.managerName).toBe("");
   });
 
+  it("ดึงค่า ถพ. จากผล QC เมื่อ QC ยังไม่กดยืนยันค่า", () => {
+    const p = petition(2);
+    p.items.forEach((item) => { item.sgConfirmedValue = undefined; });
+    const qcResults = [{ itemSeq: 1, parameterId: "sg", values: { "__formEntryIndex": 1 }, entries: [{ "ค่าถพ.": "1.1" }, { "ค่าถพ.::0": "1.13" }] }] as never;
+    const sheets = buildChemAnalysisSheets(p, p.items.map((item) => page(item.batchNo, "35")), qcResults);
+    expect(sheets[0].lab.samples.map((s) => s.sg)).toEqual(["1.130", ""]);
+  });
+
   it("เปิดใบได้เมื่อหัวหน้า Lab อนุมัติผลแล้ว ให้ QC ดูและพิมพ์ก่อนออก Final Result", () => {
     expect(canPrintChemAnalysisReport(petition(1))).toBe(true);
     expect(canPrintChemAnalysisReport({ ...petition(1), status: "pending" } as unknown as Petition)).toBe(false);

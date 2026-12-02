@@ -4,7 +4,7 @@ import EnvRecordForm, { groupEnvByDay } from "./EnvRecordForm";
 import type { EnvCheckRecord } from "@/lib/api";
 
 const rec = (p: Partial<EnvCheckRecord>): EnvCheckRecord => ({
-  room: "balance", roomName: "ห้องชั่งสาร", temperature: 22, humidity: 55, tempMin: 15, tempMax: 25, humidityMax: 70,
+  room: "balance", roomName: "ห้องชั่งสาร", temperature: 22, humidity: 55, tempMin: 20, tempMax: 30, humidityMin: 40, humidityMax: 80,
   tempStatus: "pass", humidityStatus: "pass", status: "pass", recorder: "นาย สมชาย ใจดี",
   date: "2026-12-01", checkedAt: "2026-12-01T02:00:00Z", period: "morning", ...p,
 });
@@ -22,12 +22,18 @@ describe("EnvRecordForm", () => {
     expect(days[1].afternoon?.temperature).toBe(26);
   });
 
+  it("holiday day becomes a grey row with reason", () => {
+    const { container } = render(<EnvRecordForm room={{ label: "ห้องชั่งสาร", tempMin: 20, tempMax: 30, humidityMin: 40, humidityMax: 80 }} records={[rec({})]} holidays={[{ date: "2026-12-01", reason: "วันหยุดชดเชย" }]} />);
+    expect(container.querySelectorAll("tr.erf-off")).toHaveLength(2);
+    expect(screen.getByText("วันหยุดชดเชย")).toBeInTheDocument();
+  });
+
   it("renders room name and splits 16 days into 2 pages", () => {
     const records = Array.from({ length: 16 }, (_, i) => {
       const date = `2026-12-${String(i + 1).padStart(2, "0")}`;
       return rec({ date, checkedAt: `${date}T02:00:00Z` });
     });
-    const { container } = render(<EnvRecordForm room={{ label: "ห้องชั่งสาร", tempMin: 15, tempMax: 25, humidityMax: 70 }} records={records} />);
+    const { container } = render(<EnvRecordForm room={{ label: "ห้องชั่งสาร", tempMin: 20, tempMax: 30, humidityMin: 40, humidityMax: 80 }} records={records} />);
     expect(container.querySelectorAll(".erf")).toHaveLength(2);
     expect(screen.getAllByText("ห้องชั่งสาร")).toHaveLength(2);
     expect(screen.getByText("01/12/2569")).toBeInTheDocument();

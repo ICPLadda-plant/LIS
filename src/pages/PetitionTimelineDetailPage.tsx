@@ -373,7 +373,7 @@ export default function PetitionTimelineDetailPage() {
     () => (petition ? buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults, groupMembership }) : []),
     [petition, labRequests, parameters, qcResults, groupMembership],
   );
-  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, labReportPages) : []), [petition, labReportPages]);
+  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, labReportPages, qcResults) : []), [petition, labReportPages, qcResults]);
   const labResultPrintPages = useMemo(() => labReportPagesWithResults(labReportPages), [labReportPages]);
 
   const loadDocumentData = useCallback(async (): Promise<boolean> => {
