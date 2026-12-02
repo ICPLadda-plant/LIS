@@ -390,7 +390,8 @@ export default function PrintPreviewDialog({
         <DialogHeader className="shrink-0 gap-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <DialogTitle>{previewOnly ? "ตัวอย่างเอกสาร" : "ตัวอย่างก่อนพิมพ์"} — {title ?? meta?.label ?? docType}</DialogTitle>
-            {headerActions && <div className="flex flex-wrap items-center gap-2 sm:justify-end">{headerActions}</div>}
+            {/* pr-8: เว้นที่ให้ปุ่มปิด (absolute right-4 top-4) ไม่ทับ */}
+            {headerActions && <div className="flex flex-wrap items-center gap-2 sm:justify-end sm:pr-8">{headerActions}</div>}
           </div>
           {previewOnly ? (
             <DialogDescription className="sr-only">ตรวจสอบรายละเอียดเอกสารก่อนดำเนินการ</DialogDescription>
