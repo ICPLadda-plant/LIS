@@ -695,6 +695,14 @@ export const api = {
     }).then(r => r.data),
   getEnvCheckTodaySummary: () =>
     request<{ data: EnvCheckTodaySummary }>("/env-checks/summary/today").then(r => r.data),
+  getEnvHolidays: (params: { room?: string; date?: string; from?: string; to?: string }) => {
+    const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
+    return request<{ data: EnvHoliday[] }>(`/env-checks/holidays?${qs}`).then(r => r.data);
+  },
+  saveEnvHoliday: (data: { room: string; date: string; reason: string; recorder: string; recorderId?: string }) =>
+    request<{ data: EnvHoliday }>("/env-checks/holidays", { method: "POST", body: JSON.stringify(data) }).then(r => r.data),
+  deleteEnvHoliday: (id: string) =>
+    request<{ ok: boolean }>(`/env-checks/holidays/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // Equipment Check (เช็กการทำงานเครื่องมือประจำวัน — ห้องเตรียมตัวอย่าง ฯลฯ)
   getEquipmentChecks: (params: {
@@ -1293,6 +1301,14 @@ export type EnvCheckRecord = {
   checkedAt: string;  // ISO
   createdAt?: string;
   updatedAt?: string;
+};
+
+export type EnvHoliday = {
+  _id: string;
+  room: string;
+  date: string; // YYYY-MM-DD
+  reason: string;
+  recorder: string;
 };
 
 export type CreateEnvCheckPayload = {

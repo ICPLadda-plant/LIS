@@ -22,6 +22,12 @@ describe("EnvRecordForm", () => {
     expect(days[1].afternoon?.temperature).toBe(26);
   });
 
+  it("holiday day becomes a grey row with reason", () => {
+    const { container } = render(<EnvRecordForm room={{ label: "ห้องชั่งสาร", tempMin: 15, tempMax: 25, humidityMax: 70 }} records={[rec({})]} holidays={[{ date: "2026-12-01", reason: "วันหยุดชดเชย" }]} />);
+    expect(container.querySelectorAll("tr.erf-off")).toHaveLength(2);
+    expect(screen.getByText("วันหยุดชดเชย")).toBeInTheDocument();
+  });
+
   it("renders room name and splits 16 days into 2 pages", () => {
     const records = Array.from({ length: 16 }, (_, i) => {
       const date = `2026-12-${String(i + 1).padStart(2, "0")}`;

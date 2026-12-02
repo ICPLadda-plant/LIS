@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const EnvCheck = require('../models/EnvCheck');
+const EnvHoliday = require('../models/EnvHoliday');
 const { getDailyCheckPeriod, isDailyCheckPeriod } = require('../lib/dailyCheckPeriod');
 
 const todayStr = () => {
@@ -91,6 +92,54 @@ router.post('/', async (req, res) => {
 });
 
 // GET /api/env-checks/summary/today
+// GET /api/env-checks/holidays?room=&date= | ?from=&to=
+router.get('/holidays', async (req, res) => {
+  try {
+    const { room, date, from, to } = req.query;
+    const q = {};
+    if (room) q.room = String(room);
+    if (date) q.date = String(date);
+    else if (from || to) {
+      q.date = {};
+      if (from) q.date.$gte = String(from);
+      if (to) q.date.$lte = String(to);
+    }
+    res.json({ data: await EnvHoliday.find(q).sort({ date: 1 }).lean() });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/env-checks/holidays — 1 ห้อง/1 วัน บันทึกซ้ำ = แก้เหตุผล
+router.post('/holidays', async (req, res) => {
+  try {
+    const { room, date, reason, recorder, recorderId } = req.body;
+    if (!room || !/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) {
+      return res.status(400).json({ error: 'room และ date (YYYY-MM-DD) ต้องระบุ' });
+    }
+    if (!reason || !String(reason).trim()) return res.status(400).json({ error: 'กรุณาระบุเหตุผล' });
+    if (!recorder || !String(recorder).trim()) return res.status(400).json({ error: 'recorder ต้องระบุ' });
+    const saved = await EnvHoliday.findOneAndUpdate(
+      { room: String(room), date: String(date) },
+      { reason: String(reason).trim(), recorder: String(recorder).trim(), recorderId: recorderId || '' },
+      { upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true },
+    );
+    res.status(201).json({ data: saved });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
+// DELETE /api/env-checks/holidays/:id — ยกเลิกวันหยุด
+router.delete('/holidays/:id', async (req, res) => {
+  try {
+    await EnvHoliday.findByIdAndDelete(req.params.id);
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ error: err.message });
+  }
+});
+
 router.get('/summary/today', async (req, res) => {
   try {
     const date = todayStr();
