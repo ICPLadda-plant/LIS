@@ -27,7 +27,7 @@ body { font-family: ${A4_PRINT_FONT_FAMILY}; margin: 0; color: #000; }
 .erf .erf-fill { border-bottom: 1px solid #000; text-align: center; padding: 0 6px; min-width: 70px; }
 .erf .erf-place { flex: 1; }
 .erf table { width: 100%; border-collapse: collapse; table-layout: fixed; border: 2px solid #000; }
-.erf th, .erf td { border: 1px solid #000; text-align: center; vertical-align: middle; padding: 0 2px; font-size: 11pt; height: 26px; overflow-wrap: anywhere; }
+.erf th, .erf td { border: 1px solid #000; text-align: center; vertical-align: middle; padding: 0 2px; font-size: 14pt; height: 26px; overflow-wrap: anywhere; }
 .erf th { font-weight: 400; height: 30px; }
 .erf tr.erf-day td { border-top: 2px solid #000; }
 .erf tr.erf-off td { background: #d9d9d9; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
