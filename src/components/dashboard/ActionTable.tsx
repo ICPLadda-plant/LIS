@@ -15,8 +15,23 @@ import {
   type StatusBadgeVariant,
 } from "@/types/petition.types";
 import { ageHours } from "@/lib/dashboardMetrics";
+import { formatDateTime, formatTime } from "@/lib/dateTime";
 
 const OLD_AGE_HOURS = 48;
+
+// ชื่อยา (Batch) ของทุกตัวอย่างในคำร้อง ไม่ซ้ำกัน
+const itemsText = (p: Petition) => [...new Set((p.items ?? []).map((it) => {
+  const name = it.commonName || it.sampleName || "-";
+  return it.batchNo ? `${name} (${it.batchNo})` : name;
+}))].join(", ");
+
+// เวลาที่ถูก assign: วันนี้แสดงแค่เวลา วันอื่นแสดงวันที่ด้วย
+const assignedText = (p: Petition) => {
+  const at = p.assignedTo?.assignedAt ?? p.substanceAssignments?.find((a) => a.assignedAt)?.assignedAt;
+  if (!at) return null;
+  const today = new Date(at).toDateString() === new Date().toDateString();
+  return `Assign แล้ว ${today ? formatTime(at) : formatDateTime(at)} น.`;
+};
 
 interface Props {
   petitions: Petition[];
@@ -95,6 +110,7 @@ export default function ActionTable({
                     <TableCell className="relative py-4 pl-6">
                       {urgent || old ? <span className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-destructive" aria-hidden="true" /> : null}
                       <div className="font-semibold whitespace-nowrap text-foreground">{p.petitionNo}</div>
+                      {itemsText(p) ? <div className="max-w-xs text-sm text-foreground">{itemsText(p)}</div> : null}
                       <div className="text-xs text-muted-foreground">{petitionDepartmentLabel(p)}</div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
@@ -105,7 +121,10 @@ export default function ActionTable({
                         <span className="truncate text-sm">{p.submittedBy?.name ?? "-"}</span>
                       </div>
                     </TableCell>
-                    <TableCell><StatusStepBadge label={status?.label ?? "-"} variant={status?.variant ?? "gray-soft"} status={p.status} /></TableCell>
+                    <TableCell>
+                      <StatusStepBadge label={status?.label ?? "-"} variant={status?.variant ?? "gray-soft"} status={p.status} />
+                      {assignedText(p) ? <div className="mt-1 whitespace-nowrap text-xs text-muted-foreground">{assignedText(p)}</div> : null}
+                    </TableCell>
                     <TableCell>
                       {urgent
                         ? <span className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 px-2.5 py-0.5 text-xs font-medium text-destructive"><span className="h-1.5 w-1.5 rounded-full bg-destructive" aria-hidden="true" />ด่วน</span>
