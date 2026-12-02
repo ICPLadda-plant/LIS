@@ -18,6 +18,12 @@ import { ageHours } from "@/lib/dashboardMetrics";
 
 const OLD_AGE_HOURS = 48;
 
+// ชื่อยา (Batch) ของทุกตัวอย่างในคำร้อง ไม่ซ้ำกัน
+const itemsText = (p: Petition) => [...new Set((p.items ?? []).map((it) => {
+  const name = it.commonName || it.sampleName || "-";
+  return it.batchNo ? `${name} (${it.batchNo})` : name;
+}))].join(", ");
+
 interface Props {
   petitions: Petition[];
   actionLabel: string;
@@ -95,6 +101,7 @@ export default function ActionTable({
                     <TableCell className="relative py-4 pl-6">
                       {urgent || old ? <span className="absolute inset-y-3 left-0 w-1 rounded-r-full bg-destructive" aria-hidden="true" /> : null}
                       <div className="font-semibold whitespace-nowrap text-foreground">{p.petitionNo}</div>
+                      {itemsText(p) ? <div className="max-w-xs text-sm text-foreground">{itemsText(p)}</div> : null}
                       <div className="text-xs text-muted-foreground">{petitionDepartmentLabel(p)}</div>
                     </TableCell>
                     <TableCell className="hidden sm:table-cell">
