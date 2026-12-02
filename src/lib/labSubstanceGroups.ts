@@ -193,8 +193,9 @@ export function assignmentKeyCovers(assignedKey: string, groupKey: string): bool
   if (assignedKey === groupKey) return true;
   const a = parseGroupKey(assignedKey);
   const g = parseGroupKey(groupKey);
+  // กลุ่มที่ยังไม่รู้ method (โหลด method ไม่ได้) ไม่มีส่วนสาร — key ที่ assign แยกสารไว้ยังนับเป็นของกลุ่มนี้
   return a.base === g.base
-    && a.sub === g.sub
+    && (a.sub === g.sub || g.sub === undefined)
     && (a.day === undefined || a.day === g.day)
     && (a.label === undefined || a.label === g.label);
 }
