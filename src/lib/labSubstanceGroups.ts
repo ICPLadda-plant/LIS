@@ -178,6 +178,33 @@ export function substanceIndexOfGroupKey(groupKey: string): number | undefined {
   return idx === undefined ? undefined : Number(idx);
 }
 
+function parseGroupKey(groupKey: string) {
+  const [withoutSub, sub] = groupKey.split(SUBSTANCE_KEY_SEPARATOR);
+  const [withoutLabel, label] = withoutSub.split(LABEL_KEY_SEPARATOR);
+  const [base, day] = withoutLabel.split(DAY_KEY_SEPARATOR);
+  return { base, day, label, sub };
+}
+
+/**
+ * groupKey ที่บันทึกตอน assign ยังเป็นของกลุ่มนี้ไหม — ตรงกันพอดี หรือเป็น key แบบเก่าที่ยังไม่แยกวัน/เลข L
+ * (เช่น assign ไปแล้วมีตัวอย่างวันใหม่เพิ่ม ทำให้กลุ่มถูกแยกวันภายหลัง) แต่สารเดียวกัน
+ */
+export function assignmentKeyCovers(assignedKey: string, groupKey: string): boolean {
+  if (assignedKey === groupKey) return true;
+  const a = parseGroupKey(assignedKey);
+  const g = parseGroupKey(groupKey);
+  return a.base === g.base
+    && a.sub === g.sub
+    && (a.day === undefined || a.day === g.day)
+    && (a.label === undefined || a.label === g.label);
+}
+
+/** รายการ assign ของกลุ่ม: ใช้ key ที่ตรงกันพอดีก่อน ไม่มีจึงใช้ key แบบเก่าที่ครอบกลุ่มนี้ */
+export function assignmentsForGroup<E extends { groupKey: string }>(entries: E[], groupKey: string): E[] {
+  const exact = entries.filter((e) => e.groupKey === groupKey);
+  return exact.length ? exact : entries.filter((e) => assignmentKeyCovers(e.groupKey, groupKey));
+}
+
 /** groupKey ที่ตัดส่วนสารออก (ใช้จับคู่กลุ่มที่สร้างโดยไม่รู้ method) */
 export function groupKeyWithoutSubstance(groupKey: string): string {
   return groupKey.split(SUBSTANCE_KEY_SEPARATOR)[0];
