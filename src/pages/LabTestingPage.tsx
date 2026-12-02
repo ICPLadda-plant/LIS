@@ -123,14 +123,14 @@ export default function LabTestingPage() {
   }, [canClaimRole]);
   const canReceiveAndClaim = canClaimRole && isFreeAssignActive(freeAssign, new Date());
   const [scanCode, setScanCode] = useState<string | undefined>(undefined);
-  // ช่วงมอบหมายอิสระ: โชว์คำร้องที่ส่งตัวอย่างแล้วแต่ Lab ยังไม่รับ ให้ทุกคนกดรับได้
+  // ช่วงมอบหมายอิสระ: โชว์คำร้องที่ส่งตัวอย่างแล้วแต่ Lab ยังไม่รับ (ทั้ง assign แล้วและยังไม่ assign) ให้ทุกคนกดรับได้
   const { data: awaitingData, refresh: refreshAwaiting } = usePetitionList(
     { page: 1, limit: 100, status: 'sampleSent,pendingReview', search, dept: dept || undefined },
     { enabled: canReceiveAndClaim, refetchOnFocus: true, pollMs: 30_000 },
   );
   const awaitingReceive = canReceiveAndClaim
     ? prioritizeUrgentPetitions((awaitingData?.items ?? []).filter(
-      (p) => isVisibleInAssignQueue(p) && !p.assignedTo && !labReceivedAt(p),
+      (p) => isVisibleInAssignQueue(p) && !labReceivedAt(p),
     ))
     : [];
 

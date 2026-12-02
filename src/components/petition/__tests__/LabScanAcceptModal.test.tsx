@@ -19,7 +19,7 @@ vi.mock('@/hooks/useAuth', () => ({
 }));
 
 vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), patch: vi.fn() },
+  api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() },
 }));
 
 import { api } from '@/lib/api';
@@ -165,5 +165,74 @@ describe('LabScanAcceptModal pending dropdown', () => {
     );
     expect(screen.getByRole('combobox', { name: /ที่รอรับ/ })).toBeDisabled();
     expect(screen.getByText('ไม่มีงานที่รอรับ')).toBeInTheDocument();
+  });
+});
+
+describe('LabScanAcceptModal free-assign receive (claimOnReceive)', () => {
+  const otherAssigned = {
+    ...labPetition,
+    _id: 'pet-other',
+    petitionNo: 'P-2506-0009',
+    assignedTo: { name: 'Other Lab', employeeId: 'E999' },
+    labAgreementReview: { reviewedBy: 'Head', reviewedAt: '2026-12-01T00:00:00Z', acceptable: true },
+  };
+  const unassigned = { ...otherAssigned, _id: 'pet-free', petitionNo: 'P-2506-0010', assignedTo: undefined };
+
+  function renderClaim(onAccepted = vi.fn()) {
+    render(
+      <MemoryRouter>
+        <LabScanAcceptModal open manualOnly claimOnReceive onClose={() => {}} onAccepted={onAccepted} />
+      </MemoryRouter>,
+    );
+    return onAccepted;
+  }
+
+  async function submit(code: string) {
+    fireEvent.change(screen.getByPlaceholderText(/พิมพ์เลขนำส่ง/), { target: { value: code } });
+    fireEvent.click(screen.getByRole('button', { name: 'รับงาน' }));
+    await screen.findByText(code);
+    fireEvent.click(screen.getByRole('button', { name: 'รับงาน' }));
+  }
+
+  it('งานที่ assign ให้คนอื่น → รับตัวอย่างได้ ไม่ error และไม่ claim ทับ', async () => {
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+      Promise.resolve({ data: { data: url.includes('/petitions/scan/') ? otherAssigned : [] } }));
+    (api.patch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { data: { ...otherAssigned, labReceivedAt: '2026-12-01T00:00:00Z' } },
+    });
+    const onAccepted = renderClaim();
+    await submit('P-2506-0009');
+    await waitFor(() => expect(onAccepted).toHaveBeenCalled());
+    expect(screen.queryByText(/คุณไม่ได้ถูก assign งานนี้/)).not.toBeInTheDocument();
+    expect(api.patch).toHaveBeenCalledWith('/petitions/pet-other/receive', expect.anything());
+    expect(api.post).not.toHaveBeenCalled();
+    expect(onAccepted.mock.calls[0][0].assignedTo.name).toBe('Other Lab');
+  });
+
+  it('งานยังไม่ assign → รับแล้ว claim ให้คนกดรับ (พฤติกรรมเดิม)', async () => {
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) =>
+      Promise.resolve({ data: { data: url.includes('/petitions/scan/') ? unassigned : [] } }));
+    (api.patch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { data: { ...unassigned, labReceivedAt: '2026-12-01T00:00:00Z' } },
+    });
+    (api.post as ReturnType<typeof vi.fn>).mockResolvedValue({
+      data: { data: { ...unassigned, labReceivedAt: '2026-12-01T00:00:00Z', assignedTo: { name: 'Tester', employeeId: 'E1' } } },
+    });
+    const onAccepted = renderClaim();
+    await submit('P-2506-0010');
+    await waitFor(() => expect(api.post).toHaveBeenCalledWith('/petitions/pet-free/claim', expect.anything()));
+    await waitFor(() => expect(onAccepted).toHaveBeenCalled());
+  });
+
+  it('นอกช่วงมอบหมายอิสระ (ไม่ใช่ full access) งานของคนอื่นยังถูกบล็อกเหมือนเดิม', async () => {
+    (api.get as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { data: otherAssigned } });
+    render(
+      <MemoryRouter>
+        <LabScanAcceptModal open manualOnly onClose={() => {}} onAccepted={() => {}} />
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByPlaceholderText(/พิมพ์เลขนำส่ง/), { target: { value: 'P-2506-0009' } });
+    fireEvent.click(screen.getByRole('button', { name: 'รับงาน' }));
+    expect(await screen.findByText(/คุณไม่ได้ถูก assign งานนี้/)).toBeInTheDocument();
   });
 });

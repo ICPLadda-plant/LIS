@@ -612,3 +612,101 @@ test('POST /:id/lab-slip-approve งานที่หัวหน้า Lab ท
     PetitionAuditLog.create = originals.auditCreate;
   }
 });
+
+
+// ===== ส่งตัวอย่างทีละใบนำส่ง =====
+function slipPetition(extra = {}) {
+  return {
+    _id: 'ps1', petitionNo: 'P-2612-0003', status: 'deliveringQC', __v: 1, dept: 'production',
+    routeTargets: ['qc', 'lab'],
+    items: [
+      { seq: 1, sampleName: 'A', commonName: 'A', batchNo: 'B1', sendToQc: false, sendToLab: true },
+      { seq: 2, sampleName: 'A', commonName: 'A', batchNo: 'B2', sendToQc: false, sendToLab: true },
+    ],
+    sampleLabelNumbers: { year: 2569, lab: 'L174', groups: [{ key: 'B1|', lab: 'L174' }, { key: 'B2|', lab: 'L175' }] },
+    ...extra,
+  };
+}
+
+async function withDeliverStubs(before, run) {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findOne: Petition.findOne, fou: Petition.findOneAndUpdate, audit: PetitionAuditLog.create };
+  const calls = { updates: [], audits: [] };
+  Petition.findOne = () => ({ lean: async () => before });
+  Petition.findOneAndUpdate = async (query, change) => {
+    calls.updates.push({ query, change });
+    const doc = { ...before, ...(change.$set || {}) };
+    if (change.$push?.labelDeliveries) doc.labelDeliveries = [...(before.labelDeliveries || []), ...change.$push.labelDeliveries.$each];
+    return doc;
+  };
+  PetitionAuditLog.create = async (entry) => { calls.audits.push(entry); return entry; };
+  try { return await run(calls); } finally {
+    Petition.findOne = originals.findOne;
+    Petition.findOneAndUpdate = originals.fou;
+    PetitionAuditLog.create = originals.audit;
+  }
+}
+
+test('PATCH /:id/deliver ส่งทีละใบนำส่ง: ใบแรกยังไม่ตั้ง sampleSentAt และบันทึก audit ต่อใบ', async () => {
+  await withDeliverStubs(slipPetition(), async (calls) => {
+    const res = await invoke('/:id/deliver', 'patch', { params: { id: 'ps1' }, body: { label: 'L174/69', actor: 'Runner' } });
+    assert.equal(res.statusCode, 200);
+    const change = calls.updates[0].change;
+    assert.deepEqual(change.$push.labelDeliveries.$each.map((e) => e.key), ['B1|']);
+    assert.equal(change.$set, undefined);
+    assert.equal(res.body.status, 'deliveringQC');
+    assert.match(calls.audits[0].note, /L174\/69 \(1\/2\)/);
+    assert.equal(calls.audits[0].metadata.partial, true);
+  });
+});
+
+test('PATCH /:id/deliver ส่งใบสุดท้ายแล้วคำร้องเป็น sampleSent', async () => {
+  const before = slipPetition({ labelDeliveries: [{ key: 'B1|', sentAt: new Date() }] });
+  await withDeliverStubs(before, async (calls) => {
+    const res = await invoke('/:id/deliver', 'patch', { params: { id: 'ps1' }, body: { labelKeys: ['B2|'] } });
+    assert.equal(res.statusCode, 200);
+    assert.equal(calls.updates[0].change.$set.status, 'sampleSent');
+    assert.ok(calls.updates[0].change.$set.sampleSentAt);
+    assert.equal(calls.audits[0].event, 'statusChanged');
+  });
+});
+
+test('PATCH /:id/deliver ส่งใบนำส่งเดิมซ้ำ → 409 ไม่บันทึกซ้ำ', async () => {
+  const before = slipPetition({ labelDeliveries: [{ key: 'B1|', sentAt: new Date() }] });
+  await withDeliverStubs(before, async (calls) => {
+    const res = await invoke('/:id/deliver', 'patch', { params: { id: 'ps1' }, body: { label: 'L174' } });
+    assert.equal(res.statusCode, 409);
+    assert.equal(res.body.error.code, 'ALREADY_SENT');
+    assert.equal(calls.updates.length, 0);
+  });
+});
+
+test('PATCH /:id/deliver คำร้องเก่าไม่มีเลขใบนำส่ง ส่งทั้งคำร้องแบบเดิม', async () => {
+  const before = slipPetition({ sampleLabelNumbers: undefined });
+  await withDeliverStubs(before, async (calls) => {
+    const res = await invoke('/:id/deliver', 'patch', { params: { id: 'ps1' }, body: {} });
+    assert.equal(res.statusCode, 200);
+    assert.equal(calls.updates[0].change.$set.status, 'sampleSent');
+    assert.equal(calls.updates[0].change.$push, undefined);
+  });
+});
+
+test('PATCH /:id/receive รับป้ายที่ยังไม่ได้สแกนส่ง → 409', async () => {
+  const before = slipPetition({
+    items: [
+      { seq: 1, sampleName: 'A', commonName: 'A', batchNo: 'B1', sendToQc: true, sendToLab: false },
+      { seq: 2, sampleName: 'A', commonName: 'A', batchNo: 'B2', sendToQc: true, sendToLab: false },
+    ],
+    routeTargets: ['qc'],
+    sampleLabelNumbers: { year: 2569, qc: 'P358', groups: [{ key: 'B1|', qc: 'P358' }, { key: 'B2|', qc: 'P359' }] },
+    labelDeliveries: [{ key: 'B1|', sentAt: new Date() }],
+  });
+  await withDeliverStubs(before, async (calls) => {
+    const res = await invoke('/:id/receive', 'patch', { params: { id: 'ps1' }, body: { side: 'qc', labelKeys: ['B2|'] } });
+    assert.equal(res.statusCode, 409, JSON.stringify(res.body));
+    assert.match(res.body.error.message, /P359\/69 ยังไม่ได้สแกนส่ง/);
+    assert.equal(calls.updates.length, 0);
+    const ok = await invoke('/:id/receive', 'patch', { params: { id: 'ps1' }, body: { side: 'qc', labelKeys: ['B1|'] } });
+    assert.equal(ok.statusCode, 200, JSON.stringify(ok.body));
+  });
+});

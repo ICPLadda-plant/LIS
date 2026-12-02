@@ -48,12 +48,16 @@ function currentBuddhistYearShort(): string {
   return String((new Date().getFullYear() + 543) % 100).padStart(2, '0');
 }
 
-function getQrValue(petition: Petition, item: Petition['items'][number]): string {
+// QR ต่อใบนำส่ง: label = เลขใบนำส่งของป้ายนี้ (L174/69 / P358/69) ให้สแกนส่ง/รับเฉพาะใบนั้น
+// คงฟิลด์เดิม (id, itemSeq) ไว้ให้ป้ายเก่าและหน้ารับงานยังอ่านได้
+function getQrValue(petition: Petition, item: Petition['items'][number], copyIndex = 0): string {
+  const number = sampleLabelSideNumber(petition, sampleLabelCopySide(petition, item, copyIndex), item);
   return JSON.stringify({
     id: petition._id,
     petitionNo: petition.petitionNo,
     sampleId: item.sampleId || '',
     itemSeq: item.seq,
+    ...(number ? { label: `${number.seq}/${number.year}` } : {}),
   });
 }
 
@@ -275,7 +279,7 @@ type LabelCardProps = {
 };
 
 function HazardLabelCard({ petition, item, yearShort, copyIndex, additionalSampleRequest }: LabelCardProps) {
-  const qrValue = additionalSampleRequest?.qrCode || getQrValue(petition, item);
+  const qrValue = additionalSampleRequest?.qrCode || getQrValue(petition, item, copyIndex);
   return (
     <div
       data-testid="sample-label-hazard-form"
@@ -353,7 +357,7 @@ function LabelCard({ petition, item, yearShort, copyIndex, additionalSampleReque
     return <HazardLabelCard petition={petition} item={item} yearShort={yearShort} copyIndex={copyIndex} additionalSampleRequest={additionalSampleRequest} />;
   }
   const sampledByName = labelSampledByName(petition, item);
-  const qrValue = additionalSampleRequest?.qrCode || getQrValue(petition, item);
+  const qrValue = additionalSampleRequest?.qrCode || getQrValue(petition, item, copyIndex);
   const labelQuantity = labelQuantityText(item, copyIndex, additionalSampleRequest);
   return (
     <div

@@ -2,7 +2,7 @@ import { useState } from 'react';
 import type { Petition } from '@/types/petition.types';
 import { bangkokDayKey, petitionSendDayKey } from '@/lib/petitionQueueVisibility';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { pendingSideLabels } from '@/lib/labelReceipt';
+import { isLabelKeyDelivered, pendingSideLabels } from '@/lib/labelReceipt';
 import type { SampleLabelSide } from '@/lib/petitionSampler';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
@@ -27,14 +27,16 @@ function batchInfo(p: Petition, key: string): string {
 /** Dropdown เลือกงานที่รอรับ ใช้คู่กับช่องพิมพ์เลขและการสแกน QR ใน popup รับงาน */
 export default function PendingPetitionSelect({ petitions, onPick, placeholder, side }: Props) {
   // งานที่ยังไม่ถูกสแกนส่ง (กำลังส่งตัวอย่าง) ยังไม่ขึ้นใน Dropdown ของทั้ง Lab และ QC
-  const scanned = petitions.filter((p) => p.status !== 'deliveringQC' || !!p.sampleSentAt);
+  // ส่งทีละใบนำส่ง: ใบที่สแกนส่งแล้วขึ้นได้เลย ไม่ต้องรอส่งครบทั้งคำร้อง
+  const scanned = petitions.filter((p) => p.status !== 'deliveringQC' || !!p.sampleSentAt || (p.labelDeliveries?.length ?? 0) > 0);
   const newestFirst = [...scanned].sort((a, b) => String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? '')));
   // มาก่อนกำหนด = วันที่ส่งเกินพรุ่งนี้ (ยาที่มาถึงก่อนวันส่ง) แยกไว้อีก tab
   const tomorrowKey = bangkokDayKey(new Date(Date.now() + 24 * 60 * 60 * 1000));
   const isEarly = (p: Petition) => (petitionSendDayKey(p) ?? '') > tomorrowKey;
   const allOptions = newestFirst.flatMap((p) => {
-    const labels = side ? pendingSideLabels(p, side) : [];
+    const labels = side ? pendingSideLabels(p, side).filter((label) => !label.key || isLabelKeyDelivered(p, label.key)) : [];
     const early = isEarly(p);
+    if (!labels.length && side && p.status === 'deliveringQC' && !p.sampleSentAt) return [];
     if (!labels.length) return [{ key: p._id, value: p.petitionNo, title: p.petitionNo, info: batchInfo(p, ''), early }];
     return labels.map((label) => ({ key: p._id + ':' + label.label, value: label.label, title: label.label, info: batchInfo(p, label.key), early }));
   });
