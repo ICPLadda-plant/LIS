@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Thermometer, Droplets, CheckCircle2, Clock, RotateCcw,
-  Radio, FileText, CalendarOff,
+  Radio, Printer, CalendarOff, History,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -59,6 +59,18 @@ const EnvironmentCheckPage = () => {
   const [formRoom, setFormRoom] = useState<EnvRoom | null>(null);
   const [formMonth, setFormMonth] = useState(() => currentMonthStr());
   const formRange = monthRange(formMonth);
+
+  // Log การบันทึกรายเดือนของแต่ละห้อง
+  const [logRoom, setLogRoom] = useState<string | null>(null);
+  const [logMonth, setLogMonth] = useState(() => currentMonthStr());
+  const logRange = monthRange(logMonth);
+  const logRoomSlug = logRoom ?? rooms[0]?.slug;
+  const { data: logRecords = [], isLoading: logLoading } = useQuery({
+    queryKey: ["env-checks", "log", logRoomSlug, logMonth],
+    queryFn: () => api.getEnvChecks({ room: logRoomSlug!, from: logRange!.from, to: logRange!.to }),
+    enabled: !!logRoomSlug && !!logRange,
+  });
+  const sortedLog = [...logRecords].sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
 
   const { data: formRecords = [] } = useQuery({
     queryKey: ["env-checks", "form", formRoom?.slug, formMonth],
@@ -369,8 +381,8 @@ const EnvironmentCheckPage = () => {
                             {allPass ? <><CheckCircle2 className="w-3 h-3" /> ผ่าน</> : "ไม่ผ่าน"}
                           </Badge>
                         )}
-                        <Button variant="ghost" size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setFormRoom(room)}>
-                        <FileText className="w-3.5 h-3.5" /> ปริ้น
+                        <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setFormRoom(room)}>
+                          <Printer className="w-3.5 h-3.5" /> Print
                         </Button>
                       </div>
                     </div>
@@ -505,6 +517,78 @@ const EnvironmentCheckPage = () => {
               );
             })}
       </div>
+
+      <Card className="mt-6 shadow-sm">
+        <CardHeader className="pb-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle className="text-base font-semibold flex items-center gap-2">
+              <History className="w-4 h-4 text-primary" /> ประวัติการบันทึกรายเดือน
+            </CardTitle>
+            <div className="flex flex-wrap items-center gap-2">
+              {rooms.map((r) => (
+                <Button
+                  key={r.slug}
+                  size="sm"
+                  variant={r.slug === logRoomSlug ? "default" : "outline"}
+                  onClick={() => setLogRoom(r.slug)}
+                >
+                  {r.label}
+                </Button>
+              ))}
+              <Input
+                type="month"
+                aria-label="เดือนของประวัติ"
+                value={logMonth}
+                max={currentMonthStr()}
+                onChange={(e) => e.target.value && setLogMonth(e.target.value)}
+                className="h-9 w-40 text-sm"
+              />
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent>
+          <div className="overflow-x-auto rounded-lg border bg-card">
+            <table className="w-full text-sm">
+              <thead className="bg-muted text-muted-foreground">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium">วันที่</th>
+                  <th className="px-3 py-2 text-left font-medium">รอบ</th>
+                  <th className="px-3 py-2 text-left font-medium">เวลา</th>
+                  <th className="px-3 py-2 text-right font-medium">อุณหภูมิ (°C)</th>
+                  <th className="px-3 py-2 text-right font-medium">ความชื้น (%RH)</th>
+                  <th className="px-3 py-2 text-left font-medium">ผล</th>
+                  <th className="px-3 py-2 text-left font-medium">ผู้บันทึก</th>
+                  <th className="px-3 py-2 text-left font-medium">หมายเหตุ</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y">
+                {sortedLog.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-3 py-6 text-center text-muted-foreground">
+                      {logLoading ? "กำลังโหลด..." : "ยังไม่มีการบันทึกในเดือนนี้"}
+                    </td>
+                  </tr>
+                ) : (
+                  sortedLog.map((r) => (
+                    <tr key={r._id ?? r.checkedAt} className="hover:bg-accent">
+                      <td className="px-3 py-2">{formatDate(r.date)}</td>
+                      <td className="px-3 py-2">{getDailyCheckPeriodLabel(r.period ?? getDailyCheckPeriod(r.checkedAt))}</td>
+                      <td className="px-3 py-2">{fmtTime(r.checkedAt)}</td>
+                      <td className={`px-3 py-2 text-right ${r.tempStatus === "fail" ? "text-red-600" : ""}`}>{r.temperature.toFixed(1)}</td>
+                      <td className={`px-3 py-2 text-right ${r.humidityStatus === "fail" ? "text-red-600" : ""}`}>{r.humidity.toFixed(1)}</td>
+                      <td className="px-3 py-2">
+                        <Badge variant={r.status === "pass" ? "green-soft" : "red-soft"}>{r.status === "pass" ? "ผ่าน" : "ไม่ผ่าน"}</Badge>
+                      </td>
+                      <td className="px-3 py-2">{r.recorder}</td>
+                      <td className="px-3 py-2 text-muted-foreground">{r.note || "-"}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </CardContent>
+      </Card>
 
       {formRoom && (
         <PrintPreviewDialog

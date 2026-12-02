@@ -59,14 +59,27 @@ describe("EnvironmentCheckPage", () => {
 
   it("renders a card for each of the 3 env rooms", () => {
     renderPage();
-    expect(screen.getByText("ห้องชั่งสาร")).toBeInTheDocument();
-    expect(screen.getByText("ห้องเตรียมตัวอย่าง")).toBeInTheDocument();
-    expect(screen.getByText("ห้องวิเคราะห์")).toBeInTheDocument();
+    for (const name of ["ห้องชั่งสาร", "ห้องเตรียมตัวอย่าง", "ห้องวิเคราะห์"]) {
+      expect(screen.getAllByText(name)).toHaveLength(2); // การ์ด + ปุ่มเลือกห้องใน log
+    }
   });
 
   it("does not show an inline records tab", () => {
     renderPage();
     expect(screen.queryByRole("tab", { name: /รายการบันทึก/ })).not.toBeInTheDocument();
+  });
+
+  it("shows the monthly log for the selected room with 1 decimal", async () => {
+    apiMock.getEnvChecks.mockImplementation(async (p?: { room?: string }) =>
+      p?.room === "balance"
+        ? [{ _id: "log-1", room: "balance", roomName: "ห้องชั่งสาร", temperature: 23, humidity: 55.25, tempMin: 20, tempMax: 30, humidityMax: 80,
+            tempStatus: "pass", humidityStatus: "pass", status: "pass", recorder: "ผู้ทดสอบ log", date: "2026-08-27", period: "morning", checkedAt: "2026-08-27T08:30:00" }]
+        : [],
+    );
+    renderPage();
+    expect(await screen.findByText("ผู้ทดสอบ log")).toBeInTheDocument();
+    expect(screen.getByText("23.0")).toBeInTheDocument();
+    expect(apiMock.getEnvChecks).toHaveBeenCalledWith(expect.objectContaining({ room: "balance" }));
   });
 
   it("flags out-of-range temperature after leaving the field, even before humidity is filled", () => {
