@@ -25,6 +25,8 @@ type Props = {
 type Slot = { any?: string; bySubstance: Record<string, string> };
 type Daily = Record<string, Slot>;
 
+// เทียบด้วยชื่อสารอย่างเดียว ไม่สน % / สูตร / สี เช่น "GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)" = "(BLUE)"
+export const drugKey = (name: string) => name.split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, "");
 const baseLabel = (key: string) => key.split("::", 1)[0];
 const suffix = (key: string) => (key.includes("::") ? "::" + key.split("::")[1] : "");
 const AUTO = { autoFilled: true };
@@ -72,8 +74,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   const filledRef = useRef(new Set<string>(storageKey ? loadCleared(storageKey) : []));
   // ค่าที่เห็นรอบก่อน: จดเฉพาะช่องที่ค่าเปลี่ยน ไม่ให้ค่าเก่าของก้อนอื่นทับค่าล่าสุด
   const seenRef = useRef<Record<string, string>>({});
-  const name = commonName.trim().toLowerCase();
-  const subOf = (key: string, isArea: boolean) => (aiSubstanceFromKey(key) || (isArea ? name : "")).toLowerCase();
+  const name = drugKey(commonName);
+  const subOf = (key: string, isArea: boolean) => (aiSubstanceFromKey(key) ? drugKey(aiSubstanceFromKey(key)) : (isArea ? name : ""));
 
   useEffect(() => {
     listeners.add(setVersion);
@@ -119,7 +121,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       const range = bound >= 0 ? controlRangeFor(aiSubstanceFromKey(key) || commonName) : undefined;
       if (range) value = String(range[bound]);
       else {
-        const candidates = [aiSubstanceFromKey(key).toLowerCase(), isArea ? name : ""].filter(Boolean);
+        const candidates = [drugKey(aiSubstanceFromKey(key)), isArea ? name : ""].filter(Boolean);
         const pick = (s?: Slot) => candidates.map((c) => s?.bySubstance?.[c]).find(Boolean) ?? (isArea ? undefined : s?.any);
         // ค่าที่กรอกบนหน้านี้ใหม่กว่าค่าจากเซิร์ฟเวอร์ที่โหลดไว้ตอนเปิดหน้า
         value = (local.day === todayKey() ? pick(local.slots[base]) : undefined) ?? pick(server[base]);
@@ -156,7 +158,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     keys.forEach((key) => {
       const slot = local.slots[baseLabel(key)];
       if (!slot) return;
-      const sub = aiSubstanceFromKey(key).toLowerCase();
+      const sub = drugKey(aiSubstanceFromKey(key));
       if (sub) delete slot.bySubstance[sub]; else { slot.bySubstance = {}; }
       delete slot.any;
     });
