@@ -11,7 +11,11 @@ import { formatLabSampleNo, labLabelNumbersForItems } from "@/lib/petitionSample
 import { ResponsiveDataTable, useViewportBand, type ResponsiveDataTableColumn } from "@/components/lis/ResponsiveDataTable";
 
 const resultItems = (petition: Petition) => (petition.items ?? [])
-  .filter((item) => shouldSendItemToLab(item) && item.sampleId?.trim());
+  .filter((item) => shouldSendItemToLab(item) && item.sampleId?.trim())
+  .sort((a, b) => (Number(a.sampleId) || 0) - (Number(b.sampleId) || 0));
+
+// เลขที่ตัวอย่างล่าสุดของคำร้อง ใช้เรียงแถวใหม่สุดขึ้นก่อน
+const maxSampleNo = (petition: Petition) => Math.max(0, ...resultItems(petition).map((item) => Number(item.sampleId) || 0));
 
 // การ์ดบนมือถือ (< 768px): เลขที่คำร้อง + จำนวน, แผนก · ผู้นำส่ง · ผู้ทดสอบ, แล้วรายการตัวอย่าง
 const MOBILE_COLUMNS: ResponsiveDataTableColumn<Petition>[] = [
@@ -59,7 +63,7 @@ export default function LabResults() {
   const rows = useMemo(() => {
     const items = ((data?.items ?? []) as Petition[]).filter((petition) => resultItems(petition).length);
     const q = search.trim().toLowerCase();
-    if (!q) return items;
+    if (!q) return items.sort((a, b) => maxSampleNo(b) - maxSampleNo(a));
     const matches = items.filter((p) => {
       const sampleText = resultItems(p).map((item) => `${item.sampleName} ${item.commonName ?? ""} ${item.batchNo} ${item.sampleId}`).join(" ");
       return `${p.petitionNo} ${labLabelNumbersForItems(p, resultItems(p)).join(" ")} ${p.submittedBy?.name ?? ""} ${p.labCompletedBy ?? p.assignedTo?.name ?? ""} ${sampleText}`.toLowerCase().includes(q);
