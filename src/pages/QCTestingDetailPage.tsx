@@ -29,7 +29,8 @@ import { createResultAutosaveQueue, currentSampleResults, pendingAdditionalSampl
 import { useItemGroupMembership } from '@/hooks/useItemGroupMembership';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { qcReceivedAt } from '@/lib/receiveStatus';
-import { isItemLabelPending } from '@/lib/labelReceipt';
+import { isItemLabelPending, labelReceiptChoices } from '@/lib/labelReceipt';
+import { sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { isVisibleInQcTestingQueue } from '@/lib/petitionQueueVisibility';
 import {
   type Petition,
@@ -1100,6 +1101,15 @@ export default function QCTestingDetailPage() {
 
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
   const isComplete = validate().length === 0;
+  // ส่ง/รับทีละใบนำส่ง: ใบ P ที่รับแล้วบันทึกผลได้เลย ไม่ต้องรอใบที่ยังไม่ส่ง/ยังไม่รับ
+  const qcLabels = labelReceiptChoices(petition, 'qc');
+  const hasPendingQcLabel = !petition.qcCompletedAt && !!qcLabels?.some((label) => !label.received);
+  const savedQcSlipKeys = new Set((petition.qcCompletedSlips ?? []).map((s) => s.key));
+  const unsavedQcSlips = hasPendingQcLabel
+    ? (qcLabels ?? []).filter((label) => label.received && !savedQcSlipKeys.has(label.key)
+      && items.some((item) => sampleLabelGroupKey(item) === label.key))
+    : [];
+  const savedQcSlipText = (qcLabels ?? []).filter((label) => savedQcSlipKeys.has(label.key)).map((label) => label.label).join(', ');
 
   const handleSaveDraft = async () => {
     if (pendingSample || submitting) return;
@@ -1117,6 +1127,7 @@ export default function QCTestingDetailPage() {
 
   const handleSubmitResult = async () => {
     if (pendingSample || submitting || additionalSampleOpen || loadedResultsKey !== resultsKey) return;
+    if (hasPendingQcLabel && !unsavedQcSlips.length) return;
     const missing = validate();
     if (missing.length > 0) {
       toast.error('กรอกข้อมูลไม่ครบ', {
@@ -1136,6 +1147,12 @@ export default function QCTestingDetailPage() {
     setSubmitting(true);
     try {
       await autosaves.flush();
+      if (hasPendingQcLabel) {
+        for (const label of unsavedQcSlips) await api.completeQcSlip(petition._id, label.key, user?.name ?? 'system');
+        toast.success(`บันทึกผลใบนำส่ง ${unsavedQcSlips.map((label) => label.label).join(', ')} เรียบร้อย — รอใบนำส่งที่เหลือ`);
+        navigate(returnPath);
+        return;
+      }
       const updated = await api.completePetitionTrack(petition._id, 'qc', user?.name ?? 'system');
       toast.success(
         updated.status === 'success'
@@ -1880,20 +1897,23 @@ export default function QCTestingDetailPage() {
           {qcReceivedAt(petition) && (
             <Button variant="outline" onClick={() => setAdditionalSampleOpen(true)} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}>ขอตัวอย่างเพิ่ม</Button>
           )}
+          {!hasSubmittedQc && hasPendingQcLabel && savedQcSlipText && (
+            <span className="text-sm text-muted-foreground">บันทึกใบนำส่ง {savedQcSlipText} แล้ว · รอใบนำส่งที่เหลือ</span>
+          )}
           <Button
-            variant={isComplete ? 'primary' : 'outline'}
-            onClick={hasSubmittedQc ? handleSaveDraft : isComplete ? handleSubmitResult : handleSaveDraft}
+            variant={isComplete && !(hasPendingQcLabel && !unsavedQcSlips.length) ? 'primary' : 'outline'}
+            onClick={hasSubmittedQc ? handleSaveDraft : isComplete && !(hasPendingQcLabel && !unsavedQcSlips.length) ? handleSubmitResult : handleSaveDraft}
             disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}
             className="gap-2"
           >
             {submitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
-            ) : isComplete ? (
+            ) : isComplete && !(hasPendingQcLabel && !unsavedQcSlips.length) ? (
               <Send className="h-4 w-4" />
             ) : (
               <Save className="h-4 w-4" />
             )}
-            {hasSubmittedQc ? 'บันทึกการแก้ไข' : isComplete ? 'บันทึก' : 'บันทึกแบบร่าง'}
+            {hasSubmittedQc ? 'บันทึกการแก้ไข' : isComplete && !(hasPendingQcLabel && !unsavedQcSlips.length) ? 'บันทึก' : 'บันทึกแบบร่าง'}
           </Button>
         </div>
       )}

@@ -201,6 +201,11 @@ const PetitionSchema = new mongoose.Schema(
       default: undefined,
     },
     qcCompletedAt: Date,
+    // บันทึกผล QC ทีละใบนำส่ง P ที่รับแล้ว — qcCompletedAt ตั้งเมื่อบันทึกทั้งคำร้อง
+    qcCompletedSlips: {
+      type: [new mongoose.Schema({ key: String, slip: String, itemSeqs: [Number], completedAt: Date, completedBy: String }, { _id: false })],
+      default: undefined,
+    },
     qcCompletedBy: String,
     // คนที่ทำงานฝั่ง QC ของคำขอนี้ (รับตัวอย่าง/บันทึกผล/ยืนยันผล) — ใช้แจ้งเตือน "งานของตัวเอง"
     qcHandlers: {
@@ -365,5 +370,6 @@ PetitionSchema.plugin(softDeletePlugin);
 // ล้างผล/ส่งกลับ/ขึ้น phase ใหม่ (labCompletedAt → null) ต้องเริ่มบันทึกรายใบนำส่งใหม่ด้วย
 PetitionSchema.pre('save', function resetLabSlips() {
   if (this.isModified('labCompletedAt') && !this.labCompletedAt) this.labCompletedSlips = undefined;
+  if (this.isModified('qcCompletedAt') && !this.qcCompletedAt) this.qcCompletedSlips = undefined;
 });
 module.exports = mongoose.model('Petition', PetitionSchema);

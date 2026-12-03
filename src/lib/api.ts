@@ -996,6 +996,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ side, actor, redoExplanation }),
     }),
+  completeQcSlip: (petitionId: string, key: string, actor: string) =>
+    request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/qc-slip-complete`, {
+      method: "POST",
+      body: JSON.stringify({ key, actor }),
+    }),
   completeLabSlip: (petitionId: string, slip: string, itemSeqs: number[], actor: string) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-slip-complete`, {
       method: "POST",
