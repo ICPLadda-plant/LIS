@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
+import { useRealtimeTick } from '@/lib/realtime';
 import { nameWithSamplePart } from '@/lib/samplePart';
 import { useParams, useNavigate } from "react-router-dom";
 import { FlaskConical, Loader2, AlertTriangle, CheckCircle2, FileCheck2, Printer, XCircle } from "lucide-react";
@@ -91,13 +92,14 @@ export default function QCApprovalReviewPage() {
       .finally(() => setDataLoaded((prev) => ({ ...prev, params: true })));
   }, []);
 
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (!id) return;
     api.getQCResults(id)
       .then(setResults)
       .catch(() => {})
       .finally(() => setDataLoaded((prev) => ({ ...prev, results: true })));
-  }, [id]);
+  }, [id, realtimeTick]);
 
   useEffect(() => {
     if (!id) { setPetitionHasAbnormal(false); return; }

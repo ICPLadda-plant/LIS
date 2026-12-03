@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useRealtimeTick } from '@/lib/realtime';
 import { useNavigate } from 'react-router-dom';
 import { FlaskConical, QrCode, AlertTriangle, RotateCcw, CalendarIcon } from 'lucide-react';
 import AppLayout from '@/components/lis/AppLayout';
@@ -151,6 +152,7 @@ export default function QCTestingPage() {
     .filter((p) => qcWorkReceived(p))
     .map((p) => p._id);
   const flaggableKey = flaggablePetitionIds.join(',');
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (flaggablePetitionIds.length === 0) {
       setAbnormalMap({});
@@ -165,7 +167,7 @@ export default function QCTestingPage() {
       .then((map) => { if (alive) setReturnedMap(map || {}); })
       .catch(() => { if (alive) setReturnedMap({}); });
     return () => { alive = false; };
-  }, [flaggableKey]);
+  }, [flaggableKey, realtimeTick]);
 
   const columns: ResponsiveDataTableColumn<SendDayPetition>[] = [
     {

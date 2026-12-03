@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { identityHeaders } from '@/lib/api';
+import { useDataChanged } from '@/lib/realtime';
 import type {
   Petition,
   PetitionAuditLogEntry,
@@ -46,6 +47,8 @@ function usePetitionAutoRefresh(
   refresh: () => void,
   { refetchOnFocus = true, pollMs = DEFAULT_PETITION_POLL_MS }: PetitionRefreshOptions = {},
 ) {
+  // realtime: มีคนแก้คำร้อง/รับตัวอย่าง/ผล → โหลดใหม่ทันที (polling ด้านล่างเป็น fallback)
+  useDataChanged(refresh, ['petitions', 'qc-results', 'lab-requests', 'approvals', 'sample-receipts', 'physical-results']);
   useEffect(() => {
     if (!refetchOnFocus || typeof window === 'undefined' || typeof document === 'undefined') return;
     const onFocus = () => refresh();
@@ -245,6 +248,7 @@ export function usePetitionAuditLogList(params: PetitionAuditLogListParams, poll
   const [reloadKey, setReloadKey] = useState(0);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  useDataChanged(refresh, ['petitions']);
 
   const queryString = (() => {
     const sp = new URLSearchParams();
@@ -392,6 +396,8 @@ export function useLabRequestsByPetition(petitionId: string | undefined) {
   const [reloadKey, setReloadKey] = useState(0);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  useDataChanged(refresh, ['lab-requests', 'petitions']);
+  const loadedFor = useRef<string | undefined>();
 
   useEffect(() => {
     if (!petitionId) {
@@ -399,7 +405,9 @@ export function useLabRequestsByPetition(petitionId: string | undefined) {
       return;
     }
     let alive = true;
-    setLoading(true);
+    // โหลดซ้ำ (realtime) ไม่โชว์ spinner ใหม่
+    if (loadedFor.current !== petitionId) setLoading(true);
+    loadedFor.current = petitionId;
     setError(null);
     apiFetch<LabRequestListResponse>(`/lab-requests?petitionId=${encodeURIComponent(petitionId)}&limit=100`)
       .then((res) => {
@@ -428,15 +436,18 @@ export function usePetitionAuditLog(id: string | undefined, pollMs = 5000) {
   const [reloadKey, setReloadKey] = useState(0);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  useDataChanged(refresh, ['petitions']);
+  const loadedFor = useRef<string | undefined>();
 
-  // โหลดครั้งแรก / เมื่อ id หรือ refresh เปลี่ยน — โชว์ spinner
+  // โหลดครั้งแรก / เมื่อ id เปลี่ยน — โชว์ spinner (โหลดซ้ำจาก realtime ไม่โชว์)
   useEffect(() => {
     if (!id) {
       setLoading(false);
       return;
     }
     let alive = true;
-    setLoading(true);
+    if (loadedFor.current !== id) setLoading(true);
+    loadedFor.current = id;
     setError(null);
     apiFetch<{ items: PetitionAuditLogEntry[] }>(`/petitions/${id}/audit-logs`)
       .then((res) => {

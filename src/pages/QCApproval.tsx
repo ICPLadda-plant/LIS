@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRealtimeTick } from '@/lib/realtime';
 import { useNavigate } from "react-router-dom";
 import AppLayout from "@/components/lis/AppLayout";
 import { Badge } from "@/components/ui/badge";
@@ -92,6 +93,7 @@ const QCApproval = () => {
     getAiStatus().then((s) => setOllamaAvailable(s.available));
   }, []);
 
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (petitions.length === 0) {
       setAbnormalMap({});
@@ -119,7 +121,7 @@ const QCApproval = () => {
     };
     // petitionIds is the stable trigger; depending on the array itself would refetch on identical poll responses.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [petitionIds]);
+  }, [petitionIds, realtimeTick]);
 
   const renderActions = (p: Petition, mobile: boolean) => (
     <div className={mobile ? "flex w-full flex-col gap-2" : "flex flex-col items-end gap-2"}>

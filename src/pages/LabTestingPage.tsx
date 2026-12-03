@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useRealtimeTick } from '@/lib/realtime';
 import { nameWithSamplePart } from '@/lib/samplePart';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -312,6 +313,7 @@ export default function LabTestingPage() {
     .filter((p) => !!labReceivedAt(p))
     .map((p) => p._id);
   const flaggableKey = flaggablePetitionIds.join(',');
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (flaggablePetitionIds.length === 0) {
       setAbnormalMap({});
@@ -326,7 +328,7 @@ export default function LabTestingPage() {
       .then((map) => { if (alive) setReturnedMap(map || {}); })
       .catch(() => { if (alive) setReturnedMap({}); });
     return () => { alive = false; };
-  }, [flaggableKey]);
+  }, [flaggableKey, realtimeTick]);
 
   const sampleNosFor = (p: SendDayPetition) =>
     [...new Set(labItemsFor(p).map((item) => (item as { sampleId?: string }).sampleId?.trim()).filter(Boolean).map((id) => formatLabSampleNo(p, id)))];

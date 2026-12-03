@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { useRealtimeTick } from '@/lib/realtime';
 import { useParams, useNavigate } from "react-router-dom";
 import { Loader2, AlertTriangle, CheckCircle2, ClipboardCheck, RotateCcw, Circle } from "lucide-react";
 import LabReasonDialog from "@/components/petition/LabReasonDialog";
@@ -62,10 +63,11 @@ export default function LabApprovalReviewPage() {
       .catch(() => {});
   }, []);
 
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (!id) return;
     api.getQCResults(id).then(setResults).catch(() => {});
-  }, [id]);
+  }, [id, realtimeTick]);
 
   useEffect(() => {
     if (!id) { setPetitionHasAbnormal(false); setAbnormalLoaded(false); return; }
