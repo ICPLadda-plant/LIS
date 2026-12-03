@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Loader2, Printer } from 'lucide-react';
+import { Eraser, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -10,18 +10,73 @@ import { api, type ParameterItem } from '@/lib/api';
 import { fetchLabRequestsByPetition, usePetitionList } from '@/hooks/usePetition';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
 import { buddhistDate } from '@/lib/labReport';
-import { buildChemAnalysisSheets, type ChemReportSheet } from '@/lib/chemAnalysisReport';
+import { buildChemAnalysisSheets, CHEM_REPORT_SAMPLES_PER_SHEET, type ChemReportSheet } from '@/lib/chemAnalysisReport';
 import { itemRequiresSide } from '@/lib/itemApprovals';
 import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { labReceivedAt } from '@/lib/receiveStatus';
-import { bangkokDayKey } from '@/lib/petitionQueueVisibility';
+import { bangkokDayKey, petitionSendDayKey, toDayKey } from '@/lib/petitionQueueVisibility';
 import type { Petition, PetitionItem } from '@/types/petition.types';
 
 const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
+// ยาตัวเดียวกัน % เดียวกัน = ชื่อยาตรงกันทุกตัวอักษร (ไม่สนช่องว่างซ้ำ/ตัวพิมพ์)
+const drugKey = (item: PetitionItem) => (item.commonName || item.sampleName || '').trim().replace(/\s+/g, ' ').toUpperCase();
+const joinUnique = (values: Array<string | undefined>) => [...new Set(values.flatMap((v) => (v ?? '').split(', ')).filter(Boolean))].join(', ');
+// "ผลิต 02" กับ "ผลิต 2" คือหน่วยงานเดียวกัน — เทียบโดยตัดเลข 0 นำหน้า
+const sameDept = (values: string[]) => [...new Map(values.filter(Boolean).map((v) => [v.replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ''), v.replace(/\b0+(\d)/g, '$1')])).values()].join(', ');
+// dd/mm/yyyy → yyyymmdd สำหรับหาวันส่งที่เก่าสุด
+const dateSortKey = (d: string) => d.split('/').reverse().join('');
 
-// ตัวอย่างที่รับวันนี้ = ใส่เลขตัวอย่างวันนี้
+/** รวมใบละ 1 ตัวอย่าง (อาจมาจากหลายคำร้อง) เป็นใบละไม่เกิน CHEM_REPORT_SAMPLES_PER_SHEET ตัวอย่าง */
+function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
+  const merged: ChemReportSheet[] = [];
+  for (let start = 0; start < single.length; start += CHEM_REPORT_SAMPLES_PER_SHEET) {
+    const chunk = single.slice(start, start + CHEM_REPORT_SAMPLES_PER_SHEET);
+    const [first] = chunk;
+    const join = (get: (sheet: ChemReportSheet) => string | undefined) => joinUnique(chunk.map(get));
+    // วันที่ส่งตัวอย่าง = วันที่ตัวอย่างถูกส่งครั้งแรก (ใบที่ส่งเก่าสุด) พร้อมเวลาของใบนั้น
+    const earliestSent = chunk.filter((s) => s.customer.sentDate).sort((a, b) => dateSortKey(a.customer.sentDate).localeCompare(dateSortKey(b.customer.sentDate)))[0] ?? first;
+    merged.push({
+      runNo: join((s) => s.runNo),
+      customer: {
+        recipientName: join((s) => s.customer.recipientName),
+        department: sameDept(chunk.map((s) => s.customer.department)),
+        sampleName: first.customer.sampleName,
+        sampleCount: String(chunk.length),
+        submissionNo: join((s) => s.customer.submissionNo),
+        sentDate: earliestSent.customer.sentDate,
+        sentTime: earliestSent.customer.sentTime,
+        importDate: join((s) => s.customer.importDate),
+        batchNo: join((s) => s.customer.batchNo),
+        testRound: join((s) => s.customer.testRound),
+        importedFrom: join((s) => s.customer.importedFrom),
+      },
+      lab: {
+        sampleNo: join((s) => s.lab.sampleNo),
+        reportDate: first.lab.reportDate,
+        samples: chunk.flatMap((s) => s.lab.samples),
+        criteria: join((s) => s.lab.criteria),
+        analystName: join((s) => s.lab.analystName),
+        labHeadName: join((s) => s.lab.labHeadName),
+      },
+      qc: {
+        passBatches: join((s) => s.qc.passBatches),
+        failBatches: join((s) => s.qc.failBatches),
+        remark: joinUnique(chunk.map((s) => s.qc.remark)).replace(/, /g, ' / '),
+        qcHeadName: join((s) => s.qc.qcHeadName),
+        usableBatches: join((s) => s.qc.usableBatches),
+        unusableBatches: join((s) => s.qc.unusableBatches),
+        managerName: join((s) => s.qc.managerName),
+        managerDate: join((s) => s.qc.managerDate),
+      },
+    });
+  }
+  return merged;
+}
+
+// ตัวอย่างของวันนี้ = วันที่ส่งเป็นวันนี้ (ยังไม่มีเลขตัวอย่างก็ได้) หรือใส่เลขตัวอย่างวันนี้
 // ponytail: รายการเก่าที่ยังไม่มี sampleIdAt ใช้เวลารับป้าย Lab/เวลารับของคำร้องแทน
 function numberedOn(petition: Petition, item: PetitionItem, dayKey: string): boolean {
+  if ((toDayKey(item.labelSampledDate) ?? petitionSendDayKey(petition)) === dayKey) return true;
   if (!item.sampleId) return false;
   const receipt = petition.labelReceipts?.find((r) => r.side === 'lab' && r.key === sampleLabelGroupKey(item));
   const at = item.sampleIdAt || receipt?.receivedAt || labReceivedAt(petition);
@@ -52,6 +107,9 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
 
   const selectedCount = rows.reduce((sum, row) => sum + row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).length, 0);
+  function clearAll() {
+    setUnchecked(new Set(rows.flatMap((row) => row.items.map((item) => itemKey(row.petition, item.seq)))));
+  }
 
   function toggle(key: string) {
     setUnchecked((prev) => {
@@ -69,13 +127,18 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
         if (!keep.some(Boolean)) return [];
         const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
         const pages = buildLabResultReportPages({ petition, labRequests, parameters, qcResults, groupMembership });
-        // ตัดเฉพาะยาที่เลือก โดยคงลำดับ items/pages ให้ตรงกัน
-        const picked = { ...petition, items: (petition.items ?? []).filter((_, index) => keep[index]) };
-        return buildChemAnalysisSheets(picked, pages.filter((_, index) => keep[index]), qcResults);
+        // สร้างทีละตัวอย่าง แล้วค่อยรวมข้ามคำร้อง เฉพาะยาเดียวกัน % เดียวกัน
+        return (petition.items ?? []).flatMap((item, index) => keep[index]
+          ? buildChemAnalysisSheets({ ...petition, items: [item] }, [pages[index]], qcResults).map((sheet) => ({ key: drugKey(item), sheet }))
+          : []);
       }));
+      const byDrug = new Map<string, ChemReportSheet[]>();
+      built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
       // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
       const today = buddhistDate(new Date().toISOString());
-      setSheets(built.flat().map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+      // เรียงตามเลข Batch น้อยไปมาก (numeric: -9 ก่อน -10)
+      const byBatch = (a: ChemReportSheet, b: ChemReportSheet) => (a.lab.samples[0]?.batchNo ?? '').localeCompare(b.lab.samples[0]?.batchNo ?? '', undefined, { numeric: true });
+      setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(byBatch))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
     } finally {
@@ -121,6 +184,10 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
             </div>
           )}
           <div className="flex justify-end gap-2">
+            <Button variant="outline" className="mr-auto gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={!selectedCount} onClick={clearAll}>
+              <Eraser className="h-4 w-4" />
+              ล้างการเลือกทั้งหมด
+            </Button>
             <Button variant="outline" onClick={() => onOpenChange(false)}>ยกเลิก</Button>
             <Button className="gap-2" disabled={!selectedCount || loading} onClick={preview}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}

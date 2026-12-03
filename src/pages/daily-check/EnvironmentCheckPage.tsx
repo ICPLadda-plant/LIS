@@ -371,12 +371,12 @@ const EnvironmentCheckPage = () => {
                   }`}
                 >
                   <CardHeader className="pb-3">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-base flex items-center gap-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="flex shrink-0 items-center gap-2 whitespace-nowrap rounded-md bg-primary/10 px-2.5 py-1 text-base text-primary">
                         <Thermometer className="w-4 h-4 text-primary" />
                         {room.label}
                       </CardTitle>
-                      <div className="flex items-center gap-1">
+                      <div className="ml-auto flex flex-wrap items-center gap-2">
                         {showResult && todayRec && (
                           <Badge className={`text-xs gap-1 ${allPass ? "bg-green-100 text-green-700 border-green-300" : "bg-red-100 text-red-700 border-red-300"}`}>
                             {allPass ? <><CheckCircle2 className="w-3 h-3" /> ผ่าน</> : "ไม่ผ่าน"}
