@@ -85,7 +85,8 @@ function withAssigneeFilter(q, raw) {
 
 async function assigneeOptions(q) {
   const [names, noneCount] = await Promise.all([
-    Petition.distinct('assignedTo.name', q),
+    // distinct ไม่ผ่าน hook ของ softDeletePlugin (QUERY_HOOKS) — ตัดคำร้องที่ถูกลบเองด้วยเงื่อนไขเดียวกับ plugin
+    Petition.distinct('assignedTo.name', { $and: [q, { deletedAt: null }] }),
     Petition.countDocuments({ $and: [q, NO_ASSIGNEE] }),
   ]);
   return {

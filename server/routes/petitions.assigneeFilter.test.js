@@ -66,8 +66,10 @@ test('ผู้ใช้ทั่วไปใส่ชื่อคนอื่�
 test('includeAssignees=true → รายชื่อจากทั้งชุดก่อนกรองคน (distinct) + hasNone', async () => {
   const { seen, body } = await list({ ...LAB, assignee: 'สมชาย', includeAssignees: 'true' });
   assert.equal(seen.distinct[0].field, 'assignedTo.name');
-  assert.equal(seen.distinct[0].q.$and, undefined, 'รายชื่อไม่ถูกกรองด้วยคนที่เลือก');
-  assert.equal(seen.distinct[0].q.labApprovedAt, null, 'แต่ใช้ขอบเขตเดิม');
+  const [scope, live] = seen.distinct[0].q.$and;
+  assert.deepEqual(live, { deletedAt: null }, 'distinct ไม่ผ่าน soft-delete hook จึงต้องตัดคำร้องที่ถูกลบเอง');
+  assert.ok(!JSON.stringify(scope).includes('สมชาย'), 'รายชื่อไม่ถูกกรองด้วยคนที่เลือก');
+  assert.equal(scope.labApprovedAt, null, 'แต่ใช้ขอบเขตเดิม');
   assert.deepEqual(body.assignees.names, ['สมชาย', 'สมหญิง'].sort((a, b) => a.localeCompare(b, 'th')));
   assert.equal(body.assignees.hasNone, true);
 });
@@ -105,4 +107,12 @@ test('admin คงเดิม: assignee/includeAssignees ใช้ได้', a
 test('หน้าอื่นที่ไม่ใช่มุม Lab (ไม่มี labPending) ไม่ถูกจำกัดเพิ่ม', async () => {
   const { seen } = await list({ status: 'sampleSent', page: '1', limit: '50' }, ANALYST);
   assert.ok(!JSON.stringify(seen.find).includes('E9'));
+});
+
+test('soft delete: hook ของ plugin ครอบ countDocuments แต่ไม่ครอบ distinct (เหตุผลที่ assigneeOptions ใส่ deletedAt เอง)', () => {
+  const { QUERY_HOOKS } = require('../lib/softDelete');
+  if (QUERY_HOOKS) {
+    assert.ok(QUERY_HOOKS.includes('countDocuments'));
+    assert.ok(!QUERY_HOOKS.includes('distinct'));
+  }
 });
