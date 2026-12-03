@@ -147,6 +147,8 @@ export function qcTrackStatusBadge(p: ReceiveFields & { status: PetitionStatus }
   if (['success', 'approved', 'rejected'].includes(p.status)) return statusBadge(p.status);
   if (p.status === 'deliveringQC') return statusBadge('pendingReview');
   if (p.qcCompletedAt) return toneBadge('warning', 'รอ Final Result');
+  const qcSlips = (p as { qcCompletedSlips?: Array<{ slip?: string }> }).qcCompletedSlips;
+  if (qcSlips?.length) return toneBadge('warning', `บันทึกแล้ว ${qcSlips.map((s) => s.slip).join(', ')} · รอใบนำส่งที่เหลือ`);
   // ค่า config ของ inProgress = "QC กำลังตรวจ" อยู่แล้ว จึงปล่อยผ่านลง statusBadge ได้เลย
   return statusBadge(p.status);
 }

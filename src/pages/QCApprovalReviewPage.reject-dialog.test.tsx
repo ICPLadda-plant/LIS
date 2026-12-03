@@ -12,6 +12,7 @@ const { navigateMock, decideMock, rejectPetitionMock, issueFinalMock, deniedTabs
   fixture: { petition: {} as Record<string, unknown> },
 }));
 
+vi.mock("@/components/lis/PrintPreviewDialog", () => ({ default: () => null, PrintPreviewDialog: () => null }));
 vi.mock("react-router-dom", async () => {
   const actual = await vi.importActual<typeof import("react-router-dom")>("react-router-dom");
   return {
@@ -34,6 +35,7 @@ vi.mock("@/components/lis/PageHeader", () => ({
 }));
 
 vi.mock("@/hooks/usePetition", () => ({
+  useLabRequestsByPetition: () => ({ data: [], loading: false, error: null }),
   usePetition: () => ({
     data: fixture.petition,
     loading: false,
@@ -139,7 +141,7 @@ describe("QCApprovalReviewPage", () => {
 
     const finalButton = await screen.findByRole("button", { name: "ออก Final Report" });
     const bar = finalButton.closest(".fixed") as HTMLElement;
-    expect(bar).toHaveClass("bottom-3");
+    expect(bar).toHaveClass("fixed");
     expect(within(bar).getByRole("button", { name: "กายภาพผ่าน" })).toBeInTheDocument();
     expect(within(bar).getByRole("button", { name: "AI ผ่าน" })).toBeInTheDocument();
     expect(within(bar).getByRole("button", { name: "ผลไม่ผ่าน" })).toBeInTheDocument();

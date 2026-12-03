@@ -433,6 +433,7 @@ router.get('/', async (req, res) => {
       const completedTrack = {
         $or: [
           { qcCompletedAt: { $ne: null } },
+          { 'qcCompletedSlips.0': { $exists: true } },
           // ผล Lab เข้าคิว QC เมื่อหัวหน้า Lab ออกผลแล้ว
           { labCompletedAt: { $ne: null }, labApprovedAt: { $ne: null } },
         ],

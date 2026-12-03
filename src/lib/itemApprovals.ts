@@ -82,6 +82,18 @@ export interface SideApprovalState {
   acceptedOos?: boolean;
 }
 
+/** รายการฝั่ง QC ที่บันทึกผลแล้วรายใบนำส่ง (ก่อนบันทึกทั้งคำร้อง) */
+export function qcSavedSlipSeqs(petition: ApprovalPetition): Set<number> {
+  const slips = (petition as { qcCompletedSlips?: Array<{ itemSeqs?: number[] }> }).qcCompletedSlips ?? [];
+  return new Set(slips.flatMap((s) => s.itemSeqs ?? []).map(Number));
+}
+
+/** รายการนี้ให้ผ่าน/ไม่ผ่านฝั่งนั้นได้แล้ว (QC บันทึกทั้งคำร้อง หรือบันทึกใบนำส่งของรายการนี้แล้ว) */
+export function isItemReadyForDecision(petition: ApprovalPetition, seq: number, side: ApprovalSide): boolean {
+  if (side === "lab") return Boolean(petition.labCompletedAt && petition.labApprovedAt);
+  return Boolean(petition.qcCompletedAt) || qcSavedSlipSeqs(petition).has(Number(seq));
+}
+
 /** สถานะรวมของฝั่ง QC (กายภาพ) / Lab (AI) ในคำร้อง — ใช้ทั้งหน้ารายการและหน้ารายละเอียด */
 export function sideApprovalState(petition: ApprovalPetition, side: ApprovalSide): SideApprovalState {
   const items = itemsForSide(petition, side);
@@ -103,7 +115,7 @@ export function sideApprovalState(petition: ApprovalPetition, side: ApprovalSide
       acceptedOos,
     };
   }
-  const done = side === "qc" ? petition.qcCompletedAt : petition.labCompletedAt && petition.labApprovedAt;
+  const done = side === "qc" ? petition.qcCompletedAt || qcSavedSlipSeqs(petition).size > 0 : petition.labCompletedAt && petition.labApprovedAt;
   if (!done) {
     const returned = items.some((item) => itemSideStatus(petition, item, side) === "rejected");
     if (returned) return { kind: "returned", label: `ไม่ผ่าน — รอ ${side === "qc" ? "QC" : "Lab"} ทดสอบใหม่`, total, pending };

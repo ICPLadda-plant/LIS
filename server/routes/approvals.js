@@ -86,7 +86,9 @@ router.post('/petitions/:id/items', serializePetitionWrite(async (req, res) => {
     if (!petition) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (CLOSED.includes(petition.status)) return res.status(409).json({ error: { message: 'คำร้องนี้ปิดแล้ว' } });
     // ฝั่ง Lab: QC ยืนยันผลได้หลังหัวหน้า Lab ออกผลแล้วเท่านั้น
-    const trackDone = side === 'qc' ? petition.qcCompletedAt : (petition.labCompletedAt && petition.labApprovedAt);
+    // ฝั่ง QC บันทึกทีละใบนำส่ง: อนุมัติได้เฉพาะรายการของใบที่บันทึกแล้ว
+    const qcSlipSeqs = new Set((petition.qcCompletedSlips || []).flatMap((s) => s.itemSeqs || []).map(Number));
+    const trackDone = side === 'qc' ? (petition.qcCompletedAt || qcSlipSeqs.size > 0) : (petition.labCompletedAt && petition.labApprovedAt);
     if (!trackDone) {
       return res.status(409).json({ error: { message: side === 'lab' ? (petition.labCompletedAt ? 'หัวหน้า Lab ยังไม่ออกผล' : 'Lab ยังไม่ยืนยันผล') : 'QC ยังไม่ยืนยันผล' } });
     }
@@ -99,6 +101,9 @@ router.post('/petitions/:id/items', serializePetitionWrite(async (req, res) => {
       const item = (petition.items || []).find((it) => it.seq === seq);
       if (!item || !itemRequiresSide(petition, item, side)) {
         return res.status(400).json({ error: { message: `รายการที่ ${seq} ไม่อยู่ในผลฝั่งนี้` } });
+      }
+      if (side === 'qc' && !petition.qcCompletedAt && !qcSlipSeqs.has(seq)) {
+        return res.status(409).json({ error: { message: `รายการที่ ${seq} QC ยังไม่บันทึกผลใบนำส่ง` } });
       }
       seen.add(seq);
       targets.push({ seq, abnormal: raw?.abnormal === true });
