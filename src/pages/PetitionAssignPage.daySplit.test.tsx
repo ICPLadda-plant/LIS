@@ -265,15 +265,35 @@ describe('assign board split by send day', () => {
     mocks.items = [sentOn('ROW-recheck', day, {
       status: 'inProgress',
       labRecheckRequestedAt: `${today}T00:30:00.000Z`,
-      assignedTo: analyst({ acceptedAt: `${day}T02:00:00.000Z` }),
+      labRecheckCount: 1,
+      // เริ่มรอบก่อน (ก่อนสั่ง Re-check) — รอบใหม่ยังไม่มีคนเริ่ม จึงย้ายได้
+      assignedTo: analyst({ acceptedAt: `${dayKey(-2)}T02:00:00.000Z` }),
     } as Partial<Petition>)];
     renderPage(<PetitionAssignPage />);
     await screen.findByText('Test Analyst', { selector: '.font-semibold' });
     const c = await within(column('Test Analyst')).findByRole('button', { name: 'ROW-recheck' });
     expect(c.parentElement?.closest('[draggable]')).toHaveAttribute('draggable', 'true');
     expect(screen.queryByText('เริ่มงานแล้ว · ย้ายไม่ได้')).not.toBeInTheDocument();
+    expect(screen.getByText('Re-check · เปลี่ยนผู้รับงานได้')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'วันนี้ (1)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'พรุ่งนี้ (0)' })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'ค้าง (0)' })).toBeInTheDocument();
+  });
+
+  it('locks a Recheck once the new round has been started', async () => {
+    mocks.items = [sentOn('ROW-recheck-started', yesterday, {
+      status: 'inProgress',
+      labRecheckRequestedAt: `${today}T00:30:00.000Z`,
+      labRecheckCount: 1,
+      assignedTo: analyst({ acceptedAt: `${today}T01:00:00.000Z` }),
+    } as Partial<Petition>)];
+    renderPage(<PetitionAssignPage />);
+    await screen.findByText('Test Analyst', { selector: '.font-semibold' });
+    const c = await within(column('Test Analyst')).findByRole('button', { name: 'ROW-recheck-started' });
+    expect(c.parentElement?.closest('[draggable]')).toHaveAttribute('draggable', 'false');
+    expect(screen.getByText('เริ่มงานแล้ว · ย้ายไม่ได้')).toBeInTheDocument();
+    expect(screen.queryByText('Re-check · เปลี่ยนผู้รับงานได้')).not.toBeInTheDocument();
+    expect(screen.getByText('Re-check')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'วันนี้ (1)' })).toBeInTheDocument();
   });
 });
