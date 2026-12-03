@@ -32,7 +32,7 @@ import { hasAssignableLabParameter } from '@/lib/petitionTestItems';
 import { hasLabTrack } from '@/lib/statusBadge';
 import { shouldSendItemToLab } from '@/lib/petitionRouting';
 import { itemSubmissionNoText } from '@/lib/petitionSampler';
-import { isLabRecheckPending, isLabWorkAccepted, labAssignBoardStatusBadge, labReceivedAt } from '@/lib/receiveStatus';
+import { isLabRecheckOpenForReassign, isLabRecheckPending, isLabWorkAccepted, labAssignBoardStatusBadge, labReceivedAt } from '@/lib/receiveStatus';
 import { anyGroupStarted, groupAssignee, groupDayKey, isGroupStarted } from '@/lib/assignmentStart';
 
 const createdTime = (p: Petition) => Date.parse(p.createdAt) || 0;
@@ -788,6 +788,8 @@ function AssignBoard({
   // แบ่งทั้งบอร์ด (งานรอมอบหมาย + คอลัมน์เจ้าหน้าที่) ตามวันส่งของแต่ละการ์ด/ใบนำส่ง: วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
   const [poolTab, setPoolTab] = useState<BoardTab>('today');
   const tabOfCard = (petition: Petition, groups: SubstanceGroup[]): BoardTab => {
+    // งาน Recheck อยู่ tab วันนี้เสมอ ไม่ว่าวันส่งเดิมเป็นวันไหน
+    if (isLabRecheckPending(petition)) return 'today';
     const day = cardSendDay(petition, groups);
     if (day && day > todayKey) return 'tomorrow';
     if (day && day < todayKey) return 'overdue';
@@ -849,7 +851,7 @@ function AssignBoard({
         splitGroupsByDay(owned).forEach(({ dayKey, groups }) => {
           if (groups.length === 0) return;
           const tab = tabOfCard(petition, groups);
-          if (tab === 'overdue' && !isLabRecheckPending(petition) && isCardStarted(petition, groups)) return;
+          if (tab === 'overdue' && !isLabRecheckOpenForReassign(petition) && isCardStarted(petition, groups)) return;
           tabs[tab].push({ petition, dayKey, groups });
         });
       });
@@ -1034,8 +1036,8 @@ function AssignBoard({
                     </div>
                   ) : (
                     assigned.map(({ petition, dayKey, groups }) => {
-                      // เริ่มงานแล้วลากเปลี่ยนคนไม่ได้ (server ปฏิเสธ 409) — Recheck ทำงานเหมือนเดิม
-                      const locked = !isLabRecheckPending(petition) && isCardStarted(petition, groups);
+                      // เริ่มงานแล้วลากเปลี่ยนคนไม่ได้ (server ปฏิเสธ 409) — ยกเว้น Re-check รอบใหม่ที่ยังไม่มีคนเริ่ม (กติกาเดียวกับ server)
+                      const locked = !isLabRecheckOpenForReassign(petition) && isCardStarted(petition, groups);
                       return (
                       <PetitionCard
                         key={`${petition._id}-${dayKey ?? 'all'}`}
@@ -1139,7 +1141,11 @@ function PetitionCard({
   onTap,
   startedLock = false,
 }: PetitionCardProps) {
-  const statusCfg = labAssignBoardStatusBadge(petition, assigned);
+  const baseStatus = labAssignBoardStatusBadge(petition, assigned);
+  // ป้าย "เปลี่ยนผู้รับงานได้" เฉพาะ Re-check ที่ย้ายได้จริง; รอบใหม่เริ่มแล้วเหลือแค่ "Re-check"
+  const statusCfg = isLabRecheckPending(petition) && !isLabRecheckOpenForReassign(petition)
+    ? { ...baseStatus, label: 'Re-check' }
+    : baseStatus;
   const showStatusBadge = hasLabTrack(petition);
   // เลขใบนำส่งเป็นเลขหลักบนการ์ด (ยังไม่มีให้ใช้เลขคำร้องแทน)
   const items = cardItems ?? petition.items ?? [];
