@@ -133,8 +133,10 @@ function buildCurrent(petition, qc, fieldLabels, labDone) {
     return { ...labOnClose('เสร็จสิ้น — รอหัวหน้า QC ยืนยัน', 'Lab ออกผลแล้วรอ QC ยืนยันผล'), side: 'qc' };
   }
 
-  const qcReceived = !!petition.qcReceivedAt;
-  const labReceived = !!petition.labReceivedAt;
+  // รับทีละใบนำส่ง: รับไปแล้วบางป้ายก็นับว่าฝั่งนั้นรับแล้ว
+  const partialReceipt = (side) => (petition.labelReceipts ?? []).some((r) => r.side === side);
+  const qcReceived = !!petition.qcReceivedAt || partialReceipt('qc');
+  const labReceived = !!petition.labReceivedAt || partialReceipt('lab');
   if (!qcReceived && !labReceived) {
     if (status === 'sampleSent' && !isResearchAndDevelopmentDepartment(petition?.submittedBy?.department)) {
       return { label: 'ส่งตัวอย่างแล้ว — รอรับ' };

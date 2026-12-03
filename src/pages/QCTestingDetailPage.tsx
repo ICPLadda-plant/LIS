@@ -28,6 +28,7 @@ import { createResultAutosaveQueue, currentSampleResults, pendingAdditionalSampl
 import { useItemGroupMembership } from '@/hooks/useItemGroupMembership';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { qcReceivedAt } from '@/lib/receiveStatus';
+import { isItemLabelPending } from '@/lib/labelReceipt';
 import { isVisibleInQcTestingQueue } from '@/lib/petitionQueueVisibility';
 import {
   type Petition,
@@ -911,7 +912,8 @@ export default function QCTestingDetailPage() {
     );
   }
 
-  const items = mergeQcLabDuplicateItems(petition, qcSideItems(petition));
+  // รับทีละใบนำส่ง: ตัวอย่างที่ป้าย QC ยังไม่ส่ง/ยังไม่สแกนรับ ยังไม่ขึ้นให้กรอกผล
+  const items = mergeQcLabDuplicateItems(petition, qcSideItems(petition).filter((it) => !isItemLabelPending(petition, it, 'qc')));
 
   // 2-phase support
   // รอบตรวจซ้ำ (Phase 2) เป็นของรายการที่มี parameter trigger เช่น อบ 14 วัน เท่านั้น — รายการอื่นในใบเดียวกันจบที่ Phase 1

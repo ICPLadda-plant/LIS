@@ -50,6 +50,11 @@ export function qcReceivedAt(p: ReceiveFields): string | null | undefined {
   return p.qcReceivedAt ?? (isLegacyReceived(p) ? p.receivedAt : null);
 }
 
+/** QC รับตัวอย่างแล้ว หรือรับทีละใบนำส่งไปแล้วบางป้าย — เข้าไปกรอกผลของป้ายที่รับแล้วได้ */
+export function qcWorkReceived(p: ReceiveFields): boolean {
+  return !!qcReceivedAt(p) || hasPartialLabelReceipt(p as unknown as Petition, 'qc');
+}
+
 export function qcReceivedBy(p: ReceiveFields): string | undefined {
   return p.qcReceivedBy ?? (isLegacyReceived(p) ? p.receivedBy : undefined);
 }
