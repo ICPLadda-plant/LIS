@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { identityHeaders } from '@/lib/api';
+import { identityHeaders, REALTIME_CLIENT_ID } from '@/lib/api';
 import { useDataChanged } from '@/lib/realtime';
 import type {
   Petition,
@@ -25,7 +25,7 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     cache: 'no-store',
     ...options,
-    headers: { 'Content-Type': 'application/json', ...identityHeaders(), ...options?.headers },
+    headers: { 'Content-Type': 'application/json', ...identityHeaders(), 'X-LIS-Client': REALTIME_CLIENT_ID, ...options?.headers },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: { message: res.statusText } }));

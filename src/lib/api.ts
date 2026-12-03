@@ -131,6 +131,11 @@ function devDepartmentHeader() {
   return window.localStorage.getItem("dev_department")?.trim() || "";
 }
 
+/** id ของแท็บนี้ — server (lib/realtimeEvents) ไม่ส่ง event realtime ที่แท็บนี้เขียนเองกลับมา */
+export const REALTIME_CLIENT_ID = typeof crypto !== "undefined" && "randomUUID" in crypto
+  ? crypto.randomUUID()
+  : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
 export function identityHeaders(): Record<string, string> {
   const headers: Record<string, string> = currentUserEmail ? { "X-LIS-User": currentUserEmail } : {};
   const devDepartment = devDepartmentHeader();
@@ -156,7 +161,7 @@ async function fetchApi(path: string, options?: RequestInit): Promise<unknown> {
       res = await fetch(`${base}${path}`, {
         ...options,
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...identityHeaders(), ...options?.headers },
+        headers: { "Content-Type": "application/json", ...identityHeaders(), "X-LIS-Client": REALTIME_CLIENT_ID, ...options?.headers },
       });
     } catch (err) {
       if (i === API_BASES.length - 1) reportApiError(0, path);
@@ -236,7 +241,7 @@ async function fetchBlob(path: string, options?: RequestInit): Promise<Blob> {
     const res = await fetch(`${base}${path}`, {
       ...options,
       credentials: "include",
-      headers: { "Content-Type": "application/json", ...identityHeaders(), ...options?.headers },
+      headers: { "Content-Type": "application/json", ...identityHeaders(), "X-LIS-Client": REALTIME_CLIENT_ID, ...options?.headers },
     });
     const contentType = res.headers.get("content-type") || "";
     if (res.ok && !contentType.includes("application/json")) {
