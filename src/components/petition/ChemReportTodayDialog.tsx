@@ -136,7 +136,9 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
       // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
       const today = buddhistDate(new Date().toISOString());
-      setSheets([...byDrug.values()].flatMap(mergeSheets).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+      // เรียงตามเลข Batch น้อยไปมาก (numeric: -9 ก่อน -10)
+      const byBatch = (a: ChemReportSheet, b: ChemReportSheet) => (a.lab.samples[0]?.batchNo ?? '').localeCompare(b.lab.samples[0]?.batchNo ?? '', undefined, { numeric: true });
+      setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(byBatch))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
     } finally {
