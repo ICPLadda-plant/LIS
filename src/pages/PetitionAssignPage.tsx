@@ -1148,9 +1148,11 @@ function PetitionCard({
               <span className="whitespace-normal break-words">
                 {group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
               </span>
-              {group.dayKey && (
-                <span className="text-muted-foreground">· ส่ง {formatSendDayKey(group.dayKey)}</span>
-              )}
+              {(() => {
+                // กลุ่มที่ไม่มีวันที่ส่งของตัวเอง ใช้วันที่ส่งของคำร้องแทน ให้ทุกการ์ดแสดงวันที่ส่ง
+                const sendDay = group.dayKey ?? petitionSendDayKey(petition);
+                return sendDay ? <span className="text-muted-foreground">· ส่ง {formatSendDayKey(sendDay)}</span> : null;
+              })()}
             </span>
           ))}
         </div>
