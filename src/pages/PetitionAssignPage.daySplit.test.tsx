@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   refresh: vi.fn(),
   push: vi.fn(),
   patch: vi.fn(),
+  del: vi.fn(),
   toastError: vi.fn(),
 }));
 vi.mock('sonner', () => ({ toast: { error: (m: string) => mocks.toastError(m), success: vi.fn() } }));
@@ -59,6 +60,7 @@ vi.mock('@/lib/api', () => ({
           : path === '/simple-methods' ? [{ itemNo: 'R100', methods: [['GC']] }] : [],
     } }),
     patch: (...args: unknown[]) => mocks.patch(...args),
+    delete: (...args: unknown[]) => mocks.del(...args),
     getSixMonthMedicineStock: async () => ({ items: mocks.stock, serverTime: '2026-09-19T00:00:00.000Z' }),
   },
 }));
@@ -197,5 +199,64 @@ describe('assign board split by send day', () => {
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('เริ่มงานแล้ว')));
     expect(mocks.refresh).toHaveBeenCalled();
     expect(within(column('Other')).getByRole('button', { name: 'ROW-race' })).toBeInTheDocument();
+  });
+
+  // QA repro: ใบวันนี้คน A เริ่มแล้ว ใบพรุ่งนี้คน B → ย้ายใบพรุ่งนี้ให้ A → ใบวันนี้ต้องยังล็อก
+  it('after moving tomorrow to the starter, today stays locked and cards sit in groupAssignee columns', async () => {
+    const at = (d: string) => `${d}T01:00:00.000Z`;
+    const base = {
+      status: 'inProgress' as const,
+      labReceivedAt: at(today),
+      items: [
+        { seq: 1, itemNo: 'R100', sampleName: 'Sample', batchNo: 'B', sendToLab: true, labelSampledDate: at(today) },
+        { seq: 2, itemNo: 'R100', sampleName: 'Sample', batchNo: 'B', sendToLab: true, labelSampledDate: at(tomorrow) },
+      ],
+      // ผู้รับหลักยังเป็น B (ไม่ได้เริ่ม) — ต้องไม่ใช้ assignedTo ตัดสินคอลัมน์/สถานะล็อก
+      assignedTo: { employeeId: 'E3', name: 'Other', assignedAt: at(today) },
+    };
+    mocks.items = [petition('ROW-multi', 'R100', {
+      ...base,
+      substanceAssignments: [
+        { groupKey: `sample||@@${today}`, employeeId: 'E2', name: 'Test Analyst', acceptedAt: at(today) },
+        { groupKey: `sample||@@${tomorrow}`, employeeId: 'E2', name: 'Test Analyst' },
+      ],
+    } as Partial<Petition>)];
+    renderPage(<PetitionAssignPage />);
+    await screen.findByText('Test Analyst', { selector: '.font-semibold' });
+    const todayCard = await within(column('Test Analyst')).findByRole('button', { name: 'ROW-multi' });
+    expect(todayCard.parentElement?.closest('[draggable]')).toHaveAttribute('draggable', 'false');
+    expect(within(column('Test Analyst')).getByText('เริ่มงานแล้ว · ย้ายไม่ได้')).toBeInTheDocument();
+    expect(within(column('Other')).queryByRole('button', { name: 'ROW-multi' })).not.toBeInTheDocument();
+
+    await openTab(/พรุ่งนี้/);
+    const tomorrowCard = await within(column('Test Analyst')).findByRole('button', { name: 'ROW-multi' });
+    expect(tomorrowCard.parentElement?.closest('[draggable]')).toHaveAttribute('draggable', 'true');
+    expect(screen.queryByText('เริ่มงานแล้ว · ย้ายไม่ได้')).not.toBeInTheDocument();
+  });
+
+  it('shows the server message and reloads on 400 invalid assign', async () => {
+    mocks.items = [sentOn('ROW-bad', today)];
+    mocks.patch.mockRejectedValue(Object.assign(new Error('ไม่พบรายการ x ในคำร้องนี้'), { status: 400, response: { data: { error: { message: 'ไม่พบรายการ x ในคำร้องนี้' } } } }));
+    renderPage(<PetitionAssignPage />);
+    const c = (await screen.findByRole('button', { name: 'ROW-bad' })).parentElement?.closest('[draggable]') as HTMLElement;
+    fireEvent.dragStart(c, { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+    fireEvent.dragOver(column('Test Analyst'), { dataTransfer: { dropEffect: '' } });
+    fireEvent.drop(column('Test Analyst'), { dataTransfer: {} });
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith('ไม่พบรายการ x ในคำร้องนี้'));
+  });
+
+  it('blocks dragging back to the pool when the holder started, and reloads on DELETE 409', async () => {
+    mocks.items = [sentOn('ROW-back', today, { assignedTo: analyst() })];
+    mocks.del.mockRejectedValue(Object.assign(new Error('Test Analyst เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้'), { status: 409, response: { data: { error: { code: 'ASSIGNMENT_STARTED' } } } }));
+    renderPage(<PetitionAssignPage />);
+    const c = (await screen.findByRole('button', { name: 'ROW-back' })).parentElement?.closest('[draggable]') as HTMLElement;
+    mocks.refresh.mockClear();
+    fireEvent.dragStart(c, { dataTransfer: { setData: vi.fn(), effectAllowed: '' } });
+    const pool = screen.getByText('งานรอมอบหมาย').closest('.rounded-\\[10px\\]') as HTMLElement;
+    fireEvent.dragOver(pool, { dataTransfer: { dropEffect: '' } });
+    fireEvent.drop(pool, { dataTransfer: {} });
+    await waitFor(() => expect(mocks.del).toHaveBeenCalled());
+    await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('เริ่มงานแล้ว')));
+    expect(mocks.refresh).toHaveBeenCalled();
   });
 });

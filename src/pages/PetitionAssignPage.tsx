@@ -31,7 +31,7 @@ import { hasLabTrack } from '@/lib/statusBadge';
 import { shouldSendItemToLab } from '@/lib/petitionRouting';
 import { itemSubmissionNoText } from '@/lib/petitionSampler';
 import { isLabRecheckPending, isLabWorkAccepted, labAssignBoardStatusBadge, labReceivedAt } from '@/lib/receiveStatus';
-import { groupDayKey, isGroupStarted } from '@/lib/assignmentStart';
+import { anyGroupStarted, groupAssignee, groupDayKey, isGroupStarted } from '@/lib/assignmentStart';
 
 const createdTime = (p: Petition) => Date.parse(p.createdAt) || 0;
 
@@ -405,11 +405,20 @@ export default function PetitionAssignPage() {
     void assignPetition(petition, selfEmployee?.employeeId ?? '', true);
   }
 
+  // กลุ่มที่จะถูกคืนเริ่มงานแล้วหรือยัง (ตรวจรายกลุ่ม กติกาเดียวกับ server) — ไม่ระบุคน = ทั้งใบ
+  function returningStarted(petition: Petition, fromEmployeeId?: string, keys?: string[]) {
+    const all = groupsByPetition.get(petition._id) ?? [];
+    const scope = fromEmployeeId ? groupsForEmployee(petition, all, fromEmployeeId) : all;
+    const groups = keys?.length ? scope.filter((g) => keys.includes(g.groupKey)) : scope;
+    return groups.some((g) => isGroupStarted(petition, g.groupKey)) || (!fromEmployeeId && anyGroupStarted(petition));
+  }
+
   async function unassignPetition(petitionId: string, fromEmployeeId?: string) {
     const petition = allPetitions.find((p) => p._id === petitionId);
     if (!petition?.assignedTo) return;
-    if (petition.assignedTo.acceptedAt) {
-      toast.error(`${petition.assignedTo.name} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`);
+    if (returningStarted(petition, fromEmployeeId)) {
+      const who = (fromEmployeeId && resolveEmployee(fromEmployeeId)?.name) || petition.assignedTo.name;
+      toast.error(`${who} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`);
       return;
     }
     setSavingId(petition._id);
@@ -420,6 +429,8 @@ export default function PetitionAssignPage() {
       refreshPetitions();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'ยกเลิกการมอบหมายไม่สำเร็จ');
+      // 409 ASSIGNMENT_STARTED: สถานะบนจอเก่า — โหลดใหม่ให้การ์ดกลับที่เดิม
+      if ((err as { status?: number })?.status === 409) refreshPetitions();
     } finally {
       setSavingId(null);
     }
@@ -584,6 +595,7 @@ export default function PetitionAssignPage() {
                 canClaim={canClaim}
                 onDropPetition={handleDropPetition}
                 onUnassignPetition={unassignPetition}
+                isReturnLocked={returningStarted}
                 onClaimPetition={handleClaimPetition}
                 onPetitionClick={(id) => navigate(`/petition/${id}`)}
                 openCardOnClick={isAdmin}
@@ -616,6 +628,8 @@ interface AssignBoardProps {
   canClaim: boolean;
   onDropPetition: (petitionId: string, employeeId: string, groupKeys?: string[]) => void;
   onUnassignPetition: (petitionId: string, fromEmployeeId?: string) => void;
+  /** กลุ่มของคนนี้ (หรือเฉพาะ keys) เริ่มงานแล้ว → คืนไปรอมอบหมายไม่ได้ */
+  isReturnLocked: (petition: Petition, fromEmployeeId?: string, keys?: string[]) => boolean;
   onClaimPetition: (petitionId: string) => void;
   onPetitionClick: (id: string) => void;
   /** admin กดที่ตัวการ์ดเพื่อเปิดคำร้องได้ */
@@ -642,6 +656,7 @@ function AssignBoard({
   canClaim,
   onDropPetition,
   onUnassignPetition,
+  isReturnLocked,
   onClaimPetition,
   onPetitionClick,
   openCardOnClick = false,
@@ -726,7 +741,7 @@ function AssignBoard({
             {c.name}
           </Button>
         ))}
-        {picking?.from && petition.assignedTo && !petition.assignedTo.acceptedAt && (
+        {picking?.from && petition.assignedTo && !isReturnLocked(petition, picking.from, picking.keys) && (
           <Button
             size="sm"
             variant="outline"
@@ -811,7 +826,9 @@ function AssignBoard({
     assignedByEmployee.forEach((list, employeeId) => {
       const tabs: Record<BoardTab, PoolCard[]> = { today: [], tomorrow: [], overdue: [] };
       list.forEach((petition) => {
-        splitGroupsByDay(groupsForEmployee(petition, groupsByPetition.get(petition._id) ?? [], employeeId)).forEach(({ dayKey, groups }) => {
+        // เจ้าของการ์ด = groupAssignee ของแต่ละกลุ่ม (กติกาเดียวกับ server) ไม่ใช่ผู้รับหลักของทั้งใบ
+        const owned = (groupsByPetition.get(petition._id) ?? []).filter((g) => groupAssignee(petition, g.groupKey)?.employeeId === employeeId);
+        splitGroupsByDay(owned).forEach(({ dayKey, groups }) => {
           if (groups.length === 0) return;
           const tab = tabOfCard(petition, groups);
           if (tab === 'overdue' && !isLabRecheckPending(petition) && isCardStarted(petition, groups)) return;
@@ -875,7 +892,7 @@ function AssignBoard({
 
   // งานที่มอบหมายแล้วแต่เจ้าหน้าที่ยังไม่กดรับ ลากกลับมาที่ "งานรอมอบหมาย" ได้
   const draggingAssigned = draggingId
-    ? petitions.find((p) => p._id === draggingId && dragMeta.from && p.assignedTo && !p.assignedTo.acceptedAt)
+    ? petitions.find((p) => p._id === draggingId && dragMeta.from && p.assignedTo && !isReturnLocked(p, dragMeta.from, dragMeta.keys ?? undefined))
     : undefined;
 
   if (loading) {
