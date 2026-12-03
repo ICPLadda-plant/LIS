@@ -451,6 +451,40 @@ test('Security F1/F3/F5: collapse ไม่ทิ้งงานที่เร�
   }
 });
 
+test('Security F1 regression (QA-AS-MULTI): ย้ายใบวันที่ 2 ไปหาคนที่เริ่มใบวันแรกแล้ว → ไม่ collapse ทิ้ง acceptedAt; ย้ายใบวันแรกต่อ → 409', async () => {
+  const originalFindOne = Petition.findOne;
+  const k1 = 's||x@@2026-12-03';
+  const k2 = 's||x@@2026-12-04';
+  const doc = new Petition({
+    petitionNo: 'P-2609-0012',
+    status: 'inProgress',
+    assignedTo: { employeeId: 'EA', name: 'A' },
+    substanceAssignments: [
+      { groupKey: k1, employeeId: 'EA', name: 'A', acceptedAt: new Date('2026-12-03T02:00:00Z') },
+      { groupKey: k2, employeeId: 'EB', name: 'B' },
+    ],
+    items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
+  });
+  doc.save = async () => doc;
+  try {
+    Petition.findOne = async () => doc;
+    const step1 = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0012' }, body: { employeeId: 'EA', name: 'A', groupKeys: [k2], allGroupKeys: [k1, k2] }, headers,
+    }));
+    assert.equal(step1.statusCode, 200);
+    const e1 = doc.substanceAssignments.find((e) => e.groupKey === k1);
+    assert.ok(e1 && e1.acceptedAt, 'entry วันแรกยังมี acceptedAt (ไม่ collapse เป็น [])');
+    const step2 = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0012' }, body: { employeeId: 'EB', name: 'B', groupKeys: [k1], allGroupKeys: [k1, k2] }, headers,
+    }));
+    assert.equal(step2.statusCode, 409);
+    assert.equal(step2.body.error.code, 'ASSIGNMENT_STARTED');
+    assert.equal(doc.substanceAssignments.find((e) => e.groupKey === k1).employeeId, 'EA');
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('Security F2: PATCH /:id ห้ามเขียน substanceAssignments / labCompletedSlips', async () => {
   for (const field of ['substanceAssignments', 'labCompletedSlips']) {
     const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id', 'patch', {
