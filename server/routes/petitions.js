@@ -2059,6 +2059,14 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
       const target = String(employeeId).trim();
       const startedOther = (doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId && doc.assignedTo.employeeId !== target)
         || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== target);
+      // ไม่ใช่ Re-check และมีกลุ่มที่เริ่มงานแล้ว (ทั้งหมดเป็นของคนนี้อยู่แล้ว) → ไม่ทับ/ไม่ล้าง substanceAssignments
+      // (applyLabAssignment จะเขียน assignedTo ใหม่ไม่มี acceptedAt และล้าง entry ที่เริ่มแล้ว) — คืนเอกสารเดิม
+      if (!recheck && !startedOther && (doc.substanceAssignments || []).some((e) => e.acceptedAt)) {
+        if (Array.isArray(machines) && machines.length) {
+          return res.status(409).json({ error: { message: 'งานนี้เริ่มแล้ว เปลี่ยนเครื่องผ่านหน้าการทดสอบ Lab', code: 'ASSIGNMENT_STARTED' } });
+        }
+        return res.json(doc);
+      }
       if (startedOther && !recheck) {
         const who = (doc.assignedTo?.acceptedAt && doc.assignedTo.name) || (doc.substanceAssignments || []).find((e) => e.acceptedAt)?.name || 'ผู้รับงาน';
         return res.status(409).json({ error: { message: `${who} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });

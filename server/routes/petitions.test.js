@@ -635,6 +635,40 @@ test('Recheck: งาน Re-check ที่เริ่มแล้ว เปล
   }
 });
 
+test('Regression QA R3: /assign ทั้งใบให้คนเดิมที่เริ่มกลุ่มแล้ว (ไม่มี assignedTo) → ไม่ล้าง acceptedAt; ย้าย/คืนต่อ → 409', async () => {
+  const originalFindOne = Petition.findOne;
+  const k = 's||x@@2026-12-02';
+  const doc = new Petition({
+    petitionNo: 'P-2609-0017',
+    status: 'inProgress',
+    substanceAssignments: [{ groupKey: k, employeeId: 'QA-E1', name: 'QA', acceptedAt: new Date('2026-12-02T02:00:00Z') }],
+    items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
+  });
+  doc.save = async () => doc;
+  try {
+    Petition.findOne = async () => doc;
+    const same = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0017' }, body: { employeeId: 'QA-E1', name: 'QA' }, headers,
+    }));
+    assert.equal(same.statusCode, 200);
+    assert.equal(doc.substanceAssignments.length, 1);
+    assert.ok(doc.substanceAssignments[0].acceptedAt, 'สถานะเริ่มงานยังอยู่');
+    const move = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0017' }, body: { employeeId: 'QA-E2', name: 'QA2', groupKeys: [k], allGroupKeys: [k] }, headers,
+    }));
+    assert.equal(move.statusCode, 409);
+    const back = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'delete', {
+      params: { id: 'P-2609-0017' }, query: {}, headers,
+    }));
+    // ไม่มี assignedTo → DELETE คืนเอกสารเดิมโดยไม่แตะ (ไม่ถูกคืน pool)
+    assert.ok([200, 409].includes(back.statusCode));
+    assert.equal(doc.substanceAssignments.length, 1, 'ไม่ถูกคืน pool');
+    assert.ok(doc.substanceAssignments[0].acceptedAt);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('Security F2: PATCH /:id ห้ามเขียน substanceAssignments / labCompletedSlips', async () => {
   for (const field of ['substanceAssignments', 'labCompletedSlips']) {
     const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id', 'patch', {
