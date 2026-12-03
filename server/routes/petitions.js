@@ -930,6 +930,14 @@ router.post('/status-petition-log', serializePetitionWrite(async (req, res) => {
     if (!hasLabTrack(petition) || ['approved', 'rejected'].includes(petition.status)) {
       return res.status(409).json({ error: { message: 'คำร้องนี้ขอตรวจสอบซ้ำฝั่ง Lab ไม่ได้' } });
     }
+    // เงื่อนไขเดียวกับ /:id/lab-recheck: ต้องบันทึกผลแล้วและยังไม่ออกผล — ไม่ให้ตั้งธง Re-check บนงานที่ยังไม่มีผล
+    // (ธงนี้ทำให้บอร์ด assign ย้ายงานที่เริ่มแล้วได้และรีเซ็ตเวลาเป้า) และไม่ตั้งซ้ำเมื่อมีธงค้างอยู่แล้ว
+    if (!petition.labCompletedAt || petition.labApprovedAt || petition.status === 'success') {
+      return res.status(409).json({ error: { message: 'ขอตรวจสอบซ้ำได้เฉพาะงาน Lab ที่บันทึกผลแล้วและยังไม่ออกผล' } });
+    }
+    if (isLabRecheckPending(petition)) {
+      return res.status(409).json({ error: { message: 'งานนี้อยู่ระหว่างตรวจสอบซ้ำแล้ว' } });
+    }
     const actor = user.name || user.email;
     petition.labRecheckRequestedAt = new Date();
     petition.labRecheckRequestedBy = actor;
@@ -1280,6 +1288,7 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     const before = await clearLabResults(doc._id);
     const previousAssignee = doc.assignedTo ? { ...doc.assignedTo.toObject?.() ?? doc.assignedTo } : null;
     const previousMachines = (doc.assignedMachines || []).map((m) => m.toObject?.() ?? m);
+    const previousSubstanceAssignments = (doc.substanceAssignments || []).map((e) => e.toObject?.() ?? e);
     const round = (doc.labRecheckCount || 0) + 1;
 
     doc.labEditSession = null;
@@ -1289,6 +1298,8 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     doc.labApprovedAt = null;
     doc.labApprovedBy = undefined;
     doc.assignedTo = undefined;
+    // กลับเข้าคิวรอมอบหมายทั้งใบ: ล้างผู้รับรายกลุ่มด้วย (ไม่ให้การ์ดค้างคอลัมน์คนเดิม/ผู้รับเดิม accept-claim 409)
+    doc.substanceAssignments = [];
     doc.assignedMachines = [];
     doc.labRecheckRequestedAt = now;
     doc.labRecheckRequestedBy = actor;
@@ -1304,7 +1315,7 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
       note: `หัวหน้า Lab สั่ง Re-check รอบที่ ${round}: ${reason}`,
       metadata: {
         side: 'lab', reason, round, before, after: [],
-        previousAssignee, previousMachines,
+        previousAssignee, previousMachines, previousSubstanceAssignments,
         recipients: ['qc-head', 'requester'],
         recipientEmployeeIds: doc.submittedBy?.employeeId ? [String(doc.submittedBy.employeeId)] : [],
       },
@@ -2042,7 +2053,8 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
     if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
-    const recheck = isLabRecheckPending(doc);
+    // Re-check จริง = สั่งผ่าน /lab-recheck (นับรอบ labRecheckCount) — เหมือน recheckAssignmentContext
+    const recheck = isLabRecheckPending(doc) && doc.labRecheckCount > 0;
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length > 0) {
       const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
@@ -2059,9 +2071,11 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
       const target = String(employeeId).trim();
       const startedOther = (doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId && doc.assignedTo.employeeId !== target)
         || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== target);
+      // ผู้รับหลักคนเดิมเริ่มแล้ว (ไม่มี entries) → ไม่ทับ assignedTo (กันล้าง acceptedAt)
+      const startedSelf = !startedOther && doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId === target;
       // ไม่ใช่ Re-check และมีกลุ่มที่เริ่มงานแล้ว (ทั้งหมดเป็นของคนนี้อยู่แล้ว) → ไม่ทับ/ไม่ล้าง substanceAssignments
       // (applyLabAssignment จะเขียน assignedTo ใหม่ไม่มี acceptedAt และล้าง entry ที่เริ่มแล้ว) — คืนเอกสารเดิม
-      if (!recheck && !startedOther && (doc.substanceAssignments || []).some((e) => e.acceptedAt)) {
+      if (!recheck && !startedOther && (startedSelf || (doc.substanceAssignments || []).some((e) => e.acceptedAt))) {
         if (Array.isArray(machines) && machines.length) {
           return res.status(409).json({ error: { message: 'งานนี้เริ่มแล้ว เปลี่ยนเครื่องผ่านหน้าการทดสอบ Lab', code: 'ASSIGNMENT_STARTED' } });
         }

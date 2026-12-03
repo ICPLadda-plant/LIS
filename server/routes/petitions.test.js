@@ -597,7 +597,7 @@ test('Recheck: งาน Re-check ที่เริ่มแล้ว เปล
         { groupKey: k2, employeeId: 'EC', name: 'C' },
       ],
       items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
-      ...(recheck ? { labRecheckRequestedAt: new Date(), labApprovedAt: new Date(Date.now() - 86400000) } : {}),
+      ...(recheck ? { labRecheckRequestedAt: new Date(), labApprovedAt: new Date(Date.now() - 86400000), labRecheckCount: 1 } : {}),
     });
     doc.save = async () => doc;
     return doc;
@@ -666,6 +666,98 @@ test('Regression QA R3: /assign ทั้งใบให้คนเดิมท
     assert.ok(doc.substanceAssignments[0].acceptedAt);
   } finally {
     Petition.findOne = originalFindOne;
+  }
+});
+
+test('Security R4-1: status-petition-log ตั้งธง Re-check ไม่ได้ถ้ายังไม่มีผล; ธงที่ไม่มี labRecheckCount ไม่ทำให้ /assign ข้าม guard', async () => {
+  const originalFindOne = Petition.findOne;
+  const originalUpdate = Petition.updateOne;
+  const k = 's||x@@2026-12-03';
+  const doc = new Petition({
+    petitionNo: 'P-2609-0018',
+    status: 'inProgress',
+    assignedTo: { employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
+    substanceAssignments: [{ groupKey: k, employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() }],
+    items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
+  });
+  doc.save = async () => doc;
+  let updated = false;
+  try {
+    Petition.findOne = async () => doc;
+    Petition.updateOne = async () => { updated = true; return {}; };
+    const res = await withLabUser(ANALYST, undefined, (headers) => invoke('/status-petition-log', 'post', {
+      body: { petitionId: 'P-2609-0018' }, headers,
+    }));
+    assert.equal(res.statusCode, 409, JSON.stringify(res.body));
+    assert.equal(updated, false);
+    assert.ok(!doc.labRecheckRequestedAt);
+
+    // ธงค้าง (เช่นตั้งผ่านเส้นทางเก่า) แต่ไม่มี labRecheckCount → ไม่ถือเป็น Re-check จริง
+    doc.labRecheckRequestedAt = new Date();
+    const move = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0018' }, body: { employeeId: 'E2', name: 'B', groupKeys: [k], allGroupKeys: [k] }, headers,
+    }));
+    assert.equal(move.statusCode, 409);
+    assert.ok(doc.substanceAssignments[0].acceptedAt);
+  } finally {
+    Petition.findOne = originalFindOne;
+    Petition.updateOne = originalUpdate;
+  }
+});
+
+test('Security R4-3: /assign ทั้งใบ ผู้รับหลักเริ่มแล้วไม่มี entries → คนเดิมไม่แตะ acceptedAt, คนอื่น 409', async () => {
+  const originalFindOne = Petition.findOne;
+  const started = new Date('2026-12-03T02:00:00Z');
+  const doc = new Petition({ petitionNo: 'P-2609-0019', status: 'inProgress', assignedTo: { employeeId: 'EA', name: 'A', acceptedAt: started }, items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }] });
+  doc.save = async () => doc;
+  try {
+    Petition.findOne = async () => doc;
+    const same = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0019' }, body: { employeeId: 'EA', name: 'A' }, headers,
+    }));
+    assert.equal(same.statusCode, 200);
+    assert.equal(doc.assignedTo.acceptedAt.getTime(), started.getTime());
+    const other = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0019' }, body: { employeeId: 'EB', name: 'B' }, headers,
+    }));
+    assert.equal(other.statusCode, 409);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
+test('Security R4-2: /lab-recheck ล้าง substanceAssignments (กลับเข้าคิว) และเก็บค่าเดิมใน audit', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const QCTestResult = require('../models/QCTestResult');
+  const originals = { findById: Petition.findById, auditCreate: PetitionAuditLog.create, qcFind: QCTestResult.find, qcDelete: QCTestResult.deleteMany };
+  const doc = new Petition({
+    petitionNo: 'P-2609-0020',
+    status: 'inProgress',
+    labCompletedAt: new Date(),
+    assignedTo: { employeeId: 'EA', name: 'A', acceptedAt: new Date() },
+    substanceAssignments: [{ groupKey: 's||x@@2026-12-03', employeeId: 'EA', name: 'A', acceptedAt: new Date() }],
+    items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
+  });
+  doc.save = async () => doc;
+  let audit;
+  try {
+    Petition.findById = async () => doc;
+    PetitionAuditLog.create = async (row) => { audit = row; return row; };
+    QCTestResult.find = () => ({ lean: async () => [], sort: () => ({ lean: async () => [] }) });
+    QCTestResult.deleteMany = async () => ({});
+    const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/lab-recheck', 'post', {
+      params: { id: 'x' }, body: { reason: 'ค่าเพี้ยน' }, headers,
+    }));
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.equal(doc.substanceAssignments.length, 0);
+    assert.equal(doc.assignedTo, undefined);
+    assert.equal(doc.labRecheckCount, 1);
+    assert.equal(audit.metadata.previousSubstanceAssignments.length, 1);
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.auditCreate;
+    QCTestResult.find = originals.qcFind;
+    QCTestResult.deleteMany = originals.qcDelete;
   }
 });
 
