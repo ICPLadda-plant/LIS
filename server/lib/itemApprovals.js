@@ -71,8 +71,22 @@ function upsertItemApproval(petition, entry) {
 }
 
 // ส่ง track ทั้งฝั่งกลับไปทำใหม่ → ล้างสถานะอนุมัติรายรายการของฝั่งนั้น
+// ชุดใบนำส่งที่ออก Final Result แล้ว (finalResultSets) และมีรายการที่ถูกล้างอนุมัติ ต้องเปิดใหม่ด้วย
+// ไม่งั้น isSetFinal ยังจริง → อนุมัติชุดนั้นใหม่ไม่ได้ (409)
+function clearFinalSetsForSeqs(petition, seqs) {
+  const sets = Array.isArray(petition?.finalResultSets) ? petition.finalResultSets : [];
+  if (!sets.length || !seqs.size) return;
+  const kept = sets.filter((set) => !(set.itemSeqs || []).some((seq) => seqs.has(Number(seq))));
+  if (kept.length === sets.length) return;
+  petition.finalResultSets = kept.length ? kept : undefined;
+  if (typeof petition.markModified === 'function') petition.markModified('finalResultSets');
+}
+
 function clearSideApprovals(petition, side) {
   const list = Array.isArray(petition?.itemApprovals) ? petition.itemApprovals : [];
+  const cleared = new Set((petition?.items || []).filter((item) => itemRequiresSide(petition, item, side)).map((item) => Number(item.seq)));
+  list.filter((entry) => entry.side === side).forEach((entry) => cleared.add(Number(entry.seq)));
+  clearFinalSetsForSeqs(petition, cleared);
   if (!list.some((entry) => entry.side === side)) return;
   petition.itemApprovals = list.filter((entry) => entry.side !== side);
   if (typeof petition.markModified === 'function') petition.markModified('itemApprovals');
@@ -115,6 +129,7 @@ module.exports = {
   approvedBatchNos,
   upsertItemApproval,
   clearSideApprovals,
+  clearFinalSetsForSeqs,
   overallConclusion,
   batchResultSummary,
 };

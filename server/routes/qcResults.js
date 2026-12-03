@@ -120,6 +120,10 @@ function logSgEditAfterConfirm({ petition, parameter, itemSeq, fieldLabel, befor
 
 // GET /api/qc-results/testers?petitionIds=id1,id2,...
 // Returns a map of petitionId → unique tester names (from enteredBy/updatedBy)
+function isItemInFinalSet(petition, itemSeq) {
+  return (petition?.finalResultSets || []).some((set) => (set.itemSeqs || []).some((seq) => Number(seq) === Number(itemSeq)));
+}
+
 router.get("/testers", async (req, res) => {
   try {
     const raw = String(req.query.petitionIds || "").trim();
@@ -451,7 +455,8 @@ router.put("/", serializePetitionWrite(async (req, res) => {
     const roles = normalizeRoles(existingUser);
     // หัวหน้า Lab ที่เปิดแก้ไขผล Lab (labEditSession) แก้ได้แม้คำร้องปิดแล้ว — เหตุผล/log อยู่ที่ lab-result-action
     const labHeadEditing = paramForCheck?.scope === 'lab' && Boolean(petitionForEdit?.labEditSession) && (roles.includes('lab-head') || roles.includes('admin'));
-    const isClosed = ['approved', 'rejected'].includes(petitionForEdit?.status) && !labHeadEditing;
+    // ชุดใบนำส่งที่ออก Final Result แล้ว = ปิดเฉพาะรายการในชุดนั้น (แก้ได้เฉพาะ QC Head + เหตุผล เหมือนคำร้องที่ปิด)
+    const isClosed = (['approved', 'rejected'].includes(petitionForEdit?.status) || isItemInFinalSet(petitionForEdit, itemSeq)) && !labHeadEditing;
     if (isClosed) {
       if (!roles.includes('qc-head') && !roles.includes('admin')) {
         return res.status(403).json({ error: 'แก้ไขผลที่ปิดงานแล้วได้เฉพาะ QC Head' });
@@ -607,7 +612,8 @@ router.put("/entries", serializePetitionWrite(async (req, res) => {
     const entryUser = await currentUser(req);
     const entryRoles = normalizeRoles(entryUser);
     const labHeadEditing = parameter?.scope === 'lab' && Boolean(petitionForEdit?.labEditSession) && (entryRoles.includes('lab-head') || entryRoles.includes('admin'));
-    const isClosed = ['approved', 'rejected'].includes(petitionForEdit?.status) && !labHeadEditing;
+    // ชุดใบนำส่งที่ออก Final Result แล้ว = ปิดเฉพาะรายการในชุดนั้น (แก้ได้เฉพาะ QC Head + เหตุผล เหมือนคำร้องที่ปิด)
+    const isClosed = (['approved', 'rejected'].includes(petitionForEdit?.status) || isItemInFinalSet(petitionForEdit, itemSeq)) && !labHeadEditing;
     if (isClosed && (!entryRoles.includes('qc-head') && !entryRoles.includes('admin'))) return res.status(403).json({ error: 'แก้ไขผลที่ปิดงานแล้วได้เฉพาะ QC Head' });
     if (isClosed && !String(overrideReason || '').trim()) return res.status(400).json({ error: 'กรุณาระบุเหตุผลการแก้ไขผล' });
     const roundContext = await resultRoundContext(req, res, parameter);

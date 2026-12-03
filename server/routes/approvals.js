@@ -264,12 +264,13 @@ router.post('/petitions/:id/final', serializePetitionWrite(async (req, res) => {
       return res.status(409).json({ error: { message: 'ยังมีรายการที่รออนุมัติ' } });
     }
     const actor = user.name || user.email;
+    // บันทึกชุดลง finalResultSets ก่อนปิดคำร้อง (ชุดสุดท้ายต้องมีใน finalResultSets ด้วย)
+    markSetFinal(petition, set, actor, new Date());
     const lastSet = allItemsApproved(petition);
     const finalPayload = lastSet ? await finalizeIfComplete(petition, actor) : null;
     if (lastSet && !finalPayload) {
       return res.status(409).json({ error: { message: 'ยังออก Final Report ไม่ได้ — ตัวอย่างเพิ่มยังบันทึกผลไม่ครบ' } });
     }
-    markSetFinal(petition, set, actor, new Date());
     await petition.save();
     writeAudit(petition, {
       event: 'reviewed', fromStatus: petition.status, toStatus: petition.status, actor,

@@ -127,3 +127,32 @@ test('legacy petition without label groups is a single set (no setKey needed)', 
   const res = await invoke('/petitions/:id/items', doc, { side: 'qc', decision: 'approve', items: [{ seq: 1 }, { seq: 3 }] });
   assert.equal(res.statusCode, 200);
 });
+
+test('/final on the last set records it in finalResultSets before closing', async () => {
+  const now = new Date();
+  const doc = makeDoc({
+    qcCompletedAt: now, labCompletedAt: now, labApprovedAt: now,
+    itemApprovals: [1, 3].map((seq) => ({ seq, side: 'qc', status: 'approved', conclusion: 'pass' }))
+      .concat([2, 4].map((seq) => ({ seq, side: 'lab', status: 'approved', conclusion: 'pass' }))),
+    finalResultSets: [{ key: 'A|', labels: ['P417/69', 'L207/69'], itemSeqs: [1, 2], at: now, by: 'x', conclusion: 'pass' }],
+  });
+  const res = await invoke('/petitions/:id/final', doc, { setKey: 'B|' });
+  assert.equal(res.statusCode, 200);
+  assert.equal(doc.status, 'approved');
+  assert.deepEqual(doc.finalResultSets.map((s) => s.key), ['A|', 'B|']);
+});
+
+test('clearing approvals (lab recheck/reject) reopens final sets so they can be approved again', async () => {
+  const { clearSideApprovals } = require('../lib/itemApprovals');
+  const now = new Date();
+  const doc = makeDoc({
+    labCompletedSlips: [{ slip: 'L207/69', itemSeqs: [2], completedAt: now, approvedAt: now }],
+    qcCompletedSlips: [{ key: 'A|', slip: 'P417/69', itemSeqs: [1], completedAt: now }],
+    itemApprovals: [{ seq: 1, side: 'qc', status: 'approved', conclusion: 'pass' }, { seq: 2, side: 'lab', status: 'approved', conclusion: 'pass' }],
+    finalResultSets: [{ key: 'A|', labels: ['P417/69', 'L207/69'], itemSeqs: [1, 2], at: now, by: 'x', conclusion: 'pass' }],
+  });
+  clearSideApprovals(doc, 'lab');
+  assert.equal((doc.finalResultSets || []).length, 0);
+  const res = await invoke('/petitions/:id/items', doc, { side: 'lab', decision: 'approve', setKey: 'A|', items: [{ seq: 2 }] });
+  assert.equal(res.statusCode, 200);
+});
