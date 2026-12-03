@@ -1,0 +1,134 @@
+import { useMemo, useState } from 'react';
+import { Loader2, Printer } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
+import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from '@/components/petition/ChemAnalysisReportTemplate';
+import { api, type ParameterItem } from '@/lib/api';
+import { fetchLabRequestsByPetition } from '@/hooks/usePetition';
+import { buildLabResultReportPages } from '@/lib/labResultReport';
+import { buildChemAnalysisSheets, type ChemReportSheet } from '@/lib/chemAnalysisReport';
+import { itemRequiresSide } from '@/lib/itemApprovals';
+import { formatLabSampleNo } from '@/lib/petitionSampler';
+import { labReceivedAt } from '@/lib/receiveStatus';
+import { bangkokDayKey } from '@/lib/petitionQueueVisibility';
+import type { Petition } from '@/types/petition.types';
+
+const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
+
+// ตัวอย่างที่เข้า Lab วันนี้: ใช้วันที่ Lab รับ ถ้ายังไม่รับใช้วันที่ส่งตัวอย่าง
+function arrivedOn(petition: Petition, dayKey: string): boolean {
+  const at = labReceivedAt(petition) || petition.sampleSentAt;
+  return Boolean(at) && bangkokDayKey(new Date(at as string)) === dayKey;
+}
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  petitions: Petition[];
+  parameters: ParameterItem[];
+  groupMembership: Map<string, string[]>;
+  todayKey: string;
+}
+
+/** พิมพ์ใบรายงานผลการวิเคราะห์ (F-CHM-01-01) ของตัวอย่างที่เข้าวันนี้ ไม่ต้องรอผลอนุมัติ — ช่องที่ยังไม่มีผลเว้นว่าง */
+export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey }: Props) {
+  // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
+  const rows = useMemo(() => [...new Map(petitions.map((petition) => [petition._id, petition])).values()]
+    .filter((petition) => arrivedOn(petition, todayKey))
+    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab')) }))
+    .filter((row) => row.items.length > 0), [petitions, todayKey]);
+  const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(false);
+  const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
+
+  const selectedCount = rows.reduce((sum, row) => sum + row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).length, 0);
+
+  function toggle(key: string) {
+    setUnchecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  async function preview() {
+    setLoading(true);
+    try {
+      const built = await Promise.all(rows.map(async ({ petition }) => {
+        const keep = (petition.items ?? []).map((item) => !unchecked.has(itemKey(petition, item.seq)) && itemRequiresSide(petition, item, 'lab'));
+        if (!keep.some(Boolean)) return [];
+        const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
+        const pages = buildLabResultReportPages({ petition, labRequests, parameters, qcResults, groupMembership });
+        // ตัดเฉพาะยาที่เลือก โดยคงลำดับ items/pages ให้ตรงกัน
+        const picked = { ...petition, items: (petition.items ?? []).filter((_, index) => keep[index]) };
+        return buildChemAnalysisSheets(picked, pages.filter((_, index) => keep[index]), qcResults);
+      }));
+      setSheets(built.flat());
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <Dialog open={open && !sheets} onOpenChange={onOpenChange}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>ใบรายงานผลการวิเคราะห์</DialogTitle>
+            <DialogDescription>เลือกยาที่เข้า Lab วันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง</DialogDescription>
+          </DialogHeader>
+          {rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">วันนี้ยังไม่มีตัวอย่างเข้า Lab</p>
+          ) : (
+            <div className="space-y-3">
+              {rows.map(({ petition, items }) => (
+                <div key={petition._id} className="rounded-lg border bg-card p-3">
+                  <p className="text-sm font-semibold text-foreground">{petition.petitionNo}</p>
+                  <div className="mt-2 space-y-2">
+                    {items.map((item) => {
+                      const key = itemKey(petition, item.seq);
+                      return (
+                        <label key={key} className="flex cursor-pointer items-start gap-2 text-sm">
+                          <Checkbox className="mt-0.5" checked={!unchecked.has(key)} onCheckedChange={() => toggle(key)} />
+                          <span className="min-w-0">
+                            <span className="font-medium text-foreground">{item.commonName || item.sampleName || '-'}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              เลขที่ {formatLabSampleNo(petition, item.sampleId)} · Batch {item.batchNo || '-'}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" onClick={() => onOpenChange(false)}>ยกเลิก</Button>
+            <Button className="gap-2" disabled={!selectedCount || loading} onClick={preview}>
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+              ดูตัวอย่างก่อนพิมพ์ ({selectedCount})
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      {sheets && (
+        <PrintPreviewDialog
+          open
+          onOpenChange={(next) => { if (!next) setSheets(null); }}
+          docType="coa"
+          title="ใบรายงานผลการวิเคราะห์"
+          css={CHEM_ANALYSIS_REPORT_CSS}
+        >
+          <ChemAnalysisReportTemplate sheets={sheets} />
+        </PrintPreviewDialog>
+      )}
+    </>
+  );
+}
