@@ -50,7 +50,7 @@ const User = require('../models/User');
 
 // คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
 const NOT_ADMIN_ONLY = { adminOnly: { $ne: true } };
-const { isGroupStarted } = require('../lib/assignmentStart');
+const { isGroupStarted, anyGroupStarted, assignmentKeyCovers, parseGroupKey } = require('../lib/assignmentStart');
 
 async function viewerIsAdmin(req) {
   const user = await currentUser(req).catch(() => null);
@@ -1873,6 +1873,26 @@ function isPetitionAssignee(doc, employeeId, name) {
 }
 
 // มอบหมายสารบางตัว (groupKeys) ให้ผู้รับงานคนหนึ่ง — คนอื่นยังถือสารที่เหลือของตัวเอง
+// ข้อมูลผู้รับงานจาก body: ตรวจรูปแบบ/ความยาว (รายชื่อมาจาก HR API ภายนอก จึงไม่บังคับตรวจว่ามีจริงใน DB —
+// HR ล่มแล้วจะ assign ไม่ได้ทั้งแผนก; คำร้อง adminOnly ตรวจ User จริงอยู่แล้ว)
+function isValidAssigneeInput(employeeId, name) {
+  const id = String(employeeId ?? '').trim();
+  const n = String(name ?? '').trim();
+  return id.length > 0 && id.length <= 64 && /^[\w.\-@ ]+$/u.test(id) && n.length > 0 && n.length <= 200;
+}
+
+// groupKey ต้องเป็นของรายการ Lab จริงในคำร้อง: base = `${sampleName}||${commonName}` (lower) และวันส่ง (@@) ถ้ามีต้องเป็นรูปแบบวันที่
+// (ไม่ตรวจเลข L/สาร ละเอียด เพราะสร้างจาก method config ฝั่ง FE)
+function invalidGroupKeys(doc, keys) {
+  const bases = new Set(labItems(doc).map((item) => `${String(item.sampleName || '').trim().toLowerCase()}||${String(item.commonName || '').trim().toLowerCase()}`));
+  return [...new Set(keys)].filter((key) => {
+    if (key.length > 500) return true;
+    const { base, day } = parseGroupKey(key);
+    if (!bases.has(base)) return true;
+    return day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(day);
+  });
+}
+
 async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor, force = false, note }) {
   const keys = [...new Set(groupKeys.map((k) => String(k)))];
   const all = [...new Set([...allGroupKeys, ...keys].map((k) => String(k)))];
@@ -1892,9 +1912,14 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     const cur = doc.assignedTo;
     entries = all.map((k) => toEntry(cur, k, cur.assignedAt || now, cur.assignedBy));
   }
-  const moved = entries.filter((e) => keys.includes(e.groupKey) && e.employeeId !== String(assignee.employeeId).trim());
+  const targetId = String(assignee.employeeId).trim();
+  // entry ที่ถูกแทนที่ = key ตรงกัน หรือ key เก่าที่ครอบกลุ่มที่ส่งมา (กติกาเดียวกับแอป assignmentKeyCovers)
+  const replaced = entries.filter((e) => keys.some((k) => e.groupKey === k || assignmentKeyCovers(e.groupKey, k)));
+  const moved = replaced.filter((e) => e.employeeId !== targetId);
   // ห้ามย้ายกลุ่ม/ใบนำส่งที่ผู้รับกดเริ่มงานแล้ว (ตรวจรายกลุ่ม: งานวันอื่นที่ยังไม่เริ่มย้ายได้) — /reassign ใช้ force
-  const startedMoved = force ? [] : moved.filter((e) => isGroupStarted(doc, e.groupKey));
+  const startedMoved = force ? [] : [
+    ...moved.filter((e) => keys.some((k) => (e.groupKey === k || assignmentKeyCovers(e.groupKey, k)) && isGroupStarted(doc, k))),
+  ];
   if (startedMoved.length) {
     const err = new Error(`${startedMoved[0].name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`);
     err.status = 409;
@@ -1902,12 +1927,26 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     err.groupKeys = startedMoved.map((e) => e.groupKey);
     throw err;
   }
+  // คนเดิมได้กลุ่มเดิมซ้ำ: คง acceptedAt/assignedAt เดิมไว้ (ไม่ล้างสถานะเริ่มงาน)
+  const keepStarted = new Map(replaced.filter((e) => e.employeeId === targetId && e.acceptedAt).map((e) => [e.groupKey, e]));
   entries = entries.filter((e) => !keys.includes(e.groupKey));
-  keys.forEach((k) => entries.push(toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)));
+  keys.forEach((k) => {
+    const prev = keepStarted.get(k);
+    entries.push(prev ? { ...prev } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined));
+  });
   const holders = new Set(entries.map((e) => e.employeeId));
   const prevStatus = doc.status;
   const primaryId = doc.assignedTo?.employeeId;
-  if (holders.size === 1 && all.every((k) => entries.some((e) => e.groupKey === k))) {
+  // รวมกลับเป็นผู้รับทั้งใบได้เฉพาะเมื่อไม่ทิ้งสถานะเริ่มงาน: entry ไหนมี acceptedAt แต่ผู้รับหลักยังไม่เริ่ม (หรือคนละคน) ห้ามรวม
+  const wouldDropStart = entries.some((e) => e.acceptedAt) && !(doc.assignedTo?.acceptedAt && primaryId === [...holders][0]);
+  // ผู้รับหลักเดิมเริ่มงานแล้ว (ทั้งใบ) แต่กำลังถูกแทนด้วยคนอื่นทั้งหมด
+  if (!force && holders.size === 1 && primaryId && primaryId !== [...holders][0] && doc.assignedTo?.acceptedAt) {
+    const err = new Error(`${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`);
+    err.code = 'ASSIGNMENT_STARTED';
+    err.groupKeys = keys;
+    throw err;
+  }
+  if (holders.size === 1 && !wouldDropStart && all.every((k) => entries.some((e) => e.groupKey === k))) {
     doc.substanceAssignments = [];
     if (primaryId !== [...holders][0]) {
       doc.assignedTo = { ...toEntry(assignee, '', now, actor ? String(actor).trim() : undefined) };
@@ -1983,15 +2022,18 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     // เลขตัวอย่างเลือกตอนสแกนรับ — assign ก่อนได้
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
+    if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length > 0) {
       const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
+      const invalidKey = invalidGroupKeys(doc, [...groupKeys, ...allGroupKeys]);
+      if (invalidKey.length) return badRequest(res, `ไม่พบรายการ ${invalidKey[0]} ในคำร้องนี้`);
       await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
         actor: user.name || user.email,
       });
     } else {
       // มอบหมายทั้งใบ: ห้ามเปลี่ยนคนเมื่อผู้รับเดิมเริ่มงานแล้ว
-      if (doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId && doc.assignedTo.employeeId !== String(employeeId).trim()) {
+      if (anyGroupStarted(doc) && doc.assignedTo?.employeeId && (doc.assignedTo.employeeId !== String(employeeId).trim() || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== String(employeeId).trim()))) {
         return res.status(409).json({ error: { message: `${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
       }
       await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
@@ -2046,12 +2088,22 @@ router.delete('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     const assignee = doc.assignedTo;
     if (!assignee?.employeeId) return res.json(doc);
-    if (assignee.acceptedAt || doc.labCompletedAt) {
+    if (doc.labCompletedAt) {
       return res.status(409).json({ error: { message: `${assignee.name} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้` } });
     }
     const actor = user.name || user.email;
     // ระบุ employeeId = คืนเฉพาะสารของคนนั้น (คนอื่นที่เหลือยังถือสารของตัวเอง)
     const onlyEmployeeId = String(req.query.employeeId || '').trim();
+    // ห้ามดึงกลับเมื่อมีกลุ่มที่ถูกคืนเริ่มงานแล้ว (ตรวจรายกลุ่ม ทั้งผู้รับหลักและผู้รับรอง)
+    const returning = onlyEmployeeId && (doc.substanceAssignments || []).length
+      ? (doc.substanceAssignments || []).filter((e) => e.employeeId === onlyEmployeeId)
+      : (doc.substanceAssignments || []);
+    const startedHolder = returning.find((e) => isGroupStarted(doc, e.groupKey))
+      || ((!onlyEmployeeId || onlyEmployeeId === assignee.employeeId) && assignee.acceptedAt && !(doc.substanceAssignments || []).length ? assignee : null)
+      || ((!onlyEmployeeId || onlyEmployeeId === assignee.employeeId) && assignee.acceptedAt && !returning.length ? assignee : null);
+    if (startedHolder) {
+      return res.status(409).json({ error: { message: `${startedHolder.name} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
+    }
     const remaining = onlyEmployeeId
       ? (doc.substanceAssignments || []).filter((e) => e.employeeId !== onlyEmployeeId)
       : [];
@@ -2289,7 +2341,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;

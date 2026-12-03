@@ -343,7 +343,7 @@ test('PATCH /:id/assign: ย้ายกลุ่มที่เริ่มง�
         { groupKey: kToday, employeeId: 'E77', name: 'Analyst A' },
         { groupKey: kTomorrow, employeeId: 'E77', name: 'Analyst A' },
       ],
-      items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+      items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }, { seq: 2, sendToLab: true, sampleName: 'S', commonName: 'X' }],
     });
     doc.save = async () => doc;
     return doc;
@@ -375,6 +375,88 @@ test('PATCH /:id/assign: ย้ายกลุ่มที่เริ่มง�
     assert.equal(doc.assignedTo.employeeId, 'E77');
   } finally {
     Petition.findOne = originalFindOne;
+  }
+});
+
+test('Security F1/F3/F5: collapse ไม่ทิ้งงานที่เริ่มแล้ว, DELETE assign ตรวจรายกลุ่ม, groupKeys/employeeId ถูก validate', async () => {
+  const originalFindOne = Petition.findOne;
+  const today = new Date().toISOString().slice(0, 10);
+  const kA = `s||x@@${today}`;
+  const kB = `s||x@@${today}$$1`;
+  const make = () => {
+    const doc = new Petition({
+      petitionNo: 'P-2609-0011',
+      status: 'inProgress',
+      assignedTo: { employeeId: 'E1', name: 'A' },
+      substanceAssignments: [
+        { groupKey: kA, employeeId: 'E1', name: 'A' },
+        { groupKey: kB, employeeId: 'E2', name: 'B', acceptedAt: new Date() },
+      ],
+      items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
+    });
+    doc.save = async () => doc;
+    return doc;
+  };
+  try {
+    // F1: ย้ายกลุ่มที่ผู้รับรองเริ่มแล้วไปหาผู้รับหลัก (ทำให้รวมเป็นคนเดียว) → 409 และ entry เดิมยังอยู่
+    let doc = make();
+    Petition.findOne = async () => doc;
+    const collapse = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0011' }, body: { employeeId: 'E1', name: 'A', groupKeys: [kB], allGroupKeys: [kA, kB] }, headers,
+    }));
+    assert.equal(collapse.statusCode, 409);
+    assert.equal(collapse.body.error.code, 'ASSIGNMENT_STARTED');
+    assert.ok(doc.substanceAssignments.find((e) => e.groupKey === kB && e.employeeId === 'E2' && e.acceptedAt));
+    // F1: ย้ายกลุ่มที่ยังไม่เริ่ม (kA) ให้ E2 ซึ่งเริ่ม kB แล้ว → รวมเป็นคนเดียวได้ แต่ต้องไม่ทิ้ง acceptedAt ของ kB
+    const toStarted = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0011' }, body: { employeeId: 'E2', name: 'B', groupKeys: [kA], allGroupKeys: [kA, kB] }, headers,
+    }));
+    assert.equal(toStarted.statusCode, 200);
+    const kbEntry = (doc.substanceAssignments || []).find((e) => e.groupKey === kB);
+    assert.ok(kbEntry && kbEntry.acceptedAt, 'สถานะเริ่มงานของ kB ยังอยู่ (ไม่ collapse ทิ้ง)');
+
+    // F3: DELETE คืนงานของผู้รับรองที่เริ่มแล้ว → 409; ทั้งใบ → 409
+    doc = make();
+    const back = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'delete', {
+      params: { id: 'P-2609-0011' }, query: { employeeId: 'E2' }, headers,
+    }));
+    assert.equal(back.statusCode, 409);
+    const all = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'delete', {
+      params: { id: 'P-2609-0011' }, query: {}, headers,
+    }));
+    assert.equal(all.statusCode, 409);
+    assert.equal(doc.substanceAssignments.length, 2);
+    // คืนเฉพาะผู้รับที่ยังไม่เริ่ม (E1) ได้
+    const okBack = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'delete', {
+      params: { id: 'P-2609-0011' }, query: { employeeId: 'E1' }, headers,
+    }));
+    assert.equal(okBack.statusCode, 200);
+
+    // F5: groupKey ที่ไม่ใช่รายการในคำร้อง / employeeId ผิดรูปแบบ → 400
+    doc = make();
+    const badKey = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0011' }, body: { employeeId: 'E3', name: 'C', groupKeys: ['other||y'], allGroupKeys: [kA] }, headers,
+    }));
+    assert.equal(badKey.statusCode, 400);
+    const badDay = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0011' }, body: { employeeId: 'E3', name: 'C', groupKeys: ['s||x@@tomorrow'] }, headers,
+    }));
+    assert.equal(badDay.statusCode, 400);
+    const badEmp = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0011' }, body: { employeeId: '{"$ne":1}', name: 'C', groupKeys: [kA] }, headers,
+    }));
+    assert.equal(badEmp.statusCode, 400);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
+test('Security F2: PATCH /:id ห้ามเขียน substanceAssignments / labCompletedSlips', async () => {
+  for (const field of ['substanceAssignments', 'labCompletedSlips']) {
+    const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id', 'patch', {
+      params: { id: '6b0e6b43a8ba76918c8e2743' }, body: { [field]: [] }, headers,
+    }));
+    assert.equal(res.statusCode, 400, field);
   }
 });
 

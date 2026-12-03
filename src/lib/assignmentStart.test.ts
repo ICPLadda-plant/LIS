@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Petition } from '@/types/petition.types';
-import { bangkokDayKey, groupDayKey, isGroupStarted } from './assignmentStart';
+import { anyGroupStarted, bangkokDayKey, groupDayKey, isGroupStarted } from './assignmentStart';
 
 const base = 's||anilofos 1.5%';
 const doc = (over: Partial<Petition>) => over as Pick<Petition, 'assignedTo' | 'substanceAssignments'>;
@@ -29,5 +29,13 @@ describe('assignmentStart (mirror server/lib/assignmentStart.js)', () => {
     expect(isGroupStarted(doc({ assignedTo: { employeeId: 'E1', name: 'A', acceptedAt: '2026-12-03T01:00:00Z' } as Petition['assignedTo'] }), base)).toBe(true);
     expect(isGroupStarted(doc({ assignedTo: { employeeId: 'E1', name: 'A' } as Petition['assignedTo'] }), base)).toBe(false);
     expect(isGroupStarted(doc({}), base)).toBe(false);
+  });
+  it('key เก่าที่ครอบกลุ่ม (assignmentKeyCovers) ที่เริ่มแล้ว → กลุ่มใหม่ที่แยกวัน/สารถือว่าเริ่มแล้ว', () => {
+    const d = doc({ substanceAssignments: [{ groupKey: base, employeeId: 'E2', name: 'B', acceptedAt: '2026-12-03T01:00:00Z' }] as Petition['substanceAssignments'] });
+    expect(isGroupStarted(d, `${base}@@2026-12-03`)).toBe(true);
+  });
+  it('anyGroupStarted นับผู้รับรองที่เริ่มแล้ว', () => {
+    expect(anyGroupStarted(doc({ assignedTo: { employeeId: 'E1', name: 'A' } as Petition['assignedTo'], substanceAssignments: [{ groupKey: 'k', employeeId: 'E2', name: 'B', acceptedAt: '2026-12-03T01:00:00Z' }] as Petition['substanceAssignments'] }))).toBe(true);
+    expect(anyGroupStarted(doc({ assignedTo: { employeeId: 'E1', name: 'A' } as Petition['assignedTo'] }))).toBe(false);
   });
 });

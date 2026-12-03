@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { groupDayKey, bangkokDayKey, isGroupStarted } = require('./assignmentStart');
+const { groupDayKey, bangkokDayKey, isGroupStarted, anyGroupStarted, assignmentKeyCovers } = require('./assignmentStart');
 
 const base = 's||anilofos 1.5%';
 
@@ -29,4 +29,17 @@ test('entry acceptedAt / มอบหมายทั้งใบ / ยังไ�
   assert.equal(isGroupStarted({ assignedTo: { employeeId: 'E1', name: 'A', acceptedAt: new Date() }, substanceAssignments: [] }, base), true);
   assert.equal(isGroupStarted({ assignedTo: { employeeId: 'E1', name: 'A' } }, base), false);
   assert.equal(isGroupStarted({}, base), false);
+});
+
+test('F4: key เก่าที่ครอบกลุ่มและเริ่มแล้ว → กลุ่มใหม่ (แยกวัน/สาร) ถือว่าเริ่มแล้ว; cover rule ตรงกับแอป', () => {
+  assert.equal(assignmentKeyCovers(base, `${base}@@2026-12-03`), true);
+  assert.equal(assignmentKeyCovers(base, `${base}@@2026-12-03$$0`), false, 'เหมือนแอป: key ไม่มีสารไม่ครอบกลุ่มที่แยกสาร');
+  assert.equal(assignmentKeyCovers(`${base}@@2026-12-03`, `${base}@@2026-12-04`), false);
+  const doc = { substanceAssignments: [{ groupKey: base, employeeId: 'E2', name: 'B', acceptedAt: new Date() }] };
+  assert.equal(isGroupStarted(doc, `${base}@@2026-12-03`), true);
+});
+
+test('anyGroupStarted นับผู้รับรองที่เริ่มแล้ว', () => {
+  assert.equal(anyGroupStarted({ assignedTo: { employeeId: 'E1' }, substanceAssignments: [{ groupKey: 'k', employeeId: 'E2', acceptedAt: new Date() }] }), true);
+  assert.equal(anyGroupStarted({ assignedTo: { employeeId: 'E1' }, substanceAssignments: [] }), false);
 });
