@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Loader2, Printer } from 'lucide-react';
+import { Eraser, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -21,6 +21,10 @@ const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
 // ยาตัวเดียวกัน % เดียวกัน = ชื่อยาตรงกันทุกตัวอักษร (ไม่สนช่องว่างซ้ำ/ตัวพิมพ์)
 const drugKey = (item: PetitionItem) => (item.commonName || item.sampleName || '').trim().replace(/\s+/g, ' ').toUpperCase();
 const joinUnique = (values: Array<string | undefined>) => [...new Set(values.flatMap((v) => (v ?? '').split(', ')).filter(Boolean))].join(', ');
+// "ผลิต 02" กับ "ผลิต 2" คือหน่วยงานเดียวกัน — เทียบโดยตัดเลข 0 นำหน้า
+const sameDept = (values: string[]) => [...new Map(values.filter(Boolean).map((v) => [v.replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ''), v.replace(/\b0+(\d)/g, '$1')])).values()].join(', ');
+// dd/mm/yyyy → yyyymmdd สำหรับหาวันส่งที่เก่าสุด
+const dateSortKey = (d: string) => d.split('/').reverse().join('');
 
 /** รวมใบละ 1 ตัวอย่าง (อาจมาจากหลายคำร้อง) เป็นใบละไม่เกิน CHEM_REPORT_SAMPLES_PER_SHEET ตัวอย่าง */
 function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
@@ -29,16 +33,18 @@ function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
     const chunk = single.slice(start, start + CHEM_REPORT_SAMPLES_PER_SHEET);
     const [first] = chunk;
     const join = (get: (sheet: ChemReportSheet) => string | undefined) => joinUnique(chunk.map(get));
+    // วันที่ส่งตัวอย่าง = วันที่ตัวอย่างถูกส่งครั้งแรก (ใบที่ส่งเก่าสุด) พร้อมเวลาของใบนั้น
+    const earliestSent = chunk.filter((s) => s.customer.sentDate).sort((a, b) => dateSortKey(a.customer.sentDate).localeCompare(dateSortKey(b.customer.sentDate)))[0] ?? first;
     merged.push({
       runNo: join((s) => s.runNo),
       customer: {
         recipientName: join((s) => s.customer.recipientName),
-        department: join((s) => s.customer.department),
+        department: sameDept(chunk.map((s) => s.customer.department)),
         sampleName: first.customer.sampleName,
         sampleCount: String(chunk.length),
         submissionNo: join((s) => s.customer.submissionNo),
-        sentDate: join((s) => s.customer.sentDate),
-        sentTime: join((s) => s.customer.sentTime),
+        sentDate: earliestSent.customer.sentDate,
+        sentTime: earliestSent.customer.sentTime,
         importDate: join((s) => s.customer.importDate),
         batchNo: join((s) => s.customer.batchNo),
         testRound: join((s) => s.customer.testRound),
@@ -101,9 +107,6 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
 
   const selectedCount = rows.reduce((sum, row) => sum + row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).length, 0);
-  const selectedDrugs = new Set(rows.flatMap((row) => row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).map(drugKey)));
-  const mixedDrugs = selectedDrugs.size > 1;
-
   function clearAll() {
     setUnchecked(new Set(rows.flatMap((row) => row.items.map((item) => itemKey(row.petition, item.seq)))));
   }
@@ -117,7 +120,6 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   }
 
   async function preview() {
-    if (mixedDrugs) return;
     setLoading(true);
     try {
       const built = await Promise.all(rows.map(async ({ petition, items }) => {
@@ -125,14 +127,18 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
         if (!keep.some(Boolean)) return [];
         const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
         const pages = buildLabResultReportPages({ petition, labRequests, parameters, qcResults, groupMembership });
-        // สร้างทีละตัวอย่าง แล้วค่อยรวมข้ามคำร้องเป็นใบเดียว (ยาเดียวกัน)
+        // สร้างทีละตัวอย่าง แล้วค่อยรวมข้ามคำร้อง เฉพาะยาเดียวกัน % เดียวกัน
         return (petition.items ?? []).flatMap((item, index) => keep[index]
-          ? buildChemAnalysisSheets({ ...petition, items: [item] }, [pages[index]], qcResults)
+          ? buildChemAnalysisSheets({ ...petition, items: [item] }, [pages[index]], qcResults).map((sheet) => ({ key: drugKey(item), sheet }))
           : []);
       }));
+      const byDrug = new Map<string, ChemReportSheet[]>();
+      built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
       // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
       const today = buddhistDate(new Date().toISOString());
-      setSheets(mergeSheets(built.flat()).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+      // เรียงตามเลข Batch น้อยไปมาก (numeric: -9 ก่อน -10)
+      const byBatch = (a: ChemReportSheet, b: ChemReportSheet) => (a.lab.samples[0]?.batchNo ?? '').localeCompare(b.lab.samples[0]?.batchNo ?? '', undefined, { numeric: true });
+      setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(byBatch))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
     } finally {
@@ -177,15 +183,13 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
               ))}
             </div>
           )}
-          {mixedDrugs && (
-            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              เลือกได้เฉพาะยาชนิดเดียวกันและ % เดียวกันเท่านั้น กรุณาเลือกใหม่
-            </p>
-          )}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" className="mr-auto" disabled={!selectedCount} onClick={clearAll}>ล้างการเลือกทั้งหมด</Button>
+            <Button variant="outline" className="mr-auto gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={!selectedCount} onClick={clearAll}>
+              <Eraser className="h-4 w-4" />
+              ล้างการเลือกทั้งหมด
+            </Button>
             <Button variant="outline" onClick={() => onOpenChange(false)}>ยกเลิก</Button>
-            <Button className="gap-2" disabled={!selectedCount || mixedDrugs || loading} onClick={preview}>
+            <Button className="gap-2" disabled={!selectedCount || loading} onClick={preview}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
               ดูตัวอย่างก่อนพิมพ์ ({selectedCount})
             </Button>
