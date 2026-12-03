@@ -1932,12 +1932,27 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     throw err;
   }
   // คนเดิมได้กลุ่มเดิมซ้ำ: คง acceptedAt/assignedAt เดิมไว้ (ไม่ล้างสถานะเริ่มงาน)
-  const keepStarted = new Map(replaced.filter((e) => e.employeeId === targetId && e.acceptedAt).map((e) => [e.groupKey, e]));
-  entries = entries.filter((e) => !keys.includes(e.groupKey));
-  keys.forEach((k) => {
-    const prev = keepStarted.get(k);
-    entries.push(prev ? { ...prev } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined));
+  // คนเดิมได้กลุ่มเดิมซ้ำ (key ตรงหรือ key เก่าที่ครอบ): คง acceptedAt/assignedAt เดิมไว้ใน entry ใหม่ (ไม่ล้างสถานะเริ่มงาน)
+  const keepStartedFor = (k) => replaced.find((e) => e.employeeId === targetId && e.acceptedAt && (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
+  const nextFor = new Map(keys.map((k) => {
+    const prev = keepStartedFor(k);
+    return [k, prev ? { ...prev, groupKey: k } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)];
+  }));
+  // ตัด entry ที่ key ตรง และ key เก่าที่ครอบกลุ่มที่ถูกแทน เฉพาะเมื่อ key เก่านั้นไม่ครอบกลุ่มอื่นที่ยังไม่ถูกแทน
+  const untouched = all.filter((k) => !keys.includes(k));
+  const legacyKept = [];
+  entries = entries.filter((e) => {
+    if (keys.includes(e.groupKey)) return false;
+    // key ที่เป็นกลุ่มจริงในชุดปัจจุบัน (อยู่ใน allGroupKeys) ไม่ใช่ key เก่า — คงไว้
+    if (all.includes(e.groupKey)) return true;
+    const coversReplaced = keys.some((k) => assignmentKeyCovers(e.groupKey, k));
+    if (!coversReplaced) return true;
+    const stillCovers = untouched.filter((k) => assignmentKeyCovers(e.groupKey, k) && !entries.some((x) => x.groupKey === k));
+    // key เก่ายังครอบกลุ่มอื่นอยู่ → แตกเป็น entry exact ของกลุ่มที่เหลือ (คงผู้รับ/สถานะเดิม)
+    stillCovers.forEach((k) => legacyKept.push({ ...e, groupKey: k }));
+    return false;
   });
+  entries.push(...legacyKept, ...nextFor.values());
   const holders = new Set(entries.map((e) => e.employeeId));
   const prevStatus = doc.status;
   const primaryId = doc.assignedTo?.employeeId;
@@ -2037,8 +2052,12 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
       });
     } else {
       // มอบหมายทั้งใบ: ห้ามเปลี่ยนคนเมื่อผู้รับเดิมเริ่มงานแล้ว
-      if (anyGroupStarted(doc) && doc.assignedTo?.employeeId && (doc.assignedTo.employeeId !== String(employeeId).trim() || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== String(employeeId).trim()))) {
-        return res.status(409).json({ error: { message: `${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
+      const target = String(employeeId).trim();
+      const startedOther = (doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId && doc.assignedTo.employeeId !== target)
+        || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== target);
+      if (startedOther) {
+        const who = (doc.assignedTo?.acceptedAt && doc.assignedTo.name) || (doc.substanceAssignments || []).find((e) => e.acceptedAt)?.name || 'ผู้รับงาน';
+        return res.status(409).json({ error: { message: `${who} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
       }
       await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
         actor: user.name || user.email,
@@ -2070,6 +2089,9 @@ router.patch('/:id/reassign', serializePetitionWrite(async (req, res) => {
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length === 0) return badRequest(res, 'ไม่พบรายการที่จะเปลี่ยนผู้รับงาน');
+    if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
+    const invalidKey = invalidGroupKeys(doc, [...groupKeys, ...allGroupKeys]);
+    if (invalidKey.length) return badRequest(res, `ไม่พบรายการ ${invalidKey[0]} ในคำร้องนี้`);
     await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
       actor: user.name || user.email,
       force: true,
@@ -2159,8 +2181,11 @@ router.post('/:id/lab-receive/reset', serializePetitionWrite(async (req, res) =>
       return res.status(409).json({ error: { message: 'ส่งผลวิเคราะห์แล้ว ย้ายกลับไปยังไม่รับไม่ได้' } });
     }
     const previousAssignee = doc.assignedTo;
+    const previousSubstanceAssignments = (doc.substanceAssignments || []).map((e) => e.toObject?.() ?? e);
     doc.set('assignedTo', undefined);
     doc.markModified('assignedTo');
+    // reset = เริ่มรับใหม่ทั้งหมด: ล้างผู้รับรายกลุ่ม (รวม acceptedAt) ด้วย ไม่ให้ค้างบนบอร์ด
+    doc.substanceAssignments = [];
     doc.assignedMachines = [];
     doc.labReceivedAt = undefined;
     doc.labReceivedBy = undefined;
@@ -2182,7 +2207,7 @@ router.post('/:id/lab-receive/reset', serializePetitionWrite(async (req, res) =>
       toStatus: doc.status,
       actor: user.name || user.email,
       note: 'ยกเลิกการรับตัวอย่าง Lab (ย้ายกลับไปยังไม่รับ/ไม่ assign)',
-      metadata: { side: 'lab', previousAssignee },
+      metadata: { side: 'lab', previousAssignee, previousSubstanceAssignments },
     });
     res.json(doc);
   } catch (err) {
@@ -2322,8 +2347,9 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (doc.adminOnly && !normalizeRoles(user).includes('admin')) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
-    if (doc.assignedTo?.employeeId) {
-      return res.status(409).json({ error: { message: `มีผู้รับงานนี้แล้ว (${doc.assignedTo.name})` } });
+    const holder = doc.assignedTo?.employeeId ? doc.assignedTo : (doc.substanceAssignments || [])[0];
+    if (holder) {
+      return res.status(409).json({ error: { message: `มีผู้รับงานนี้แล้ว (${holder.name})` } });
     }
 
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);

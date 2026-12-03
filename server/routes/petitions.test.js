@@ -293,7 +293,7 @@ test('POST /:id/lab-receive/reset clears assignee, Lab receipt and sample number
 
 test('PATCH /:id/reassign: head moves started work to another person; analyst denied; saved work blocked', async () => {
   const denied = await withLabUser(ANALYST, undefined, (headers) => invoke('/:id/reassign', 'patch', {
-    params: { id: 'P-2609-0003' }, body: { employeeId: 'E2', name: 'B', groupKeys: ['k2'] }, headers,
+    params: { id: 'P-2609-0003' }, body: { employeeId: 'E2', name: 'B', groupKeys: ['k2||'] }, headers,
   }));
   assert.equal(denied.statusCode, 403);
   const originalFindOne = Petition.findOne;
@@ -302,25 +302,25 @@ test('PATCH /:id/reassign: head moves started work to another person; analyst de
     status: 'inProgress',
     assignedTo: { employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
     substanceAssignments: [
-      { groupKey: 'k1', employeeId: 'E77', name: 'Analyst A' },
-      { groupKey: 'k2', employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
+      { groupKey: 'k1||', employeeId: 'E77', name: 'Analyst A' },
+      { groupKey: 'k2||', employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
     ],
-    items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+    items: [{ seq: 1, sendToLab: true, sampleName: 'k1', commonName: '' }, { seq: 2, sendToLab: true, sampleName: 'k2', commonName: '' }],
   });
   doc.save = async () => doc;
   try {
     Petition.findOne = async () => doc;
     const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/reassign', 'patch', {
-      params: { id: 'P-2609-0003' }, body: { employeeId: 'E2', name: 'Analyst B', groupKeys: ['k2'], allGroupKeys: ['k1', 'k2'] }, headers,
+      params: { id: 'P-2609-0003' }, body: { employeeId: 'E2', name: 'Analyst B', groupKeys: ['k2||'], allGroupKeys: ['k1||', 'k2||'] }, headers,
     }));
     assert.equal(res.statusCode, 200);
-    const k2 = doc.substanceAssignments.find((e) => e.groupKey === 'k2');
+    const k2 = doc.substanceAssignments.find((e) => e.groupKey === 'k2||');
     assert.equal(k2.employeeId, 'E2');
     assert.equal(k2.acceptedAt, undefined);
-    assert.equal(doc.substanceAssignments.find((e) => e.groupKey === 'k1').employeeId, 'E77');
+    assert.equal(doc.substanceAssignments.find((e) => e.groupKey === 'k1||').employeeId, 'E77');
     doc.labCompletedAt = new Date();
     const blocked = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/reassign', 'patch', {
-      params: { id: 'P-2609-0003' }, body: { employeeId: 'E77', name: 'Analyst A', groupKeys: ['k2'] }, headers,
+      params: { id: 'P-2609-0003' }, body: { employeeId: 'E77', name: 'Analyst A', groupKeys: ['k2||'] }, headers,
     }));
     assert.equal(blocked.statusCode, 409);
   } finally {
@@ -480,6 +480,104 @@ test('Security F1 regression (QA-AS-MULTI): ย้ายใบวันที่
     assert.equal(step2.statusCode, 409);
     assert.equal(step2.body.error.code, 'ASSIGNMENT_STARTED');
     assert.equal(doc.substanceAssignments.find((e) => e.groupKey === k1).employeeId, 'EA');
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
+test('Security R3-1: reset ล้างผู้รับรายกลุ่ม; /assign ทั้งใบและ /claim ไม่ล้าง acceptedAt ของ entry ที่ไม่มี assignedTo', async () => {
+  const originalFindOne = Petition.findOne;
+  const k1 = 's||x@@2026-12-03';
+  const make = (extra = {}) => {
+    const doc = new Petition({
+      petitionNo: 'P-2609-0013',
+      status: 'inProgress',
+      labReceivedAt: new Date(),
+      substanceAssignments: [{ groupKey: k1, employeeId: 'EA', name: 'A', acceptedAt: new Date() }],
+      items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
+      ...extra,
+    });
+    doc.save = async () => doc;
+    return doc;
+  };
+  try {
+    let doc = make();
+    Petition.findOne = async () => doc;
+    const whole = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0013' }, body: { employeeId: 'EB', name: 'B' }, headers,
+    }));
+    assert.equal(whole.statusCode, 409);
+    assert.equal(doc.substanceAssignments[0].acceptedAt instanceof Date, true);
+
+    const claim = await withLabUser(ANALYST, new Date(Date.now() + 3600000), (headers) => invoke('/:id/claim', 'post', {
+      params: { id: 'P-2609-0013' }, body: {}, headers,
+    }));
+    assert.equal(claim.statusCode, 409);
+    assert.equal(doc.substanceAssignments.length, 1);
+
+    doc = make({ assignedTo: { employeeId: 'EA', name: 'A' } });
+    const reset = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/lab-receive/reset', 'post', { params: { id: 'P-2609-0013' }, headers }));
+    assert.equal(reset.statusCode, 200);
+    assert.equal(doc.substanceAssignments.length, 0, 'reset = เริ่มรับใหม่ ล้างผู้รับรายกลุ่มด้วย');
+    assert.equal(doc.assignedTo, undefined);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
+test('Security R3-3: /reassign validate employeeId และ groupKeys', async () => {
+  const originalFindOne = Petition.findOne;
+  const doc = new Petition({ petitionNo: 'P-2609-0014', status: 'inProgress', assignedTo: { employeeId: 'EA', name: 'A' }, items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }] });
+  doc.save = async () => doc;
+  try {
+    Petition.findOne = async () => doc;
+    const badKey = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/reassign', 'patch', {
+      params: { id: 'P-2609-0014' }, body: { employeeId: 'EB', name: 'B', groupKeys: ['nope||z'] }, headers,
+    }));
+    assert.equal(badKey.statusCode, 400);
+    const badEmp = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/reassign', 'patch', {
+      params: { id: 'P-2609-0014' }, body: { employeeId: '{"$gt":""}', name: 'B', groupKeys: ['s||x'] }, headers,
+    }));
+    assert.equal(badEmp.statusCode, 400);
+    const ok = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/reassign', 'patch', {
+      params: { id: 'P-2609-0014' }, body: { employeeId: 'EB', name: 'B', groupKeys: ['s||x'], allGroupKeys: ['s||x'] }, headers,
+    }));
+    assert.equal(ok.statusCode, 200);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
+test('Security R3-4: assign คนเดิมด้วย key ใหม่ที่ถูกครอบโดย key เก่าที่เริ่มแล้ว → คง acceptedAt ไม่ให้ entry ใหม่บัง', async () => {
+  const originalFindOne = Petition.findOne;
+  const legacy = 's||x';
+  const k1 = 's||x@@2026-12-03';
+  const k2 = 's||x@@2026-12-04';
+  const started = new Date('2026-12-03T02:00:00Z');
+  const doc = new Petition({
+    petitionNo: 'P-2609-0015',
+    status: 'inProgress',
+    assignedTo: { employeeId: 'EA', name: 'A' },
+    substanceAssignments: [{ groupKey: legacy, employeeId: 'EA', name: 'A', acceptedAt: started }, { groupKey: 'other||y', employeeId: 'EB', name: 'B' }],
+    items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }, { seq: 2, sendToLab: true, sampleName: 'other', commonName: 'y' }],
+  });
+  doc.save = async () => doc;
+  try {
+    Petition.findOne = async () => doc;
+    const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0015' }, body: { employeeId: 'EA', name: 'A', groupKeys: [k1], allGroupKeys: [k1, k2, 'other||y'] }, headers,
+    }));
+    assert.equal(res.statusCode, 200);
+    const e1 = doc.substanceAssignments.find((e) => e.groupKey === k1);
+    assert.ok(e1 && e1.acceptedAt, 'entry ใหม่ของ k1 ได้ acceptedAt จาก key เก่า');
+    const e2 = doc.substanceAssignments.find((e) => e.groupKey === k2);
+    assert.ok(e2 && e2.employeeId === 'EA' && e2.acceptedAt, 'กลุ่มที่ key เก่ายังครอบ (k2) ไม่หาย');
+    assert.ok(!doc.substanceAssignments.some((e) => e.groupKey === legacy), 'key เก่าถูกแตกเป็น exact แล้ว');
+    // ย้าย k2 ที่เริ่มแล้วให้คนอื่น → 409
+    const move = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0015' }, body: { employeeId: 'EB', name: 'B', groupKeys: [k2], allGroupKeys: [k1, k2, 'other||y'] }, headers,
+    }));
+    assert.equal(move.statusCode, 409);
   } finally {
     Petition.findOne = originalFindOne;
   }
