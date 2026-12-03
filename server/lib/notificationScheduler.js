@@ -29,7 +29,7 @@ function urgentPendingBySide(petitions) {
   for (const petition of petitions || []) {
     if (!isUrgent(petition) || petition.deletedAt) continue;
     if (['approved', 'rejected'].includes(petition.status)) continue;
-    if (requiresQcTrack(petition) && petition.qcReceivedAt && !petition.qcCompletedAt) out.qc.push(petition);
+    if (requiresQcTrack(petition) && (petition.qcReceivedAt || (petition.labelReceipts ?? []).some((r) => r.side === 'qc')) && !petition.qcCompletedAt) out.qc.push(petition);
     if (hasLabTrack(petition) && !petition.labCompletedAt) out.lab.push(petition);
   }
   return out;
@@ -78,7 +78,7 @@ async function runUrgentTick(now) {
   const Petition = require('../models/Petition');
   const { publishAppNotification } = require('./appNotifications');
   const petitions = await Petition.find({ priority: { $in: [1, '1'] }, status: { $nin: ['approved', 'rejected'] } })
-    .select('petitionNo priority status routeTargets submittedBy items qcReceivedAt qcCompletedAt labCompletedAt deletedAt')
+    .select('petitionNo priority status routeTargets submittedBy items qcReceivedAt labelReceipts qcCompletedAt labCompletedAt deletedAt')
     .lean();
   for (const notification of urgentNotifications(urgentPendingBySide(petitions), now)) {
     await publishAppNotification(notification);

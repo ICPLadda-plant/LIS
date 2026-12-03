@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRealtimeTick } from '@/lib/realtime';
 import { useNavigate } from "react-router-dom";
 import AppLayout from "@/components/lis/AppLayout";
 import { Badge } from "@/components/ui/badge";
@@ -91,6 +92,7 @@ const LabApproval = () => {
     getAiStatus().then((s) => setOllamaAvailable(s.available));
   }, []);
 
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (petitions.length === 0) {
       setAbnormalMap({});
@@ -107,7 +109,7 @@ const LabApproval = () => {
       .catch(() => { if (alive) setReturnedMap({}); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [petitions.map((p) => p._id).join(",")]);
+  }, [petitions.map((p) => p._id).join(","), realtimeTick]);
 
   const petitionColumns: DataTableColumn<Petition>[] = [
     {

@@ -50,6 +50,11 @@ export function qcReceivedAt(p: ReceiveFields): string | null | undefined {
   return p.qcReceivedAt ?? (isLegacyReceived(p) ? p.receivedAt : null);
 }
 
+/** QC รับตัวอย่างแล้ว หรือรับทีละใบนำส่งไปแล้วบางป้าย — เข้าไปกรอกผลของป้ายที่รับแล้วได้ */
+export function qcWorkReceived(p: ReceiveFields): boolean {
+  return !!qcReceivedAt(p) || hasPartialLabelReceipt(p as unknown as Petition, 'qc');
+}
+
 export function qcReceivedBy(p: ReceiveFields): string | undefined {
   return p.qcReceivedBy ?? (isLegacyReceived(p) ? p.receivedBy : undefined);
 }
@@ -123,7 +128,7 @@ export function labAssignBoardStatusBadge(
  * ควรเห็นเฉพาะความคืบหน้าของ track QC เอง ก่อน QC รับให้โชว์ "รอรับ" เสมอ
  */
 export function qcTrackStatusBadge(p: ReceiveFields & { status: PetitionStatus }): StatusBadge {
-  if (!qcReceivedAt(p)) return waitingReceiveBadge(p, 'qc');
+  if (!qcReceivedAt(p) && !qcWorkReceived(p)) return waitingReceiveBadge(p, 'qc');
   if (['success', 'approved', 'rejected'].includes(p.status)) return statusBadge(p.status);
   if (p.status === 'deliveringQC') return statusBadge('pendingReview');
   if (p.qcCompletedAt) return toneBadge('warning', 'รอ Final Result');
@@ -163,7 +168,8 @@ export function labTrackStatusSteps(petition: Petition): PetitionStatusStep[] {
  */
 export function qcTrackStatusSteps(petition: Petition): PetitionStatusStep[] {
   const closed = isClosedStatus(petition.status);
-  const received = !!qcReceivedAt(petition);
+  // รับทีละใบนำส่ง: รับบางป้ายแล้วนับว่ารับตัวอย่างแล้ว
+  const received = qcWorkReceived(petition);
   const steps: PetitionStatusStep[] = petition.status === 'deliveringQC' && !received
     ? [{ key: 'delivering', label: 'กำลังส่งตัวอย่าง', done: false }]
     : [];
