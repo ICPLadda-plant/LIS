@@ -129,6 +129,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       // ช่วง Control มาจากตารางเกณฑ์ตามชื่อยา
       const range = bound >= 0 ? controlRangeFor(aiSubstanceFromKey(key) || commonName) : undefined;
       if (range) value = String(range[bound]);
+      // สารที่ไม่มีในตารางเกณฑ์ → ปล่อยว่าง (ห้ามดึงค่าที่จำไว้ของสารอื่น/ก้อนอื่น)
+      else if (bound >= 0) return;
       else {
         const candidates = [drugKey(aiSubstanceFromKey(key)), isArea ? name : ""].filter(Boolean);
         // ช่องที่แยกตามสาร (key มี ::สาร) ใช้ค่าของสารนั้นเท่านั้น ห้ามใช้ค่ารวม (any) ที่อาจมาจากสารอื่น
