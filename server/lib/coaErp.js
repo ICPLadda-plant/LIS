@@ -1056,6 +1056,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   ));
   const commonRows = stockRows.filter((row) => !normalizedItemNo && normalizeText(row.common_name || row.commonName) === normalizeText(commonName));
   const stockCandidates = [...productRows, ...commonRows]
+    .filter((row) => Number(row.stock_qty_base ?? row.stock_qty ?? row.quantity ?? row.qty ?? 0) > 0)
     .filter((row) => lotFromRow(row))
     .sort((left, right) => {
       const rightLot = lotFromRow(right);

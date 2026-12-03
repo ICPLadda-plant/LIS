@@ -659,24 +659,43 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
 
 function attachDensityToExternalCoaDocuments(documents, densityRows = []) {
   return documents.map((doc) => {
-    const sample = doc.sampleSnapshots?.[0];
-    const density = densityForBatch(densityRows, sample?.batchNo);
-    if (!sample || !density) return doc;
+    const densityResults = (doc.sampleSnapshots || []).flatMap((sample) => {
+      const density = densityForBatch(densityRows, sample.batchNo);
+      if (!density) return [];
+      return [{
+        itemSeq: sample.itemSeq,
+        testItem: 'Density at 30°C (g/cm³)',
+        criteria: '-',
+        result: density,
+        unit: 'g/cm³',
+        method: 'DMA 501',
+      }];
+    });
+    if (!densityResults.length) return doc;
     return {
       ...doc,
       resultSnapshots: [
         ...(doc.resultSnapshots || []).filter((row) => !/density/i.test(row.testItem || '')),
-        {
-          itemSeq: sample.itemSeq,
-          testItem: 'Density at 30°C (g/cm³)',
-          criteria: '-',
-          result: density,
-          unit: 'g/cm³',
-          method: 'DMA 501',
-        },
+        ...densityResults,
       ],
     };
   });
+}
+
+function hasAvailableInventory(source, references = {}) {
+  const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
+  if (!stockRows.length) return true;
+  const available = (source.sampleSnapshots || []).some((sample) => {
+    const sampleSource = {
+      ...source,
+      selectedItemSeqs: [sample.itemSeq],
+      sampleSnapshots: [sample],
+      externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId },
+    };
+    return sampleFromSources(sampleSource, stockRows, references.mfRows || []).stockCandidates.length > 0;
+  });
+  source.externalCoaRequest = { ...source.externalCoaRequest, hasInventory: available };
+  return available;
 }
 
 function enrichExternalCoaDocumentsWithHistory(documents, historyDocuments) {
@@ -1156,6 +1175,7 @@ router.get('/', async (req, res) => {
         ...documents,
         ...requestedRows,
         ...filterExternalCoaDocuments(enrichedExternalRows, req.query)
+          .filter((row) => hasAvailableInventory(row, erpReferences))
           .filter((row) => !dismissedExternalIds.has(row._id))
           .filter((row) => !linkedExternalRequests.some((doc) => externalRequestMatchesDocument(doc, row))),
       ]),
@@ -1942,6 +1962,7 @@ module.exports.withCoaTransaction = withCoaTransaction;
 module.exports.externalCoaRowsToDocuments = externalCoaRowsToDocuments;
 module.exports.enrichExternalCoaDocumentsWithErpLots = enrichExternalCoaDocumentsWithErpLots;
 module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaDocuments;
+module.exports.hasAvailableInventory = hasAvailableInventory;
 module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocumentsWithHistory;
 module.exports.productionPetitionMatchClausesForExternalRows = productionPetitionMatchClausesForExternalRows;
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;

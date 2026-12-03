@@ -76,6 +76,7 @@ export type CoaAuditLogEntry = {
 };
 
 export type ExternalCoaRequestSnapshot = {
+  hasInventory?: boolean;
   companySource?: string;
   saleName?: string;
   saleOrderNo?: string;

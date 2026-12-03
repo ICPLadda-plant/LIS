@@ -2379,3 +2379,39 @@ test('COA requests are ordered by nearest shipment date first', () => {
 
   assert.deepEqual(rows.map((row) => row._id), ['first', 'later', 'no-shipment']);
 });
+
+test('ERP request is hidden when every matching inventory Lot has zero balance', () => {
+  const source = {
+    selectedItemSeqs: [10000],
+    externalCoaRequest: { itemNo: 'FG-EMPTY' },
+    sampleSnapshots: [{ itemSeq: 10000, sampleId: 'FG-EMPTY', commonName: 'PRODUCT A' }],
+  };
+
+  assert.equal(router.hasAvailableInventory(source, {
+    stockRows: [{ item_no: 'FG-EMPTY', lot_no: 'LOT-0', stock_qty: 0 }],
+    mfRows: [],
+  }), false);
+  assert.equal(router.hasAvailableInventory(source, {
+    stockRows: [{ item_no: 'FG-EMPTY', lot_no: 'LOT-1', stock_qty: 1 }],
+    mfRows: [],
+  }), true);
+});
+
+test('Density sync fills every Batch in a grouped ERP request', () => {
+  const source = {
+    resultSnapshots: [],
+    sampleSnapshots: [
+      { itemSeq: 10000, batchNo: 'BATCH-001' },
+      { itemSeq: 20000, batchNo: 'BATCH-002' },
+    ],
+  };
+  const [enriched] = router.attachDensityToExternalCoaDocuments([source], [
+    { 'Sample name': 'BATCH-001', 'Measurement status': 'valid', density: '1.100' },
+    { 'Sample name': 'BATCH-002', 'Measurement status': 'valid', density: '1.200' },
+  ]);
+
+  assert.deepEqual(enriched.resultSnapshots.map((row) => [row.itemSeq, row.result]), [
+    [10000, '1.100'],
+    [20000, '1.200'],
+  ]);
+});

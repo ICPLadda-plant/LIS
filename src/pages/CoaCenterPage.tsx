@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type ComponentProps } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, BellRing, CheckCircle2, ChevronDown, Copy, FileCheck2, FileDown, FilePlus2, Folder, Layers3, Mail, Pencil, Printer, Tags, Trash2, TrendingUp, Wrench, XCircle } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
@@ -23,7 +23,7 @@ import { buildCoaReportPages } from "@/lib/coaReport";
 import { canPrintCoa, canReviewCoa } from "@/lib/coaStatus";
 import { normalizeRoles, primaryRole } from "@/lib/roles";
 import { rankSearchResults } from "@/lib/searchRanking";
-import type { CoaDocument, CoaSampleSnapshot } from "@/types/coa.types";
+import type { CoaDocument, CoaErpAutofill, CoaSampleSnapshot } from "@/types/coa.types";
 
 type CoaTab = "today" | "all";
 type CoaTabTone = "primary" | "secondary";
@@ -281,6 +281,55 @@ function isCoaApprovedDocument(doc: CoaDocument) {
 
 function isExternalCoaRequestDocument(doc: CoaDocument) {
   return Boolean(doc.externalCoaRequest) && doc.status === "requested";
+}
+
+function completeErpAutofill(data: CoaErpAutofill) {
+  const sample = data.sample;
+  const has = (matcher: RegExp, requireCriteria = false) => data.results.some((row) => (
+    matcher.test(row.testItem || "")
+    && Boolean(row.result?.trim() && row.result !== "-")
+    && (!requireCriteria || Boolean(row.criteria?.trim() && row.criteria !== "-"))
+  ));
+  return [sample.sampleName, sample.commonName, sample.batchNo, sample.productionDate].every((value) => value?.trim())
+    && has(/^appearance$/i, true)
+    && has(/%?ai|active ingredient/i, true)
+    && (!data.form.needsDensity || has(/density/i))
+    && has(/date\s*of\s*analysis/i);
+}
+
+function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
+  documents: CoaDocument[]; actor: Record<string, unknown>; onCreated: (doc: CoaDocument) => void;
+}) {
+  const attempted = useRef(new Set<string>());
+  const requests = documents.filter((doc) => isExternalCoaRequestDocument(doc) && doc.externalCoaRequest?.hasInventory === true);
+  const targets = requests.flatMap((request) => (request.sampleSnapshots || []).map((sample) => ({ request, sample })));
+  const lookups = useQueries({
+    queries: targets.map(({ request, sample }) => ({
+      queryKey: ["coa", "erp-autofill", request.externalRequestId || request._id, sample.itemSeq],
+      queryFn: () => api.getErpCoaAutofill(request.externalRequestId || request._id, sample.itemSeq),
+      retry: false,
+    })),
+  });
+
+  useEffect(() => {
+    for (const request of requests) {
+      const id = request.externalRequestId || request._id;
+      if (attempted.current.has(id)) continue;
+      const data = targets.flatMap((target, index) => target.request._id === request._id && lookups[index].data
+        ? [lookups[index].data as CoaErpAutofill] : []);
+      if (data.length !== request.sampleSnapshots.length || !data.every(completeErpAutofill)) continue;
+      attempted.current.add(id);
+      void api.createErpManualCoaDocument({
+        externalRequestId: id,
+        samples: data.map((entry) => entry.sample),
+        results: data.flatMap((entry) => entry.results),
+        remark: "สร้างอัตโนมัติจากข้อมูล ERP, Stock และผลวิเคราะห์ LIS ที่ครบถ้วน",
+        _user: actor,
+      }).then(onCreated).catch(() => attempted.current.delete(id));
+    }
+  }, [actor, lookups, onCreated, requests, targets]);
+
+  return null;
 }
 
 function addDocumentToDuplicateGroup(groups: Map<string, CoaDuplicateGroup>, key: string, label: string, doc: CoaDocument) {
@@ -1096,6 +1145,8 @@ export default function CoaCenterPage() {
   return (
     <AppLayout>
       <div data-testid="coa-center-page" className="space-y-4">
+        {items.some((doc) => doc.externalCoaRequest?.hasInventory === true)
+          && <AutoCreateCompleteErpCoas documents={items} actor={actor} onCreated={handleCreated} />}
         <div className="space-y-4">
           <PageHeader
             title={(
