@@ -127,7 +127,10 @@ test('GET / awaitingQcApproval returns petitions after QC confirms or Lab head i
     assert.deepEqual(findQuery.status, { $nin: ['approved', 'rejected'] });
     assert.deepEqual(findQuery.$or, [
       { qcCompletedAt: { $ne: null } },
+      { 'qcCompletedSlips.0': { $exists: true } },
       { labCompletedAt: { $ne: null }, labApprovedAt: { $ne: null } },
+      // ใบ L ที่หัวหน้า Lab ออกผลแล้ว เข้าคิวอนุมัติได้ก่อนใบ P (อนุมัติทีละชุดใบนำส่ง)
+      { labCompletedSlips: { $elemMatch: { approvedAt: { $ne: null } } } },
     ]);
   } finally {
     Petition.find = originals.petitionFind;

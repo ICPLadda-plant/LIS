@@ -1055,6 +1055,8 @@ export const api = {
       decision: "approve" | "reject";
       items: { seq: number; abnormal?: boolean }[];
       note?: string;
+      /** ชุดใบนำส่ง (batch|ส่วน) — ต้องระบุเมื่อคำร้องมีหลายชุด */
+      setKey?: string;
     },
   ) =>
     request<import("@/types/petition.types").Petition>(`/approvals/petitions/${petitionId}/items`, {
@@ -1062,9 +1064,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
   // ออก Final Report ของคำร้องที่ผ่านครบทุกรายการแล้ว (Pre Result) — เฉพาะหัวหน้า QC / admin
-  issueFinalReport: (petitionId: string) =>
+  issueFinalReport: (petitionId: string, setKey?: string) =>
     request<import("@/types/petition.types").Petition>(`/approvals/petitions/${petitionId}/final`, {
       method: "POST",
+      ...(setKey === undefined ? {} : { body: JSON.stringify({ setKey }) }),
     }),
   // Dev-only: raw-set petition.status via the gated backend dev endpoint
   // (bypasses business guards; companion fields are NOT touched).

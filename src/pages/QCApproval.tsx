@@ -5,6 +5,7 @@ import AppLayout from "@/components/lis/AppLayout";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Input } from "@/components/ui/input";
 import { ShieldCheck, AlertTriangle, RotateCcw, Sparkles, Loader2, Eye } from "lucide-react";
 import { usePetitionList } from "@/hooks/usePetition";
 import type { Petition } from "@/types/petition.types";
@@ -17,24 +18,30 @@ import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import { isUrgentPetition } from "@/lib/urgentPetition";
 import UrgentBadge from "@/components/lis/UrgentBadge";
 import { useAccessibleTabs } from "@/hooks/useAccessibleTabs";
-import { awaitingFinalReport, sideApprovalState, type ApprovalSide } from "@/lib/itemApprovals";
-import SideApprovalBadge from "@/components/lis/approval/SideApprovalBadge";
+import type { ApprovalSide } from "@/lib/itemApprovals";
+import { formatSendDayKey } from "@/lib/petitionQueueVisibility";
+import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
+import { buildApprovalGroups } from "@/lib/qcApprovalRows";
+import type { ParameterItem } from "@/lib/api";
+import type { QCTestResult } from "@/types/petition.types";
+import {
+  approvalSlipSets,
+  isSetFinal,
+  isSetFullyApproved,
+  physicalSummary,
+  qcAiSummary,
+  setSendDayKey,
+  setSideKind,
+  slipSetLabel,
+  type ApprovalSlipSet,
+} from "@/lib/approvalSlipSets";
 
-function priorityScore(
-  petition: Petition,
-  abnormalMap: Record<string, boolean>,
-  returnedMap: Record<string, boolean>,
-): number {
-  const deptScore = petition.dept === 'rm' ? 5 : petition.dept === 'fg' ? 3 : 1;
-  const isOverdue = petition.completedAt
-    ? Date.now() - new Date(petition.completedAt).getTime() > 24 * 60 * 60 * 1000
-    : false;
-  return (
-    (abnormalMap[petition._id] ? 30 : 0) +
-    (isOverdue ? 20 : 0) +
-    (returnedMap[petition._id] ? 10 : 0) +
-    deptScore
-  );
+/** 1 แถว = 1 ชุดใบนำส่ง (P + L ที่มาด้วยกัน) ของคำร้อง */
+interface SlipSetRow {
+  id: string;
+  petition: Petition;
+  set: ApprovalSlipSet;
+  sendDay: string | null;
 }
 
 const QCApproval = () => {
@@ -52,16 +59,12 @@ const QCApproval = () => {
   const [draftingId, setDraftingId] = useState<string | null>(null);
   const [draftNotes, setDraftNotes] = useState<Record<string, string>>({});
   const [view, setView] = useState<"pending" | "waiting">("pending");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [parameters, setParameters] = useState<ParameterItem[]>([]);
+  const [results, setResults] = useState<QCTestResult[]>([]);
+  const groupMembership = useItemGroupMembership();
 
-  const sortedPetitions = useMemo(
-    () =>
-      [...petitions].sort(
-        (a, b) =>
-          Number(isUrgentPetition(b)) - Number(isUrgentPetition(a)) ||
-          priorityScore(b, abnormalMap, returnedMap) - priorityScore(a, abnormalMap, returnedMap),
-      ),
-    [petitions, abnormalMap, returnedMap],
-  );
   const { isVisible } = useAccessibleTabs("/qc-approval");
   const showQcTab = isVisible("qc");
   const showLabTab = isVisible("lab");
@@ -70,30 +73,67 @@ const QCApproval = () => {
     () => [showQcTab && "qc", showLabTab && "lab"].filter(Boolean) as ApprovalSide[],
     [showQcTab, showLabTab],
   );
-  // หัวหน้า QC / admin ออก Final Report ได้ จึงเห็นคำร้องที่ออก Pre Result แล้วด้วย
+  // หัวหน้า QC / admin ออก Final Result ได้ จึงเห็นชุดที่ผ่านครบ (Pre Result) แล้วด้วย
   const canIssueFinal = showQcTab && showLabTab;
-  // แสดงคำร้องที่มีอย่างน้อยหนึ่งฝั่ง (ที่ผู้ใช้เห็น) ยืนยันผลแล้วและรอตัดสิน หรือรอออก Final Report
-  const pendingPetitions = sortedPetitions.filter((petition) =>
-    visibleSides.some((side) => sideApprovalState(petition, side).kind === "pending") ||
-    (canIssueFinal && awaitingFinalReport(petition)),
-  );
+
+  // แตกคำร้องเป็นชุดใบนำส่ง ตัดชุดที่ออก Final Result แล้ว
+  const allRows = useMemo<SlipSetRow[]>(() => petitions.flatMap((petition) =>
+    approvalSlipSets(petition)
+      .filter((set) => !isSetFinal(petition, set))
+      .map((set) => ({ id: `${petition._id}::${set.key}`, petition, set, sendDay: setSendDayKey(petition, set) }))), [petitions]);
+  // งานด่วนบนสุดเสมอ แล้วใบที่ส่งเก่าสุดก่อน
+  const sortedRows = useMemo(() => [...allRows].sort((a, b) =>
+    Number(isUrgentPetition(b.petition)) - Number(isUrgentPetition(a.petition)) ||
+    String(a.sendDay ?? "9999").localeCompare(String(b.sendDay ?? "9999")) ||
+    a.petition.petitionNo.localeCompare(b.petition.petitionNo, undefined, { numeric: true })), [allRows]);
+  const datedRows = sortedRows.filter((row) =>
+    (!dateFrom || (row.sendDay !== null && row.sendDay >= dateFrom)) &&
+    (!dateTo || (row.sendDay !== null && row.sendDay <= dateTo)));
+  const isPendingRow = (row: SlipSetRow) =>
+    visibleSides.some((side) => setSideKind(row.petition, row.set, side) === "pending") ||
+    (canIssueFinal && isSetFullyApproved(row.petition, row.set));
+  const pendingRows = datedRows.filter(isPendingRow);
   // ยังไม่มีเรื่องให้ตัดสิน เพราะฝั่งที่ผู้ใช้เห็นยังรอผล Lab / ผล QC (รวมที่ส่งกลับไปทดสอบใหม่)
-  const pendingIds = new Set(pendingPetitions.map((petition) => petition._id));
-  const waitingPetitions = sortedPetitions.filter((petition) =>
-    !pendingIds.has(petition._id) &&
-    visibleSides.some((side) => ["waiting-result", "returned"].includes(sideApprovalState(petition, side).kind)),
-  );
-  const shownPetitions = view === "pending" ? pendingPetitions : waitingPetitions;
-  const detailPath = (petition: Petition) => {
-    const side = visibleSides.find((s) => sideApprovalState(petition, s).kind === "pending") ?? visibleSides[0] ?? "qc";
-    return `/qc-approval/${petition._id}?tab=${side}`;
+  const waitingRows = datedRows.filter((row) => !isPendingRow(row) &&
+    visibleSides.some((side) => ["waiting-result", "returned"].includes(setSideKind(row.petition, row.set, side))));
+  const shownRows = view === "pending" ? pendingRows : waitingRows;
+  const detailPath = (row: SlipSetRow) => {
+    const side = visibleSides.find((s) => setSideKind(row.petition, row.set, s) === "pending") ?? visibleSides[0] ?? "qc";
+    return `/qc-approval/${row.petition._id}?tab=${side}&set=${encodeURIComponent(row.set.key)}`;
   };
 
+  useEffect(() => {
+    api.getParameters().then(setParameters).catch(() => setParameters([]));
+  }, []);
+
+  // ผลที่ QC บันทึก (กายภาพ + %AI ของ QC) ของทุกคำร้องในหน้า — ใช้สรุปคอลัมน์กายภาพ / AI
+  const qcParameterIds = useMemo(() => parameters.filter((param) => (param.scope ?? "qc") !== "lab" && param._id).map((param) => String(param._id)), [parameters]);
   useEffect(() => {
     getAiStatus().then((s) => setOllamaAvailable(s.available));
   }, []);
 
   const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
+  useEffect(() => {
+    let alive = true;
+    api.getQCResultsByPetitions(petitionIds ? petitionIds.split(",") : [], qcParameterIds)
+      .then((list) => { if (alive) setResults(list); })
+      .catch(() => { if (alive) setResults([]); });
+    return () => { alive = false; };
+  }, [petitionIds, qcParameterIds, realtimeTick]);
+
+  const summaries = useMemo(() => {
+    const out: Record<string, { physical: string | null; ai: string | null }> = {};
+    const byPetition = new Map<string, QCTestResult[]>();
+    results.forEach((result) => byPetition.set(String(result.petitionId), [...(byPetition.get(String(result.petitionId)) ?? []), result]));
+    allRows.forEach((row) => {
+      const seqs = new Set(row.set.itemSeqs);
+      const groups = buildApprovalGroups(row.petition, parameters, byPetition.get(row.petition._id) ?? [], groupMembership, { includeRestrictedStandards: true })
+        .filter((group) => seqs.has(group.seq));
+      out[row.id] = { physical: physicalSummary(groups), ai: qcAiSummary(groups) };
+    });
+    return out;
+  }, [allRows, results, parameters, groupMembership]);
+
   useEffect(() => {
     if (petitions.length === 0) {
       setAbnormalMap({});
@@ -123,7 +163,9 @@ const QCApproval = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [petitionIds, realtimeTick]);
 
-  const renderActions = (p: Petition, mobile: boolean) => (
+  const renderActions = (row: SlipSetRow, mobile: boolean) => {
+    const p = row.petition;
+    return (
     <div className={mobile ? "flex w-full flex-col gap-2" : "flex flex-col items-end gap-2"}>
       <Button
         size="sm"
@@ -131,7 +173,7 @@ const QCApproval = () => {
         className={mobile ? "w-full gap-1.5" : "gap-1.5"}
         onClick={(e) => {
           e.stopPropagation();
-          navigate(detailPath(p));
+          navigate(detailPath(row));
         }}
       >
         <Eye className="h-4 w-4" />
@@ -181,47 +223,39 @@ const QCApproval = () => {
         </div>
       )}
     </div>
-  );
-
-  const latestConfirmedAt = (p: Petition) => {
-    const times = visibleSides
-      .map((side) => (side === "qc" ? p.qcCompletedAt : p.labCompletedAt))
-      .filter((value): value is string => Boolean(value))
-      .sort();
-    return formatDateTime(times[times.length - 1]);
+    );
   };
 
-  const columns: ResponsiveDataTableColumn<Petition>[] = [
+  const summaryText = (row: SlipSetRow, side: ApprovalSide) => {
+    const kind = setSideKind(row.petition, row.set, side);
+    if (kind === "none") return "-";
+    if (kind === "returned") return `ไม่ผ่าน — รอ ${side === "qc" ? "QC" : "Lab"} ทดสอบใหม่`;
+    const summary = summaries[row.id];
+    if (side === "qc") return summary?.physical ?? (kind === "waiting-result" ? "รอผล QC" : "-");
+    return summary?.ai ?? (kind === "waiting-result" ? "รอผล Lab" : "-");
+  };
+
+  const columns: ResponsiveDataTableColumn<SlipSetRow>[] = [
     {
       key: "no",
-      header: "เลขที่คำร้อง",
+      header: "ใบนำส่ง",
       className: "font-semibold text-primary",
       card: "title",
-      cell: (p) => (
+      cell: (row) => {
+        const p = row.petition;
+        return (
         <div>
           <div className="flex items-center gap-1.5">
-            <span className="whitespace-nowrap">{p.petitionNo}</span>
+            <span className="whitespace-nowrap">{row.set.labels.length ? slipSetLabel(row.set) : p.petitionNo}</span>
             <UrgentBadge petition={p} />
             {returnedMap[p._id] && (
               <RotateCcw className="h-4 w-4 text-yellow-700 dark:text-yellow-300 shrink-0" aria-label="ส่งกลับมาบันทึกผลใหม่" />
             )}
-            {abnormalMap[p._id] && (
-              <AlertTriangle className="h-4 w-4 text-destructive shrink-0" aria-label="พบค่าผิดปกติในผลทดสอบ" />
-            )}
           </div>
           <div className="flex items-center gap-1 mt-0.5 flex-wrap">
-            {canIssueFinal && awaitingFinalReport(p) && (
+            {row.set.labels.length > 0 && <span className="text-xs font-normal text-muted-foreground">{p.petitionNo}</span>}
+            {canIssueFinal && isSetFullyApproved(p, row.set) && (
               <Badge variant="blue-soft">Pre Result · รอออก Final Report</Badge>
-            )}
-            {abnormalMap[p._id] && (
-              <Badge variant="red-soft" className="px-1.5 text-[10px] font-medium">
-                ผิดปกติ
-              </Badge>
-            )}
-            {p.completedAt && Date.now() - new Date(p.completedAt).getTime() > 24 * 60 * 60 * 1000 && (
-              <Badge variant="yellow-soft" className="px-1.5 text-[10px] font-medium">
-                ⏰ เกิน 24h
-              </Badge>
             )}
             {returnedMap[p._id] && (
               <Badge variant="yellow-soft" className="px-1.5 text-[10px] font-medium">
@@ -230,45 +264,46 @@ const QCApproval = () => {
             )}
           </div>
         </div>
-      ),
+        );
+      },
+    },
+    {
+      key: "sendDay",
+      header: "วันที่ส่ง",
+      hideOnTablet: true,
+      cell: (row) => (row.sendDay ? formatSendDayKey(row.sendDay) : "-"),
+      metaText: (row) => (row.sendDay ? `ส่ง ${formatSendDayKey(row.sendDay)}` : null),
     },
     {
       key: "dept",
       header: "แผนก",
       hideOnTablet: true,
-      metaText: (p) => petitionDepartmentLabel(p),
-      cell: (p) => <Badge variant="blue-soft">{petitionDepartmentLabel(p)}</Badge>,
+      metaText: (row) => petitionDepartmentLabel(row.petition),
+      cell: (row) => <Badge variant="blue-soft">{petitionDepartmentLabel(row.petition)}</Badge>,
     },
-    { key: "submitter", header: "ผู้นำส่ง", hideOnTablet: true, cell: (p) => p.submittedBy?.name ?? "-" },
-    ...visibleSides.map((side): ResponsiveDataTableColumn<Petition> => ({
+    ...visibleSides.map((side): ResponsiveDataTableColumn<SlipSetRow> => ({
       key: `status-${side}`,
       header: side === "qc" ? "กายภาพ" : "AI",
       card: "status",
-      cell: (p) => <SideApprovalBadge state={sideApprovalState(p, side)} showApprover />,
-      cardCell: (p) => (
+      cell: (row) => {
+        const text = summaryText(row, side);
+        const bad = text === "มีค่าผิดปกติ" || text.includes("batch ผิดปกติ") || text.startsWith("ไม่ผ่าน");
+        return <span className={bad ? "text-destructive inline-flex items-center gap-1" : undefined}>{bad && <AlertTriangle className="h-4 w-4 shrink-0" />}{text}</span>;
+      },
+      cardCell: (row) => (
         <div className="flex items-center gap-1 text-xs">
           <span className="text-muted-foreground">{side === "qc" ? "กายภาพ" : "AI"}</span>
-          <SideApprovalBadge state={sideApprovalState(p, side)} />
+          <span>{summaryText(row, side)}</span>
         </div>
       ),
     })),
-    {
-      key: "submittedAt",
-      header: "ยืนยันผลล่าสุด",
-      hideOnTablet: true,
-      cell: (p) => latestConfirmedAt(p),
-      metaText: (p) => {
-        const value = latestConfirmedAt(p);
-        return value && value !== "-" ? `ยืนยัน ${value}` : null;
-      },
-    },
     {
       key: "action",
       header: "คำสั่ง",
       className: "text-right",
       card: "actions",
-      cell: (p) => renderActions(p, false),
-      cardCell: (p) => renderActions(p, true),
+      cell: (row) => renderActions(row, false),
+      cardCell: (row) => renderActions(row, true),
     },
   ];
 
@@ -282,23 +317,34 @@ const QCApproval = () => {
               ออก Final Result
             </span>
           }
-          description={`เปิดดูรายละเอียดเพื่อให้ผล${showLabTab ? "กายภาพ / AI หรือออก Final Report" : "กายภาพ"} · ${pendingPetitions.length} คำร้องรอตัดสิน · ${waitingPetitions.length} คำร้องรอผล`}
+          description={`เปิดดูรายละเอียดเพื่อให้ผล${showLabTab ? "กายภาพ / AI หรือออก Final Report" : "กายภาพ"} · ${pendingRows.length} ใบนำส่งรอตัดสิน · ${waitingRows.length} ใบนำส่งรอผล`}
         />
 
-        <Tabs value={view} onValueChange={(value) => setView(value as "pending" | "waiting")}>
-          <TabsList>
-            <TabsTrigger value="pending">รอตัดสิน ({pendingPetitions.length})</TabsTrigger>
-            <TabsTrigger value="waiting">รอผล Lab / QC ({waitingPetitions.length})</TabsTrigger>
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <Tabs value={view} onValueChange={(value) => setView(value as "pending" | "waiting")}>
+            <TabsList>
+              <TabsTrigger value="pending">รอตัดสิน ({pendingRows.length})</TabsTrigger>
+              <TabsTrigger value="waiting">รอผล Lab / QC ({waitingRows.length})</TabsTrigger>
+            </TabsList>
+          </Tabs>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label htmlFor="qc-approval-date-from" className="text-muted-foreground">วันที่ส่งใบนำส่ง</label>
+            <Input id="qc-approval-date-from" type="date" aria-label="วันที่ส่งตั้งแต่" className="h-9 w-auto" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
+            <span className="text-muted-foreground">ถึง</span>
+            <Input type="date" aria-label="วันที่ส่งถึง" className="h-9 w-auto" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
+            {(dateFrom || dateTo) && (
+              <Button type="button" size="sm" variant="ghost" onClick={() => { setDateFrom(""); setDateTo(""); }}>ล้าง</Button>
+            )}
+          </div>
+        </div>
 
         <ResponsiveDataTable
           columns={columns}
-          data={shownPetitions}
-          rowKey={(p) => p._id}
+          data={shownRows}
+          rowKey={(row) => row.id}
           isLoading={petitionLoading}
-          onRowClick={(p) => navigate(detailPath(p))}
-          emptyTitle={view === "pending" ? "ไม่มีคำร้องที่รอตัดสินผล" : "ไม่มีคำร้องที่รอผล Lab หรือ QC"}
+          onRowClick={(row) => navigate(detailPath(row))}
+          emptyTitle={view === "pending" ? "ไม่มีใบนำส่งที่รอตัดสินผล" : "ไม่มีใบนำส่งที่รอผล Lab หรือ QC"}
           tableClassName="min-w-[800px]"
         />
       </div>

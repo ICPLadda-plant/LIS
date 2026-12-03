@@ -264,7 +264,7 @@ const SYSTEM_MANAGED_CREATE_FIELDS = [
   'qcCompletedAt', 'qcCompletedBy', 'qcCompletedSlips', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy',
   'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount',
   'completedAt', 'approvedAt', 'rejectedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy',
-  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'reviewHistory',
+  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'finalResultSets', 'reviewHistory',
   'currentPhase', 'phase2UnlockedAt', 'phase2TriggeredBy', 'deletedAt', 'deletedBy', 'cancellation', '_id', '__v',
 ];
 
@@ -434,8 +434,9 @@ router.get('/', async (req, res) => {
         $or: [
           { qcCompletedAt: { $ne: null } },
           { 'qcCompletedSlips.0': { $exists: true } },
-          // ผล Lab เข้าคิว QC เมื่อหัวหน้า Lab ออกผลแล้ว
+          // ผล Lab เข้าคิว QC เมื่อหัวหน้า Lab ออกผลแล้ว (ทั้งคำร้อง หรือบางใบ L)
           { labCompletedAt: { $ne: null }, labApprovedAt: { $ne: null } },
+          { labCompletedSlips: { $elemMatch: { approvedAt: { $ne: null } } } },
         ],
       };
       if (q.$or) {
@@ -2456,7 +2457,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'finalResultSets', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;

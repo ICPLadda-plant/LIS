@@ -18,6 +18,8 @@ const {
   batchResultSummary,
 } = require('../lib/itemApprovals');
 const { currentUser } = require('./additionalSamples');
+const { approvalSlipSets, findSlipSet, isItemSideReady, isSetFullyApproved, isSetFinal } = require('../lib/approvalSlipSets');
+const { sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
 
 const CLOSED = ['approved', 'rejected'];
 
@@ -56,6 +58,73 @@ function writeAudit(petition, payload, notify) {
   if (notify) notifyPetitionEvent(petition, payload);
 }
 
+// ออก Final Result ของชุดใบนำส่ง (ชุดที่อนุมัติครบทุกฝั่งแล้ว) — ชุดสุดท้ายปิดคำร้องผ่าน finalizeIfComplete
+function markSetFinal(petition, set, actor, now) {
+  if (isSetFinal(petition, set) || !isSetFullyApproved(petition, set)) return false;
+  const seqs = new Set(set.itemSeqs.map(Number));
+  const oos = (petition.itemApprovals || []).some((e) => seqs.has(Number(e.seq)) && e.status === 'approved' && e.conclusion === 'accepted-oos');
+  petition.finalResultSets = [...(petition.finalResultSets || []), {
+    key: set.key, labels: set.labels, itemSeqs: set.itemSeqs, at: now, by: actor, conclusion: oos ? 'accepted-oos' : 'pass',
+  }];
+  if (typeof petition.markModified === 'function') petition.markModified('finalResultSets');
+  return true;
+}
+
+function setLabel(set) {
+  return set.labels.length ? set.labels.join(', ') : 'ทั้งคำร้อง';
+}
+
+function slipLabel(petition, key, side) {
+  const group = (petition.sampleLabelNumbers?.groups || []).find((g) => g.key === key);
+  if (!group?.[side]) return '';
+  const year = Number(petition.sampleLabelNumbers?.year);
+  const yy = year ? String(year % 100).padStart(2, '0') : '';
+  return yy ? `${group[side]}/${yy}` : String(group[side]);
+}
+
+// ส่งชุดใบนำส่งกลับทดสอบใหม่เฉพาะชุดนั้น: ล้างการบันทึกผลของใบในชุด ใบอื่นที่บันทึก/ออกผลแล้วคงไว้
+function returnSetToTesting(petition, set, side, note) {
+  const seqs = new Set(set.itemSeqs.map(Number));
+  const others = approvalSlipSets(petition).filter((entry) => entry.key !== set.key);
+  const touches = (slip) => (slip.itemSeqs || []).some((seq) => seqs.has(Number(seq)));
+  if (side === 'qc') {
+    let slips = (petition.qcCompletedSlips || []).filter((slip) => !touches(slip));
+    if (petition.qcCompletedAt) {
+      // เคยบันทึกทั้งคำร้อง → แตกเป็นรายใบ ให้ใบอื่นยังอนุมัติต่อได้
+      slips = others.flatMap((entry) => {
+        const label = slipLabel(petition, entry.key, 'qc');
+        if (!label) return [];
+        const itemSeqs = (petition.items || []).filter((it) => sampleLabelGroupKey(it) === entry.key).map((it) => Number(it.seq));
+        return [{ key: entry.key, slip: label, itemSeqs, completedAt: petition.qcCompletedAt, completedBy: petition.qcCompletedBy }];
+      });
+      petition.qcCompletedAt = null;
+      petition.qcCompletedBy = undefined;
+    }
+    petition.qcCompletedSlips = slips.length ? slips : undefined;
+    if (typeof petition.markModified === 'function') petition.markModified('qcCompletedSlips');
+    petition.qcReturnNote = note;
+  } else {
+    let slips = (petition.labCompletedSlips || []).filter((slip) => !touches(slip));
+    if (petition.labCompletedAt) {
+      slips = others.flatMap((entry) => {
+        const label = slipLabel(petition, entry.key, 'lab');
+        if (!label) return [];
+        return [{
+          slip: label, itemSeqs: entry.itemSeqs, completedAt: petition.labCompletedAt, completedBy: petition.labCompletedBy,
+          ...(petition.labApprovedAt ? { approvedAt: petition.labApprovedAt, approvedBy: petition.labApprovedBy } : {}),
+        }];
+      });
+      petition.labCompletedAt = null;
+      petition.labCompletedBy = undefined;
+      petition.labApprovedAt = null;
+      petition.labApprovedBy = undefined;
+    }
+    petition.labCompletedSlips = slips.length ? slips : undefined;
+    if (typeof petition.markModified === 'function') petition.markModified('labCompletedSlips');
+    petition.labReturnNote = note;
+  }
+}
+
 function newlyApprovedBatches(petition, before) {
   const prev = new Set(before);
   return approvedBatchNos(petition)
@@ -85,13 +154,13 @@ router.post('/petitions/:id/items', serializePetitionWrite(async (req, res) => {
     const petition = await Petition.findById(req.params.id);
     if (!petition) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (CLOSED.includes(petition.status)) return res.status(409).json({ error: { message: 'คำร้องนี้ปิดแล้ว' } });
-    // ฝั่ง Lab: QC ยืนยันผลได้หลังหัวหน้า Lab ออกผลแล้วเท่านั้น
-    // ฝั่ง QC บันทึกทีละใบนำส่ง: อนุมัติได้เฉพาะรายการของใบที่บันทึกแล้ว
-    const qcSlipSeqs = new Set((petition.qcCompletedSlips || []).flatMap((s) => s.itemSeqs || []).map(Number));
-    const trackDone = side === 'qc' ? (petition.qcCompletedAt || qcSlipSeqs.size > 0) : (petition.labCompletedAt && petition.labApprovedAt);
-    if (!trackDone) {
-      return res.status(409).json({ error: { message: side === 'lab' ? (petition.labCompletedAt ? 'หัวหน้า Lab ยังไม่ออกผล' : 'Lab ยังไม่ยืนยันผล') : 'QC ยังไม่ยืนยันผล' } });
-    }
+    // อนุมัติทีละชุดใบนำส่ง (P + L ที่มาด้วยกัน) — คำร้องที่มีหลายชุดต้องระบุ setKey
+    const sets = approvalSlipSets(petition);
+    const setKey = req.body?.setKey == null ? null : String(req.body.setKey);
+    const set = setKey == null ? (sets.length === 1 ? sets[0] : null) : findSlipSet(petition, setKey);
+    if (!set) return res.status(400).json({ error: { message: setKey == null ? 'กรุณาเลือกชุดใบนำส่ง' : 'ไม่พบชุดใบนำส่งนี้' } });
+    if (isSetFinal(petition, set)) return res.status(409).json({ error: { message: `ชุดใบนำส่ง ${setLabel(set)} ออก Final Result แล้ว` } });
+    const setSeqs = new Set(set.itemSeqs.map(Number));
 
     const seen = new Set();
     const targets = [];
@@ -102,8 +171,11 @@ router.post('/petitions/:id/items', serializePetitionWrite(async (req, res) => {
       if (!item || !itemRequiresSide(petition, item, side)) {
         return res.status(400).json({ error: { message: `รายการที่ ${seq} ไม่อยู่ในผลฝั่งนี้` } });
       }
-      if (side === 'qc' && !petition.qcCompletedAt && !qcSlipSeqs.has(seq)) {
-        return res.status(409).json({ error: { message: `รายการที่ ${seq} QC ยังไม่บันทึกผลใบนำส่ง` } });
+      if (!setSeqs.has(seq)) {
+        return res.status(400).json({ error: { message: `รายการที่ ${seq} ไม่อยู่ในชุดใบนำส่ง ${setLabel(set)}` } });
+      }
+      if (!isItemSideReady(petition, seq, side)) {
+        return res.status(409).json({ error: { message: side === 'qc' ? `รายการที่ ${seq} QC ยังไม่บันทึกผลใบนำส่ง` : `รายการที่ ${seq} หัวหน้า Lab ยังไม่ออกผล` } });
       }
       seen.add(seq);
       targets.push({ seq, abnormal: raw?.abnormal === true });
@@ -132,40 +204,32 @@ router.post('/petitions/:id/items', serializePetitionWrite(async (req, res) => {
     }
 
     let finalPayload = null;
+    let setFinalIssued = false;
     if (decision === 'reject') {
-      // ส่งผลฝั่งนั้นกลับไปทดสอบใหม่ (รายการที่อนุมัติไปแล้วคงสถานะเดิม)
-      if (side === 'qc') {
-        petition.qcCompletedAt = null;
-        petition.qcCompletedBy = undefined;
-        petition.qcReturnNote = note;
-      } else {
-        petition.labCompletedAt = null;
-        petition.labCompletedBy = undefined;
-        petition.labApprovedAt = null;
-        petition.labApprovedBy = undefined;
-        petition.labReturnNote = note;
-      }
+      // ส่งกลับทดสอบใหม่เฉพาะชุดใบนำส่งนี้ (ชุดอื่นที่อนุมัติ/บันทึกแล้วคงเดิม)
+      returnSetToTesting(petition, set, side, note);
       if (petition.status === 'success') petition.status = 'inProgress';
       petition.completedAt = null;
-      petition.reviewHistory.push({ action: 'reject', reviewedBy: actor, reviewedAt: now, note: `รายการที่ ${seqLabel} (${sideLabel}): ${note}` });
-    } else {
-      // QC Approver อนุมัติครบ = Pre Result; ปิดใบเป็น Final ได้เฉพาะผู้ที่ออก Final Report ได้
-      finalPayload = canIssueFinalReport(tabs) ? await finalizeIfComplete(petition, actor) : null;
+      petition.reviewHistory.push({ action: 'reject', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel} (${sideLabel}): ${note}` });
+    } else if (canIssueFinalReport(tabs)) {
+      // หัวหน้า QC / admin: ชุดอนุมัติครบ = ออก Final Result ของชุด; ชุดสุดท้ายปิดคำร้อง
+      setFinalIssued = markSetFinal(petition, set, actor, now);
+      finalPayload = await finalizeIfComplete(petition, actor);
     }
 
     await petition.save();
 
     // QC Approver อนุมัติครบแต่ออก Final เองไม่ได้ = Pre Result → แจ้งหัวหน้า QC ให้ออก Final Report
-    const preResult = decision === 'approve' && !finalPayload && allItemsApproved(petition);
+    const preResult = decision === 'approve' && !setFinalIssued && isSetFullyApproved(petition, set);
     writeAudit(petition, {
       event: decision === 'reject' && prevStatus !== petition.status ? 'statusChanged' : 'reviewed',
       fromStatus: prevStatus,
       toStatus: decision === 'reject' ? petition.status : prevStatus,
       actor,
       note: decision === 'approve'
-        ? `อนุมัติผล ${sideLabel} รายการที่ ${seqLabel}${note ? `: ${note}` : ''}`
-        : `ไม่อนุมัติผล ${sideLabel} รายการที่ ${seqLabel} — ส่งกลับ${sideLabel}ทดสอบใหม่: ${note}`,
-      metadata: { type: 'itemApproval', side, decision, seqs: targets.map((t) => t.seq), returnTo: decision === 'reject' ? side : undefined, preResult: preResult || undefined },
+        ? `อนุมัติผล ${sideLabel} ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel}${setFinalIssued ? ' — ออก Final Result ของชุด' : ''}${note ? `: ${note}` : ''}`
+        : `ไม่อนุมัติผล ${sideLabel} ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel} — ส่งกลับ${sideLabel}ทดสอบใหม่: ${note}`,
+      metadata: { type: 'itemApproval', side, decision, setKey: set.key, setLabels: set.labels, seqs: targets.map((t) => t.seq), returnTo: decision === 'reject' ? side : undefined, preResult: preResult || undefined, setFinal: setFinalIssued || undefined },
     }, decision === 'reject');
     if (finalPayload) writeAudit(petition, finalPayload, true);
 
@@ -191,16 +255,28 @@ router.post('/petitions/:id/final', serializePetitionWrite(async (req, res) => {
     const petition = await Petition.findById(req.params.id);
     if (!petition) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (CLOSED.includes(petition.status)) return res.status(409).json({ error: { message: 'คำร้องนี้ปิดแล้ว' } });
-    if (!allItemsApproved(petition)) {
+    const sets = approvalSlipSets(petition);
+    const setKey = req.body?.setKey == null ? null : String(req.body.setKey);
+    const set = setKey == null ? (sets.length === 1 ? sets[0] : null) : findSlipSet(petition, setKey);
+    if (!set) return res.status(400).json({ error: { message: setKey == null ? 'กรุณาเลือกชุดใบนำส่ง' : 'ไม่พบชุดใบนำส่งนี้' } });
+    if (isSetFinal(petition, set)) return res.status(409).json({ error: { message: `ชุดใบนำส่ง ${setLabel(set)} ออก Final Result แล้ว` } });
+    if (!isSetFullyApproved(petition, set)) {
       return res.status(409).json({ error: { message: 'ยังมีรายการที่รออนุมัติ' } });
     }
     const actor = user.name || user.email;
-    const finalPayload = await finalizeIfComplete(petition, actor);
-    if (!finalPayload) {
+    const lastSet = allItemsApproved(petition);
+    const finalPayload = lastSet ? await finalizeIfComplete(petition, actor) : null;
+    if (lastSet && !finalPayload) {
       return res.status(409).json({ error: { message: 'ยังออก Final Report ไม่ได้ — ตัวอย่างเพิ่มยังบันทึกผลไม่ครบ' } });
     }
+    markSetFinal(petition, set, actor, new Date());
     await petition.save();
-    writeAudit(petition, finalPayload, true);
+    writeAudit(petition, {
+      event: 'reviewed', fromStatus: petition.status, toStatus: petition.status, actor,
+      note: `ออก Final Result ใบนำส่ง ${setLabel(set)}`,
+      metadata: { type: 'setFinal', setKey: set.key, setLabels: set.labels, seqs: set.itemSeqs },
+    }, false);
+    if (finalPayload) writeAudit(petition, finalPayload, true);
     res.json(petition.toObject());
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });

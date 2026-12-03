@@ -346,6 +346,11 @@ const PetitionSchema = new mongoose.Schema(
     rejectedAt: { type: Date, default: null },
     // อนุมัติ/ไม่อนุมัติรายรายการ (ต่อ item.seq ต่อฝั่ง) จากหน้า /qc-approval และการแก้ผลโดยหัวหน้า Lab
     // คำร้องออก Final Result (status approved) อัตโนมัติเมื่อทุกรายการอนุมัติครบทุกฝั่ง — ดู server/lib/itemApprovals.js
+    // ออก Final Result ทีละชุดใบนำส่ง (batch + ส่วน: ใบ P + L) — ชุดสุดท้ายปิดคำร้องเป็น approved
+    finalResultSets: {
+      type: [new mongoose.Schema({ key: String, labels: [String], itemSeqs: [Number], at: Date, by: String, conclusion: String }, { _id: false })],
+      default: undefined,
+    },
     itemApprovals: {
       type: [new mongoose.Schema({
         seq: { type: Number, required: true },
@@ -369,7 +374,8 @@ PetitionSchema.index({ 'additionalSampleRequests.qrCode': 1 }, { sparse: true })
 PetitionSchema.plugin(softDeletePlugin);
 // ล้างผล/ส่งกลับ/ขึ้น phase ใหม่ (labCompletedAt → null) ต้องเริ่มบันทึกรายใบนำส่งใหม่ด้วย
 PetitionSchema.pre('save', function resetLabSlips() {
-  if (this.isModified('labCompletedAt') && !this.labCompletedAt) this.labCompletedSlips = undefined;
-  if (this.isModified('qcCompletedAt') && !this.qcCompletedAt) this.qcCompletedSlips = undefined;
+  // ส่งกลับเฉพาะชุดใบนำส่ง (approvals.js) ตั้งรายใบที่เหลือเอง — ไม่ล้างทับ
+  if (this.isModified('labCompletedAt') && !this.labCompletedAt && !this.isModified('labCompletedSlips')) this.labCompletedSlips = undefined;
+  if (this.isModified('qcCompletedAt') && !this.qcCompletedAt && !this.isModified('qcCompletedSlips')) this.qcCompletedSlips = undefined;
 });
 module.exports = mongoose.model('Petition', PetitionSchema);
