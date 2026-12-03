@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { useQueries } from '@tanstack/react-query';
 import { useParams, useNavigate, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { FlaskConical, CheckCircle2, Loader2, AlertCircle, AlertTriangle, RotateCcw, Save, Send, Sparkles } from 'lucide-react';
@@ -28,6 +29,7 @@ import { createResultAutosaveQueue, currentSampleResults, pendingAdditionalSampl
 import { useItemGroupMembership } from '@/hooks/useItemGroupMembership';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { qcReceivedAt } from '@/lib/receiveStatus';
+import { isItemLabelPending } from '@/lib/labelReceipt';
 import { isVisibleInQcTestingQueue } from '@/lib/petitionQueueVisibility';
 import {
   type Petition,
@@ -911,7 +913,8 @@ export default function QCTestingDetailPage() {
     );
   }
 
-  const items = mergeQcLabDuplicateItems(petition, qcSideItems(petition));
+  // รับทีละใบนำส่ง: ตัวอย่างที่ป้าย QC ยังไม่ส่ง/ยังไม่สแกนรับ ยังไม่ขึ้นให้กรอกผล
+  const items = mergeQcLabDuplicateItems(petition, qcSideItems(petition).filter((it) => !isItemLabelPending(petition, it, 'qc')));
 
   // 2-phase support
   // รอบตรวจซ้ำ (Phase 2) เป็นของรายการที่มี parameter trigger เช่น อบ 14 วัน เท่านั้น — รายการอื่นในใบเดียวกันจบที่ Phase 1
@@ -1310,7 +1313,7 @@ export default function QCTestingDetailPage() {
           <Card key={item.seq} className={`overflow-hidden${/[16]$/.test(String(item.batchNo ?? '').trim()) ? ' border-blue-300' : ''}`}>
             <CardHeader className={`pb-3 ${/[16]$/.test(String(item.batchNo ?? '').trim()) ? 'bg-blue-50' : 'bg-grey-50'}`}>
               <CardTitle className="text-base flex items-center gap-2 flex-wrap">
-                <span>รายการที่ {item.seq}: {item.sampleName || '-'}</span>
+                <span>รายการที่ {item.seq}: {nameWithSamplePart(item.sampleName || '-', item.part)}</span>
                 {/[16]$/.test(String(item.batchNo ?? '').trim()) && (
                   <Badge variant="blue-soft" className="font-normal text-xs">
                     ผล Lab

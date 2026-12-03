@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useRealtimeTick } from '@/lib/realtime';
 import { useNavigate } from 'react-router-dom';
 import { FlaskConical, QrCode, AlertTriangle, RotateCcw, CalendarIcon } from 'lucide-react';
 import AppLayout from '@/components/lis/AppLayout';
@@ -29,7 +30,7 @@ import PageHeader from '@/components/lis/PageHeader';
 import PageToolbar from '@/components/lis/PageToolbar';
 import { ResponsiveDataTable, type ResponsiveDataTableColumn } from '@/components/lis/ResponsiveDataTable';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
-import { qcReceivedAt, qcReceivedBy, qcTrackStatusBadge } from '@/lib/receiveStatus';
+import { qcReceivedAt, qcReceivedBy, qcTrackStatusBadge, qcWorkReceived } from '@/lib/receiveStatus';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { formatSendDayKey, isVisibleInQcTestingQueue, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
@@ -148,9 +149,10 @@ export default function QCTestingPage() {
   const [abnormalMap, setAbnormalMap] = useState<Record<string, boolean>>({});
   const [returnedMap, setReturnedMap] = useState<Record<string, boolean>>({});
   const flaggablePetitionIds = petitions
-    .filter((p) => !!qcReceivedAt(p))
+    .filter((p) => qcWorkReceived(p))
     .map((p) => p._id);
   const flaggableKey = flaggablePetitionIds.join(',');
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (flaggablePetitionIds.length === 0) {
       setAbnormalMap({});
@@ -165,7 +167,7 @@ export default function QCTestingPage() {
       .then((map) => { if (alive) setReturnedMap(map || {}); })
       .catch(() => { if (alive) setReturnedMap({}); });
     return () => { alive = false; };
-  }, [flaggableKey]);
+  }, [flaggableKey, realtimeTick]);
 
   const columns: ResponsiveDataTableColumn<SendDayPetition>[] = [
     {
@@ -188,7 +190,7 @@ export default function QCTestingPage() {
               )}
             </div>
             <div className="text-xs text-grey-500 mt-0.5">
-              โดย {p.submittedBy?.name ?? '-'} จาก {petitionDepartmentLabel(p)}
+              โดย {qcReceivedBy(p) ?? '-'}
             </div>
             {p.sendDayKey && (
               <div className="text-xs text-grey-500 mt-0.5">วันที่ส่ง {formatSendDayKey(p.sendDayKey)}</div>
@@ -242,7 +244,7 @@ export default function QCTestingPage() {
               <Badge variant="green-soft" className="font-normal">
                 รับโดย {qcReceivedBy(p) ?? '-'}
               </Badge>
-            ) : (
+            ) : qcWorkReceived(p) ? null : (
               <Badge variant="gray-soft" className="font-normal">QC ยังไม่รับ</Badge>
             )}
           </div>
@@ -258,7 +260,7 @@ export default function QCTestingPage() {
               <Badge variant="green-soft" className="font-normal">
                 รับโดย {qcReceivedBy(p) ?? '-'}
               </Badge>
-            ) : (
+            ) : qcWorkReceived(p) ? null : (
               <Badge variant="gray-soft" className="font-normal">QC ยังไม่รับ</Badge>
             )}
           </div>
@@ -271,7 +273,7 @@ export default function QCTestingPage() {
       className: 'text-right align-top',
       card: 'actions',
       cardCell: (p) =>
-        qcReceivedAt(p) ? (
+        qcWorkReceived(p) ? (
           <Button
             size="sm"
             className="w-full"
@@ -286,7 +288,7 @@ export default function QCTestingPage() {
           <span className="text-xs text-muted-foreground">รอสแกนรับ</span>
         ),
       cell: (p) =>
-        qcReceivedAt(p) ? (
+        qcWorkReceived(p) ? (
           <Button
             size="sm"
             onClick={(e) => {
@@ -399,7 +401,7 @@ export default function QCTestingPage() {
         isLoading={loading || staleReceivedLoading}
         rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
         onRowClick={(p) => {
-          if (qcReceivedAt(p)) navigate(`/qc-testing/${p._id}`);
+          if (qcWorkReceived(p)) navigate(`/qc-testing/${p._id}`);
         }}
         emptyTitle={tab === 'done' ? 'ไม่มีคำร้องที่ตรวจเสร็จแล้ว' : tab === 'tomorrow' ? 'ไม่มีรายการที่จะมาพรุ่งนี้' : 'ไม่มีคำร้องที่รอตรวจ'}
       />

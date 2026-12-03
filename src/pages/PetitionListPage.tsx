@@ -929,7 +929,7 @@ export default function PetitionListPage({
     queryKey: ['petition-list-sg', listPetitionIds, sgParameter?.parameterId],
     enabled: Boolean(sgParameter && listPetitionIds),
     queryFn: () => api.getQCResultsByPetitions(listPetitionIds.split(','), sgParameter ? [sgParameter.parameterId] : []),
-    staleTime: 60 * 1000,
+    staleTime: 10 * 1000,
   });
   const specificGravityFor = useCallback(
     (petitionId: string) => (seq: number) =>

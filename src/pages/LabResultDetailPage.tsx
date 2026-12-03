@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRealtimeTick } from '@/lib/realtime';
 import { useParams, useNavigate } from "react-router-dom";
 import { Calculator, ChevronDown, FileCheck2, FileText, FlaskConical, Loader2, Printer, type LucideIcon } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
@@ -76,10 +77,11 @@ export default function LabResultDetailPage() {
       .finally(() => setParamsLoaded(true));
   }, []);
 
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (!id) return;
     api.getQCResults(id).then(setResults).catch(() => setResults([]));
-  }, [id]);
+  }, [id, realtimeTick]);
 
   const groups = useMemo(() => {
     if (!petition) return [];

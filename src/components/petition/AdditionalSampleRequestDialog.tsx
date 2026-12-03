@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { Loader2, Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { api } from '@/lib/api';
@@ -108,7 +109,7 @@ export default function AdditionalSampleRequestDialog({ petition, side, items, o
                         else delete next[item.seq];
                         return next;
                       })} />
-                    <Label htmlFor={'sample-item-' + item.seq} className="flex-1 min-w-0">รายการที่ {item.seq}: {item.sampleName}</Label>
+                    <Label htmlFor={'sample-item-' + item.seq} className="flex-1 min-w-0">รายการที่ {item.seq}: {nameWithSamplePart(item.sampleName, item.part)}</Label>
                   </div>
                   {weights[item.seq]?.map((weight, index) => (
                     <div key={index} className="flex items-end gap-2">

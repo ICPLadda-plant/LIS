@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useRealtimeTick } from '@/lib/realtime';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react';
@@ -311,6 +313,7 @@ export default function LabTestingPage() {
     .filter((p) => !!labReceivedAt(p))
     .map((p) => p._id);
   const flaggableKey = flaggablePetitionIds.join(',');
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (flaggablePetitionIds.length === 0) {
       setAbnormalMap({});
@@ -325,7 +328,7 @@ export default function LabTestingPage() {
       .then((map) => { if (alive) setReturnedMap(map || {}); })
       .catch(() => { if (alive) setReturnedMap({}); });
     return () => { alive = false; };
-  }, [flaggableKey]);
+  }, [flaggableKey, realtimeTick]);
 
   const sampleNosFor = (p: SendDayPetition) =>
     [...new Set(labItemsFor(p).map((item) => (item as { sampleId?: string }).sampleId?.trim()).filter(Boolean).map((id) => formatLabSampleNo(p, id)))];
@@ -421,7 +424,7 @@ export default function LabTestingPage() {
               )}
             </div>
             <div className="text-xs text-grey-500 mt-0.5">
-              โดย {p.submittedBy?.name ?? '-'} จาก {petitionDepartmentLabel(p)}
+              โดย {p.assignedTo?.name ?? '-'}
             </div>
             {p.sendDayKey && (
               <div className="text-xs text-muted-foreground mt-0.5">วันที่ส่ง {formatSendDayKey(p.sendDayKey)}</div>
@@ -743,7 +746,7 @@ export default function LabTestingPage() {
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {labItemsFor(p).map((it) => (
                       <span key={it.seq} className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground">
-                        {it.commonName || it.sampleName} #{it.seq}
+                        {nameWithSamplePart(it.commonName || it.sampleName, it.part)} #{it.seq}
                       </span>
                     ))}
                   </div>

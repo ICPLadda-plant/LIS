@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode';
 import { startFirstWorkingCamera, describeCameraError, resetScanner } from '@/lib/qrCameraFallback';
 import { AlertCircle, Camera, CheckCircle2, Keyboard, QrCode, X } from 'lucide-react';
@@ -192,6 +193,10 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
     }
   }, [claimOnReceive, editSampleNumbers, isFullAccess, onAccepted, user]);
 
+  // ใช้ ref เพื่อไม่ให้กล้องถูกปิด/เปิดใหม่ทุกครั้งที่ parent re-render (fetchAndCheck เปลี่ยน identity)
+  const fetchAndCheckRef = useRef(fetchAndCheck);
+  useEffect(() => { fetchAndCheckRef.current = fetchAndCheck; }, [fetchAndCheck]);
+
   useEffect(() => {
     if (open && initialCode) void fetchAndCheck(initialCode);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,7 +211,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       const config = { fps: 15 };
       const onScan = (text: string) => {
         if (!active) return;
-        fetchAndCheck(text);
+        void fetchAndCheckRef.current(text);
       };
 
       const startWith = async (source: MediaTrackConstraints | string) => {
@@ -257,7 +262,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
         } catch { /* ignore */ }
       }
     };
-  }, [open, phase, manualOnly, fetchAndCheck, initialCode]);
+  }, [open, phase, manualOnly, initialCode]);
 
   async function readPrintedCode() {
     const video = document.getElementById(READER_ID)?.querySelector('video');
@@ -514,7 +519,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                   <p className="text-sm font-semibold text-foreground">เลือกเลขตัวอย่าง Lab</p>
                   {sampleItems.map((item) => (
                     <label key={item.seq} className="grid gap-1.5 text-sm">
-                      <span className="font-medium">{item.sampleName} · {item.batchNo || `รายการ ${item.seq}`}</span>
+                      <span className="font-medium">{nameWithSamplePart(item.sampleName, item.part)} · {item.batchNo || `รายการ ${item.seq}`}</span>
                       <Input
                         placeholder="พิมพ์เลขตัวอย่าง"
                         value={sampleNumbers[item.seq] ?? ''}

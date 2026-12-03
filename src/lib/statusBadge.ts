@@ -50,7 +50,7 @@ export function petitionStatusBadge(petition: Petition): StatusBadge {
   if (["success", "approved", "rejected"].includes(petition.status)) {
     return statusBadge(petition.status);
   }
-  if (petition.status === "deliveringQC" && (petition.qcReceivedAt || petition.labReceivedAt || petition.receivedAt)) {
+  if (petition.status === "deliveringQC" && (petition.qcReceivedAt || petition.labReceivedAt || petition.receivedAt || (petition.labelReceipts?.length ?? 0) > 0)) {
     return statusBadge("pendingReview");
   }
   const hasQc = requiresQcTrack(petition);
@@ -73,7 +73,7 @@ export function petitionStatusSteps(petition: Petition): PetitionStatusStep[] {
   const qcDone = !hasQc || !!petition.qcCompletedAt || closed;
   const labDone = !hasLab || !!petition.labCompletedAt || closed;
   const labApproved = !hasLab || !!petition.labApprovedAt || closed;
-  const received = !!(petition.qcReceivedAt || petition.labReceivedAt || petition.receivedAt);
+  const received = !!(petition.qcReceivedAt || petition.labReceivedAt || petition.receivedAt || (petition.labelReceipts?.length ?? 0) > 0);
   const steps: PetitionStatusStep[] = petition.status === "deliveringQC" && !received
     ? [{ key: "delivering", label: "กำลังส่งตัวอย่าง", done: false }]
     : [];
