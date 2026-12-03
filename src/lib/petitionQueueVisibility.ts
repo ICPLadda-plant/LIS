@@ -136,7 +136,8 @@ export function splitPetitionBySendDayAndLabLabel(petition: Petition): SendDayPe
       byLabel.set(label, [...(byLabel.get(label) ?? []), item]);
     });
     const labels = [...byLabel.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-    if (labels.length <= 1) return [card];
+    // การ์ดที่แยกตามวันแล้วเหลือเลข L เดียว ต้องจำเลข L ไว้ด้วย ไม่งั้นกดเข้าไปจะเปิดรายการแรกของคำร้อง (คนละใบ)
+    if (labels.length <= 1) return [labels[0] && card.sendDayKey ? { ...card, labLabelKey: labels[0] } : card];
     const unlabeled = byLabel.get('') ?? [];
     return labels.map((label, index) => ({
       ...card,
