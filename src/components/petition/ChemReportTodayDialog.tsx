@@ -9,6 +9,7 @@ import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from '@/componen
 import { api, type ParameterItem } from '@/lib/api';
 import { fetchLabRequestsByPetition } from '@/hooks/usePetition';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
+import { buddhistDate } from '@/lib/labReport';
 import { buildChemAnalysisSheets, type ChemReportSheet } from '@/lib/chemAnalysisReport';
 import { itemRequiresSide } from '@/lib/itemApprovals';
 import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
@@ -68,7 +69,9 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
         const picked = { ...petition, items: (petition.items ?? []).filter((_, index) => keep[index]) };
         return buildChemAnalysisSheets(picked, pages.filter((_, index) => keep[index]), qcResults);
       }));
-      setSheets(built.flat());
+      // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
+      const today = buddhistDate(new Date().toISOString());
+      setSheets(built.flat().map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
     } finally {
