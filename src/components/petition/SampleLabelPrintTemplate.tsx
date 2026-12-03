@@ -1,4 +1,5 @@
 import QRCode from 'qrcode';
+import { displayBatchNo } from '@/lib/batchDisplay';
 import FitToBox from '@/components/petition/FitToBox';
 import { expandItemsBySampleQuantity } from '@/lib/petitionPrintItems';
 import { additionalSampleWeights } from '@/lib/additionalSamples';
@@ -88,7 +89,8 @@ function labelQuantityText(item: Petition['items'][number], copyIndex: number, a
 // Batch No. บนป้าย + ส่วนของ batch ที่เก็บตัวอย่าง (ถ้าระบุ)
 function labelBatchText(item: Petition['items'][number]): string {
   const part = normalizeSamplePart(item.part);
-  return part ? `${item.batchNo ?? ''} · ส่วน: ${part}` : item.batchNo ?? '';
+  const batch = displayBatchNo(item.batchNo, item.commonName || item.sampleName);
+  return part ? `${batch} · ส่วน: ${part}` : batch;
 }
 
 // หมายเหตุที่ผู้ส่งกรอกในฟอร์มคำร้องเก็บไว้ที่ item.note ส่วน labelRemark เป็นหมายเหตุเฉพาะป้าย
@@ -223,7 +225,7 @@ function LabelQrColumn({ petition, item, qrValue }: { petition: Petition; item: 
             data-testid="sample-label-batch-qr-text"
             className={`mt-0.5 ${SAMPLE_QR_TEXT_WIDTH_CLASS} break-all text-center text-[5.5px] font-bold leading-none`}
           >
-            {item.batchNo}
+            {displayBatchNo(item.batchNo, item.commonName || item.sampleName)}
           </div>
         </>
       ) : null}

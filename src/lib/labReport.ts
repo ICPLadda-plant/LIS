@@ -1,4 +1,5 @@
 import type { LabRequest } from "@/types/labRequest.types";
+import { displayBatchNo } from '@/lib/batchDisplay';
 import type { Petition, PetitionItem } from "@/types/petition.types";
 import type { ApprovalItemGroup } from "@/lib/qcApprovalRows";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
@@ -262,7 +263,7 @@ export function buildLabReportPages(
       sample: {
         name: item.commonName || item.sampleName || "",
         fullName: item.commonName || item.sampleName || "",
-        batchNo: item.batchNo || item.lotNo || "",
+        batchNo: displayBatchNo(item.batchNo, item.commonName || item.sampleName) || item.lotNo || "",
         productionDate: buddhistDate(item.productionDate) || "",
         submissionNo: itemSubmissionNoText(petition, item, "lab") || lr?.labRequestNo || petition.petitionNo,
         manufacturer: item.labelManufacturer || item.labelSeller || "",
