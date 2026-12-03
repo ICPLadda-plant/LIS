@@ -41,7 +41,7 @@ const {
   validatePetitionSubmission,
 } = require('../lib/petitionSubmissionRules');
 const { canEditWholePetition } = require('../lib/productionPetitionEdit');
-const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups, sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
 const { sendProductionCancel } = require('../lib/productionCallback');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
@@ -261,7 +261,7 @@ function isSameActor(names, other) {
 // field สถานะ/ผลที่ระบบควบคุม — ห้ามตั้งจาก body ตอนสร้างคำร้อง (POST /) ทั้งหน้าเว็บและ Production integration
 const SYSTEM_MANAGED_CREATE_FIELDS = [
   'assignedTo', 'substanceAssignments', 'assignedMachines', 'labExpected',
-  'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy',
+  'qcCompletedAt', 'qcCompletedBy', 'qcCompletedSlips', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy',
   'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount',
   'completedAt', 'approvedAt', 'rejectedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy',
   'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'reviewHistory',
@@ -433,6 +433,7 @@ router.get('/', async (req, res) => {
       const completedTrack = {
         $or: [
           { qcCompletedAt: { $ne: null } },
+          { 'qcCompletedSlips.0': { $exists: true } },
           // ผล Lab เข้าคิว QC เมื่อหัวหน้า Lab ออกผลแล้ว
           { labCompletedAt: { $ne: null }, labApprovedAt: { $ne: null } },
         ],
@@ -1056,6 +1057,43 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       });
     }
     if (side === 'qc') recordQcHandlerFromRequest(req, doc._id, actor);
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
+// POST /api/petitions/:id/qc-slip-complete { key } → QC บันทึกผลเฉพาะใบนำส่ง P ที่รับแล้ว (ใบอื่นยังไม่ส่ง/ยังไม่รับ)
+// ใบสุดท้ายรับครบแล้วใช้ /complete side=qc ตามเดิม
+router.post('/:id/qc-slip-complete', serializePetitionWrite(async (req, res) => {
+  try {
+    const key = String(req.body?.key ?? '');
+    const doc = await Petition.findById(req.params.id);
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const actor = await additionalActor(req, res, doc, 'qc');
+    if (!actor) return;
+    if (['approved', 'rejected'].includes(doc.status) || doc.qcCompletedAt) {
+      return res.status(409).json({ error: { message: 'บันทึกผล QC ของคำร้องนี้แล้ว' } });
+    }
+    if (!requiresQcTrack(doc)) return badRequest(res, 'คำขอ R&D ไม่ต้องส่ง QC');
+    const group = sideLabelGroups(doc, 'qc').find((g) => g.key === key);
+    if (!group) return badRequest(res, 'ไม่พบใบนำส่งฝั่ง QC นี้');
+    if (!doc.qcReceivedAt && !(doc.labelReceipts || []).some((r) => r.side === 'qc' && r.key === key)) {
+      return res.status(409).json({ error: { message: `ยังไม่ได้รับป้าย ${group.label} ฝั่ง QC` } });
+    }
+    if (doc.qcReturnNote) return badRequest(res, 'งานถูกส่งกลับให้แก้ กรุณาบันทึกผลทั้งคำร้อง');
+    const additionalError = await additionalCompletionError(doc, ['qc']);
+    if (additionalError) return res.status(409).json({ error: { message: additionalError } });
+    const itemSeqs = (doc.items || []).filter((it) => sampleLabelGroupKey(it) === key).map((it) => Number(it.seq));
+    const slips = (doc.qcCompletedSlips || []).filter((s) => s.key !== key);
+    slips.push({ key, slip: group.label, itemSeqs, completedAt: new Date(), completedBy: actor });
+    doc.qcCompletedSlips = slips;
+    await doc.save();
+    logAudit(doc, {
+      event: 'updated', toStatus: doc.status, actor,
+      note: `QC บันทึกผลใบนำส่ง ${group.label}`, metadata: { side: 'qc', kind: 'qcSlipCompleted', slip: group.label, key, itemSeqs },
+    });
+    recordQcHandlerFromRequest(req, doc._id, actor);
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
@@ -2418,7 +2456,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;

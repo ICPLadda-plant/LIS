@@ -30,6 +30,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     getQCResults: vi.fn(() => Promise.resolve(state.results)),
     getInstrumentSources: vi.fn().mockResolvedValue([]),
     getReturnedFlags: vi.fn().mockResolvedValue({}),
+    getStandardsInUse: vi.fn(async () => ({ items: [] })),
     saveQCResult: vi.fn(), saveQCEntries: vi.fn(), completePetitionTrack: vi.fn(), post: vi.fn(), patch: vi.fn(),
   },
 }));
