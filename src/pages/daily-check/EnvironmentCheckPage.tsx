@@ -70,7 +70,8 @@ const EnvironmentCheckPage = () => {
     queryFn: () => api.getEnvChecks({ room: logRoomSlug!, from: logRange!.from, to: logRange!.to }),
     enabled: !!logRoomSlug && !!logRange,
   });
-  const sortedLog = [...logRecords].sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
+  // วันล่าสุดขึ้นก่อน แต่ในวันเดียวกันเรียงเช้าก่อนบ่าย
+  const sortedLog = [...logRecords].sort((a, b) => b.date.localeCompare(a.date) || a.checkedAt.localeCompare(b.checkedAt));
 
   const { data: formRecords = [] } = useQuery({
     queryKey: ["env-checks", "form", formRoom?.slug, formMonth],
