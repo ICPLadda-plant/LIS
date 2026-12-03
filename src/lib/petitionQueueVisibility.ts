@@ -3,6 +3,7 @@ import { isLabRecheckPending, labReceivedAt, qcReceivedAt } from './receiveStatu
 import { hasLabTrack, requiresQcTrack } from './petitionRouting';
 import { isLabAwaitingSgConfirmation } from './sgConfirmation';
 import { itemSampleLabelNumbers } from './petitionSampler';
+import { hasPartialLabelReceipt } from './labelReceipt';
 
 const OPEN_TESTING_STATUSES: readonly Petition['status'][] = ['sampleSent', 'pendingReview', 'inProgress'];
 
@@ -14,7 +15,8 @@ export function isVisibleInQcTestingQueue(petition: Petition): boolean {
   if (!requiresQcTrack(petition)) return false;
   // QC can revise submitted results until final approval.
   if (petition.status === 'success') return Boolean(petition.qcCompletedAt && !petition.approvedAt);
-  if (petition.status === 'deliveringQC') return Boolean(qcReceivedAt(petition));
+  // ส่ง/รับทีละใบนำส่ง: QC รับไปแล้วบางป้ายก็ทำงานของป้ายนั้นได้ ไม่ต้องรอครบทั้งคำร้อง
+  if (petition.status === 'deliveringQC') return Boolean(qcReceivedAt(petition)) || hasPartialLabelReceipt(petition, 'qc');
   return OPEN_TESTING_STATUSES.includes(petition.status);
 }
 

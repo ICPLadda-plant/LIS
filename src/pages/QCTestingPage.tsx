@@ -31,6 +31,7 @@ import { ResponsiveDataTable, type ResponsiveDataTableColumn } from '@/component
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { qcReceivedAt, qcReceivedBy, qcTrackStatusBadge } from '@/lib/receiveStatus';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
+import { isItemLabelPending } from '@/lib/labelReceipt';
 import { formatSendDayKey, isVisibleInQcTestingQueue, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
@@ -107,7 +108,10 @@ export default function QCTestingPage() {
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
     ...(data?.items ?? []),
     ...(staleReceivedData?.items ?? []),
-  ].filter(isVisibleInQcTestingQueue).flatMap(splitPetitionBySendDay);
+  ].filter(isVisibleInQcTestingQueue).flatMap(splitPetitionBySendDay)
+    // รับทีละป้าย: card แสดงเฉพาะตัวอย่างที่ QC รับแล้ว ป้ายที่ยังไม่ส่ง/ยังไม่รับไม่ขึ้นเป็นงาน
+    .map((card) => (card.qcReceivedAt ? card : { ...card, items: (card.items ?? []).filter((item) => !isItemLabelPending(card, item, 'qc')) }))
+    .filter((card) => (card.items ?? []).length > 0);
   const petitions: SendDayPetition[] = prioritizeUrgentPetitions(rankSearchResults(visiblePetitions, search, (petition) => {
     const items = petition.items ?? [];
     const itemNos = items.map((item) => item.itemNo).filter((itemNo) => itemNo?.trim());
