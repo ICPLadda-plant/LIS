@@ -105,9 +105,26 @@ test('delivery_labels: ใบนำส่งแต่ละใบต่อ batch
     sampleLabelNumbers: { year: 2569, qc: 'P361', lab: 'L177', groups: [{ key: 'B-469|', qc: 'P361' }, { key: 'B-471|', qc: 'P363', lab: 'L177' }] },
   };
   assert.deepEqual(deliveryLabels(petition), [
-    { key: 'B-469|', batch_no: 'B-469', qc: 'P361/69', lab: null },
-    { key: 'B-471|', batch_no: 'B-471', qc: 'P363/69', lab: 'L177/69' },
+    { key: 'B-469|', batch_no: 'B-469', part: '', qc: 'P361/69', lab: null },
+    { key: 'B-471|', batch_no: 'B-471', part: '', qc: 'P363/69', lab: 'L177/69' },
   ]);
   assert.deepEqual(buildCallbackBody(petition).delivery_labels.map((d) => d.qc), ['P361/69', 'P363/69']);
   assert.deepEqual(deliveryLabels({ ...petition, sampleLabelNumbers: undefined }), []);
+});
+
+test('สารเดียว batch เดียวกันแต่คนละส่วน = คนละใบนำส่ง และแยกผลตามส่วน', () => {
+  const petition = {
+    ...base, status: 'inProgress', qcReceivedAt: new Date(),
+    items: [
+      { seq: 1, batchNo: 'B1', part: 'บน', commonName: 'X', sendToQc: true },
+      { seq: 2, batchNo: 'B1', part: 'ล่าง', commonName: 'X', sendToQc: true },
+    ],
+  };
+  const qcResults = [
+    { itemSeq: 1, parameterId: 'sg', values: { 'ค่าถพ.': '1.01', 'อุณหภูมิ': '30' } },
+    { itemSeq: 2, parameterId: 'sg', values: { 'ค่าถพ.': '1.05', 'อุณหภูมิ': '30' } },
+  ];
+  const rows = batchResults(petition, qcResults, new Set(['sg']));
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map((r) => [r.batch_no, r.part, r.item_seqs, r.sg]), [['B1', 'บน', [1], '1.01'], ['B1', 'ล่าง', [2], '1.05']]);
 });
