@@ -8,6 +8,7 @@ const s = (o) => deriveProductionStatus({ ...base, ...o });
 test('ส่งแล้วยังไม่รับ = sent, รับฝั่งใดฝั่งหนึ่ง = received', () => {
   assert.equal(s({ status: 'sampleSent' }), 'sent');
   assert.equal(s({ status: 'pendingReview', labReceivedAt: new Date() }), 'received');
+  assert.equal(s({ status: 'deliveringQC', labelReceipts: [{ key: 'b1', side: 'qc' }] }), 'received');
 });
 
 test('กรอกค่าแรก = analyzing', () => {

@@ -34,7 +34,8 @@ function deriveProductionStatus(p) {
   const labDone = !hasLabTrack(p) || !!p.labCompletedAt || (!!p.labApprovedAt && !recheckPending);
   if (p.status === 'success' || (qcDone && labDone && (p.qcCompletedAt || p.labCompletedAt))) return 'pre_result';
   if (p.status === 'inProgress' || (!recheckPending && p.firstResultAt)) return 'analyzing';
-  if (p.qcReceivedAt || p.labReceivedAt) return 'received';
+  // รับทีละใบนำส่ง: รับใบแรกถือว่ารับตัวอย่างแล้ว (ตรงกับหน้า LIS)
+  if (p.qcReceivedAt || p.labReceivedAt || (p.labelReceipts?.length ?? 0) > 0) return 'received';
   return 'sent';
 }
 
