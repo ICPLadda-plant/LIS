@@ -1732,6 +1732,11 @@ export default function LabTestingDetailPage() {
                       ส่วน: {item.part}
                     </Badge>
                   )}
+                  {itemSubmissionNoText(petition, item, 'lab') && (
+                    <Badge variant="blue-soft" className="font-normal text-[17px]">
+                      ใบนำส่ง: {itemSubmissionNoText(petition, item, 'lab')}
+                    </Badge>
+                  )}
                   {item.sampleId && (
                     <Badge variant="yellow-soft" className="font-normal text-[17px]">
                       {item.sampleId}
