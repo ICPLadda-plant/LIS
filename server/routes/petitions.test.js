@@ -291,6 +291,43 @@ test('POST /:id/lab-receive/reset clears assignee, Lab receipt and sample number
   }
 });
 
+test('PATCH /:id/reassign: head moves started work to another person; analyst denied; saved work blocked', async () => {
+  const denied = await withLabUser(ANALYST, undefined, (headers) => invoke('/:id/reassign', 'patch', {
+    params: { id: 'P-2609-0003' }, body: { employeeId: 'E2', name: 'B', groupKeys: ['k2'] }, headers,
+  }));
+  assert.equal(denied.statusCode, 403);
+  const originalFindOne = Petition.findOne;
+  const doc = new Petition({
+    petitionNo: 'P-2609-0003',
+    status: 'inProgress',
+    assignedTo: { employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
+    substanceAssignments: [
+      { groupKey: 'k1', employeeId: 'E77', name: 'Analyst A' },
+      { groupKey: 'k2', employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
+    ],
+    items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+  });
+  doc.save = async () => doc;
+  try {
+    Petition.findOne = async () => doc;
+    const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/reassign', 'patch', {
+      params: { id: 'P-2609-0003' }, body: { employeeId: 'E2', name: 'Analyst B', groupKeys: ['k2'], allGroupKeys: ['k1', 'k2'] }, headers,
+    }));
+    assert.equal(res.statusCode, 200);
+    const k2 = doc.substanceAssignments.find((e) => e.groupKey === 'k2');
+    assert.equal(k2.employeeId, 'E2');
+    assert.equal(k2.acceptedAt, undefined);
+    assert.equal(doc.substanceAssignments.find((e) => e.groupKey === 'k1').employeeId, 'E77');
+    doc.labCompletedAt = new Date();
+    const blocked = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/reassign', 'patch', {
+      params: { id: 'P-2609-0003' }, body: { employeeId: 'E77', name: 'Analyst A', groupKeys: ['k2'] }, headers,
+    }));
+    assert.equal(blocked.statusCode, 409);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('PATCH /:id/assign is read-only for non-head Lab staff', async () => {
   const res = await withLabUser(ANALYST, undefined, (headers) => invoke('/:id/assign', 'patch', {
     params: { id: 'P-2609-0001' },

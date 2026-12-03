@@ -58,6 +58,9 @@ import UrgentBadge from '@/components/lis/UrgentBadge';
 import { formatLabSampleNo, itemSubmissionNoText } from '@/lib/petitionSampler';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
+import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
+import { buildSubstanceGroups } from '@/lib/labSubstanceGroups';
+import { itemAssignees } from '@/lib/substanceAssignment';
 import { matchesPerson, personOptions } from '@/lib/personFilter';
 
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
@@ -278,6 +281,48 @@ export default function LabTestingPage() {
   });
 
   const [abnormalMap, setAbnormalMap] = useState<Record<string, boolean>>({});
+
+  // หัวหน้า Lab/admin เปลี่ยนผู้รับงานของการ์ดนี้ได้ (แม้เริ่มงานแล้ว) จนกว่าจะบันทึกผล — กรณีมอบหมายผิดคน
+  const { commonNameToSlots } = useLabMethodSlots();
+  const [reassignTarget, setReassignTarget] = useState<SendDayPetition | null>(null);
+  const [reassignEmployeeId, setReassignEmployeeId] = useState('');
+  const [reassignSaving, setReassignSaving] = useState(false);
+  const [assigneeOptions, setAssigneeOptions] = useState<{ employeeId: string; name: string; department?: string; position?: string }[]>([]);
+  useEffect(() => {
+    if (!reassignTarget) return;
+    let alive = true;
+    api.get<{ employeeId: string; name: string; department?: string; position?: string }[]>(reassignTarget.adminOnly ? '/employees/admin-assignees' : '/employees/assignees')
+      .then((res) => { if (alive) setAssigneeOptions(res.data.data ?? []); })
+      .catch(() => toast.error('โหลดรายชื่อเจ้าหน้าที่ไม่สำเร็จ'));
+    return () => { alive = false; };
+  }, [reassignTarget]);
+  const canReassign = (p: Petition) => isFullAccess && !isCardLabSaved(p) && !p.labCompletedAt && (!!p.assignedTo || !!p.substanceAssignments?.length);
+  const cardAssigneeNames = (p: Petition) => [...new Set(labItemsFor(p).flatMap((item) => itemAssignees(p, item).map((e) => e.name)))].join(', ');
+  async function saveReassign() {
+    const card = reassignTarget;
+    const employee = assigneeOptions.find((e) => e.employeeId === reassignEmployeeId);
+    if (!card || !employee || reassignSaving) return;
+    const full = [...(data?.items ?? []), ...(adminOnlyData?.items ?? [])].find((x) => x._id === card._id) ?? card;
+    const allGroups = buildSubstanceGroups(full, commonNameToSlots, { labOnly: true });
+    const cardSeqs = new Set(labItemsFor(card).map((item) => item.seq));
+    const groupKeys = allGroups.filter((g) => g.items.some((item) => cardSeqs.has(item.seq))).map((g) => g.groupKey);
+    if (!groupKeys.length) { toast.error('ไม่พบรายการที่จะเปลี่ยนผู้รับงาน'); return; }
+    setReassignSaving(true);
+    try {
+      await api.patch<Petition>(`/petitions/${card._id}/reassign`, {
+        employeeId: employee.employeeId, name: employee.name, department: employee.department, position: employee.position,
+        groupKeys, allGroupKeys: allGroups.map((g) => g.groupKey),
+      });
+      toast.success(`เปลี่ยนผู้รับงาน ${card.labLabelKey || card.petitionNo} เป็น ${employee.name} แล้ว`);
+      setReassignTarget(null);
+      refresh();
+      if (isAdmin) refreshAdminOnly();
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || 'เปลี่ยนผู้รับงานไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setReassignSaving(false);
+    }
+  }
   // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
   const canChangeMachines = (p: Petition) =>
     isLabWorkAccepted(p) && !isCardLabSaved(p) && labWorkReceived(p)
@@ -567,6 +612,19 @@ export default function LabTestingPage() {
                 ยกเลิกการรับ
               </Button>
             )}
+            {canReassign(p) && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setReassignEmployeeId('');
+                  setReassignTarget(p);
+                }}
+              >
+                เปลี่ยนผู้รับงาน
+              </Button>
+            )}
             {canChangeMachines(p) && (
               <Button
                 size="sm"
@@ -653,6 +711,30 @@ export default function LabTestingPage() {
             onClose={() => setChangeTarget(null)}
           />
         )}
+
+        <Dialog open={!!reassignTarget} onOpenChange={(open) => { if (!open) setReassignTarget(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>เปลี่ยนผู้รับงาน{reassignTarget ? ` — ${reassignTarget.labLabelKey || reassignTarget.petitionNo}` : ''}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 text-sm">
+              {reassignTarget && <div className="text-muted-foreground">ผู้รับงานปัจจุบัน: {cardAssigneeNames(reassignTarget) || '-'}</div>}
+              <Select value={reassignEmployeeId} onValueChange={setReassignEmployeeId}>
+                <SelectTrigger aria-label="เลือกผู้รับงานใหม่"><SelectValue placeholder="เลือกผู้รับงานใหม่" /></SelectTrigger>
+                <SelectContent>
+                  {assigneeOptions.map((e) => <SelectItem key={e.employeeId} value={e.employeeId}>{e.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <div className="text-muted-foreground">ผู้รับงานใหม่ต้องกดเริ่มงานเอง ค่าที่กรอกไว้แล้วยังอยู่</div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReassignTarget(null)} disabled={reassignSaving}>ยกเลิก</Button>
+              <Button type="button" onClick={() => void saveReassign()} disabled={reassignSaving || !reassignEmployeeId}>
+                {reassignSaving ? 'กำลังบันทึก...' : 'บันทึก'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
 
         <Dialog open={!!editTarget} onOpenChange={(open) => { if (!open) setEditTarget(null); }}>
           <DialogContent>

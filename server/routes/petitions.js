@@ -1820,7 +1820,7 @@ function isPetitionAssignee(doc, employeeId, name) {
 }
 
 // มอบหมายสารบางตัว (groupKeys) ให้ผู้รับงานคนหนึ่ง — คนอื่นยังถือสารที่เหลือของตัวเอง
-async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor }) {
+async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor, force = false, note }) {
   const keys = [...new Set(groupKeys.map((k) => String(k)))];
   const all = [...new Set([...allGroupKeys, ...keys].map((k) => String(k)))];
   const now = new Date();
@@ -1840,7 +1840,7 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     entries = all.map((k) => toEntry(cur, k, cur.assignedAt || now, cur.assignedBy));
   }
   const moved = entries.filter((e) => keys.includes(e.groupKey) && e.employeeId !== String(assignee.employeeId).trim());
-  if (moved.length && doc.assignedTo?.acceptedAt) {
+  if (moved.length && doc.assignedTo?.acceptedAt && !force) {
     throw new Error(`${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายสารไปให้คนอื่นไม่ได้`);
   }
   entries = entries.filter((e) => !keys.includes(e.groupKey));
@@ -1870,7 +1870,7 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     fromStatus: prevStatus,
     toStatus: doc.status,
     actor: actor || 'system',
-    note: `มอบหมายสารบางส่วนให้ ${String(assignee.name).trim()} (${keys.length} สาร)`,
+    note: note || `มอบหมายสารบางส่วนให้ ${String(assignee.name).trim()} (${keys.length} สาร)`,
     metadata: { assignee: { employeeId: assignee.employeeId, name: assignee.name }, groupKeys: keys, substanceAssignments: doc.substanceAssignments },
   });
   return doc;
@@ -1936,6 +1936,33 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
         note: `มอบหมายให้ ${String(name).trim()}`,
       });
     }
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
+// PATCH /api/petitions/:id/reassign → หัวหน้า Lab/admin เปลี่ยนผู้รับงาน (แม้เริ่มงานแล้ว) กรณีมอบหมายผิดคน
+// ยังไม่บันทึกผลเท่านั้น; คนใหม่ต้องกดเริ่มงานเอง
+router.patch('/:id/reassign', serializePetitionWrite(async (req, res) => {
+  try {
+    const { employeeId, name, department, position } = req.body || {};
+    if (!employeeId || !name) return badRequest(res, 'กรุณาเลือกเจ้าหน้าที่');
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab หรือ Admin ที่เปลี่ยนผู้รับงานได้' } });
+    const doc = await Petition.findOne(petitionQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (doc.adminOnly && !normalizeRoles(user).includes('admin')) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (doc.labCompletedAt) return res.status(409).json({ error: { message: 'บันทึกผล Lab แล้ว จึงเปลี่ยนผู้รับงานไม่ได้' } });
+    const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
+    const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
+    if (groupKeys.length === 0) return badRequest(res, 'ไม่พบรายการที่จะเปลี่ยนผู้รับงาน');
+    await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
+      actor: user.name || user.email,
+      force: true,
+      note: `เปลี่ยนผู้รับงานเป็น ${String(name).trim()} (${groupKeys.length} รายการ)`,
+    });
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });

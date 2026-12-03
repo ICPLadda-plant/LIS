@@ -78,6 +78,10 @@ vi.mock('@/hooks/useArrivalFlash', () => ({
   useArrivalFlashId: () => null,
 }));
 
+vi.mock('@/hooks/useLabMethodSlots', () => ({
+  useLabMethodSlots: () => ({ commonNameToSlots: new Map(), methodByCode: new Map(), loading: false }),
+}));
+
 vi.mock('@/hooks/useItemGroupMembership', () => ({
   useItemGroupMembership: () => new Map(),
 }));
