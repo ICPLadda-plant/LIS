@@ -208,6 +208,10 @@ export default function LabCalculationForm({ page, variant = "default", standard
   const fmtResult = isBroma ? (value: string) => value : fmtResultDecimal;
   const controlRangeText = isBroma ? controlRange : [control.low, control.high].filter(Boolean).map(fmtResultDecimal).join(" - ");
   const densityValue = isWW ? "-" : fmtDensity(firstValue(page, /density|ถ\.?\s*พ\.?/i) || (page.rows ?? []).map((row) => /Density\s*:\s*([\d.]+)/i.exec(row.result ?? "")?.[1]).find(Boolean));
+  // %AI ยังว่าง (ข้อมูลเก่าที่ ถพ. ผูกสารอื่น) แต่มี Average + Density → Report %W/V = Average × Density
+  const reportValue = aiResult || (!isWW && Number(sampleAverage) > 0 && Number(densityValue) > 0
+    ? formatCalculatedAi(Number(sampleAverage) * Number(densityValue))
+    : aiResult);
 
   return (
     <div className="brom-form-root">
@@ -254,7 +258,7 @@ export default function LabCalculationForm({ page, variant = "default", standard
         <div className="brom-form-summary">
           <span>Average</span><span className="brom-form-line" data-field="average">{fmtResult(sampleAverage)}</span><span>%W/W</span>
           <span>Density (T<sub style={{ fontSize: "6pt" }}>30°C</sub>)</span><span className="brom-form-line" data-field="density">{densityValue}</span><span>g/cm<sup style={{ fontSize: "6pt" }}>3</sup></span>
-          <span>Report</span><span className={`brom-form-line${isWW ? " brom-form-line--highlight" : ""}`} data-field="report">{fmtResult(aiResult)}</span><span>{isWW ? "%W/W" : "%W/V"}</span>
+          <span>Report</span><span className={`brom-form-line${isWW ? " brom-form-line--highlight" : ""}`} data-field="report">{fmtResult(reportValue)}</span><span>{isWW ? "%W/W" : "%W/V"}</span>
         </div>
 
         <div className="brom-form-signatures">

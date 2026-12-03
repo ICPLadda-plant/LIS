@@ -58,7 +58,8 @@ export function isDensityLabel(label: string) {
   return DENSITY_LABEL.test(label.trim()) && !/__source$/i.test(label);
 }
 
-// เลือกค่า ถพ. ของสารนั้นก่อน ถ้าไม่มีใช้ค่า ถพ. รวมของตัวอย่าง; ไม่พบเลยคืน null
+// เลือกค่า ถพ. ของสารนั้นก่อน ถ้าไม่มีใช้ค่า ถพ. รวมของตัวอย่าง แล้วค่าที่ผูกกับสารอื่น
+// (ถพ. เป็นค่าของตัวอย่างทั้งขวด — ยาผสมเก่าที่บันทึกช่องเดียวผูกสารแรกต้องใช้กับทุกสาร); ไม่พบเลยคืน null
 export function findAiDensity(records: Record<string, unknown>[], substance = ''): number | null {
   const wanted = substance.trim().toLowerCase();
   let unscoped: number | null = null;
@@ -74,7 +75,7 @@ export function findAiDensity(records: Record<string, unknown>[], substance = ''
       else anyScoped ??= value;
     }
   }
-  return unscoped ?? (wanted ? null : anyScoped);
+  return unscoped ?? anyScoped;
 }
 
 // ใช้เฉพาะช่องของสารที่ระบุ ถ้าช่องไม่ได้แยกรายสารให้ใช้ช่องรวม
