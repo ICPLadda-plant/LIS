@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Cog,
+  FileCheck2,
   GripVertical,
   Hand,
   Inbox,
@@ -453,6 +454,11 @@ export default function PetitionAssignPage() {
                   saving={freeAssignSaving}
                   onChange={changeFreeAssign}
                 />
+                {/* ponytail: พาไปหน้าผล Lab ที่มีเมนูพิมพ์ F-CHM-01-01 อยู่แล้ว; ทำ dialog เลือกคำร้องในหน้านี้เมื่อจำเป็น */}
+                <Button variant="primary-outline" className="gap-2" onClick={() => navigate('/lab-results')}>
+                  <FileCheck2 className="h-4 w-4" />
+                  ใบรายงานผลการวิเคราะห์
+                </Button>
               </div>
             }
           />
