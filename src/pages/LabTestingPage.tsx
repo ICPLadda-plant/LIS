@@ -302,7 +302,12 @@ export default function LabTestingPage() {
     return () => { alive = false; };
   }, [reassignTarget]);
   const canReassign = (p: Petition) => isFullAccess && !isCardLabSaved(p) && !p.labCompletedAt && (!!p.assignedTo || !!p.substanceAssignments?.length);
-  const cardAssigneeNames = (p: Petition) => [...new Set(labItemsFor(p).flatMap((item) => itemAssignees(p, item).map((e) => e.name)))].join(', ');
+  // การ์ดแยกตามวันส่ง/เลข L มีรายการไม่ครบ — ต้องหา groupKey จากคำร้องเต็ม ไม่งั้นไม่ตรงกับ key ที่ assign ไว้
+  const fullPetitionOf = (p: Petition): Petition => [...(data?.items ?? []), ...(adminOnlyData?.items ?? [])].find((x) => x._id === p._id) ?? p;
+  const cardAssigneeNames = (p: Petition) => {
+    const full = fullPetitionOf(p);
+    return [...new Set(labItemsFor(p).flatMap((item) => itemAssignees(full, item).map((e) => e.name)))].join(', ');
+  };
   async function saveReassign() {
     const card = reassignTarget;
     const employee = assigneeOptions.find((e) => e.employeeId === reassignEmployeeId);
@@ -483,7 +488,7 @@ export default function LabTestingPage() {
               )}
             </div>
             <div className="text-xs text-grey-500 mt-0.5">
-              โดย {p.assignedTo?.name ?? '-'}
+              โดย {cardAssigneeNames(p) || p.assignedTo?.name || '-'}
             </div>
             {p.sendDayKey && (
               <div className="text-xs text-muted-foreground mt-0.5">วันที่ส่ง {formatSendDayKey(p.sendDayKey)}</div>
