@@ -18,7 +18,7 @@ const StandardTime = require('../models/StandardTime');
 const LabFreeAssign = require('../models/LabFreeAssign');
 const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } = require('../lib/petitionStatusLog');
 const { isLabAwaitingSgConfirmation, labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
-const { refreshLabExpected, isLabRecheckPending } = require('../lib/petitionEstimate');
+const { refreshLabExpected, isLabRecheckPending, isLabRecheckOpenForReassign } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
@@ -258,13 +258,31 @@ function isSameActor(names, other) {
   return names.some((name) => normalizeActorName(name) === target);
 }
 
+// field สถานะ/ผลที่ระบบควบคุม — ห้ามตั้งจาก body ตอนสร้างคำร้อง (POST /) ทั้งหน้าเว็บและ Production integration
+const SYSTEM_MANAGED_CREATE_FIELDS = [
+  'assignedTo', 'substanceAssignments', 'assignedMachines', 'labExpected',
+  'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy',
+  'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount',
+  'completedAt', 'approvedAt', 'rejectedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy',
+  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'reviewHistory',
+  'currentPhase', 'phase2UnlockedAt', 'phase2TriggeredBy', 'deletedAt', 'deletedBy', 'cancellation', '_id', '__v',
+];
+
+function withoutSystemManagedFields(body) {
+  const out = { ...body };
+  for (const key of SYSTEM_MANAGED_CREATE_FIELDS) delete out[key];
+  for (const key of Object.keys(out)) if (key.startsWith('$') || key.includes('.')) delete out[key];
+  return out;
+}
+
 async function additionalActor(req, res, petition, side, headOnly = false) {
-  if (!petition.additionalSampleRequests?.length) return req.body?.actor || 'system';
+  // ทุกเส้นทางที่ใช้ helper นี้เปลี่ยนสถานะผล (complete/lab-approve/lab-reject/approve) — ต้อง login เสมอ ไม่เชื่อ actor จาก body
   const user = await currentUser(req);
   if (!user) {
     res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
     return null;
   }
+  if (!petition.additionalSampleRequests?.length) return user.name || user.email;
   const allowed = headOnly ? normalizeRoles(user).some(role => role === 'admin' || role === side + '-head') : canTestSide(user, petition, side);
   if (!allowed) {
     res.status(403).json({ error: { message: 'ไม่มีสิทธิ์ยืนยันผลให้ฝ่ายนี้' } });
@@ -1546,7 +1564,7 @@ router.post('/', async (req, res) => {
       return start;
     })() : {};
     const doc = await Petition.create({
-      ...body,
+      ...withoutSystemManagedFields(body),
       ...adminStart,
       submittedBy,
       deliveredBy,
@@ -1929,11 +1947,12 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
   }
   const targetId = String(assignee.employeeId).trim();
   // entry ที่ถูกแทนที่ = key ตรงกัน หรือ key เก่าที่ครอบกลุ่มที่ส่งมา (กติกาเดียวกับแอป assignmentKeyCovers)
-  const replaced = entries.filter((e) => keys.some((k) => e.groupKey === k || assignmentKeyCovers(e.groupKey, k)));
+  // key เก่าที่ครอบ = key ที่ไม่ใช่กลุ่มจริงในชุดปัจจุบัน (ไม่อยู่ใน allGroupKeys) เท่านั้น — key กลุ่มจริงอื่น (เช่น `k$$1`) ไม่ถือว่าถูกแทน
+  const replaced = entries.filter((e) => keys.some((k) => e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
   const moved = replaced.filter((e) => e.employeeId !== targetId);
   // ห้ามย้ายกลุ่ม/ใบนำส่งที่ผู้รับกดเริ่มงานแล้ว (ตรวจรายกลุ่ม: งานวันอื่นที่ยังไม่เริ่มย้ายได้) — /reassign ใช้ force
   const startedMoved = force ? [] : [
-    ...moved.filter((e) => keys.some((k) => (e.groupKey === k || assignmentKeyCovers(e.groupKey, k)) && isGroupStarted(doc, k))),
+    ...moved.filter((e) => keys.some((k) => (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))) && isGroupStarted(doc, k))),
   ];
   if (startedMoved.length) {
     const err = new Error(`${startedMoved[0].name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`);
@@ -1944,7 +1963,7 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
   }
   // คนเดิมได้กลุ่มเดิมซ้ำ: คง acceptedAt/assignedAt เดิมไว้ (ไม่ล้างสถานะเริ่มงาน)
   // คนเดิมได้กลุ่มเดิมซ้ำ (key ตรงหรือ key เก่าที่ครอบ): คง acceptedAt/assignedAt เดิมไว้ใน entry ใหม่ (ไม่ล้างสถานะเริ่มงาน)
-  const keepStartedFor = (k) => clearStartOnMove ? undefined : replaced.find((e) => e.employeeId === targetId && e.acceptedAt && (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
+  const keepStartedFor = (k) => replaced.find((e) => e.employeeId === targetId && e.acceptedAt && (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
   const nextFor = new Map(keys.map((k) => {
     const prev = keepStartedFor(k);
     return [k, prev ? { ...prev, groupKey: k } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)];
@@ -2054,7 +2073,7 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
 
     if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
     // Re-check จริง = สั่งผ่าน /lab-recheck (นับรอบ labRecheckCount) — เหมือน recheckAssignmentContext
-    const recheck = isLabRecheckPending(doc) && doc.labRecheckCount > 0;
+    const recheck = isLabRecheckOpenForReassign(doc);
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length > 0) {
       const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
@@ -2064,6 +2083,7 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
       await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
         actor: user.name || user.email,
         force: recheck,
+        // มอบคนเดิมไม่ล้าง acceptedAt; ย้ายไปคนอื่นจึงล้าง (ผู้รับใหม่ต้องกดเริ่มเอง)
         clearStartOnMove: recheck,
       });
     } else {
@@ -2075,7 +2095,8 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
       const startedSelf = !startedOther && doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId === target;
       // ไม่ใช่ Re-check และมีกลุ่มที่เริ่มงานแล้ว (ทั้งหมดเป็นของคนนี้อยู่แล้ว) → ไม่ทับ/ไม่ล้าง substanceAssignments
       // (applyLabAssignment จะเขียน assignedTo ใหม่ไม่มี acceptedAt และล้าง entry ที่เริ่มแล้ว) — คืนเอกสารเดิม
-      if (!recheck && !startedOther && (startedSelf || (doc.substanceAssignments || []).some((e) => e.acceptedAt))) {
+      // มอบคนเดิม (ทุกกลุ่มที่เริ่มแล้วเป็นของคนนี้) → ไม่ทับ/ไม่ล้าง acceptedAt — รวมกรณี Re-check ด้วย
+      if (!startedOther && (startedSelf || (doc.substanceAssignments || []).some((e) => e.acceptedAt))) {
         if (Array.isArray(machines) && machines.length) {
           return res.status(409).json({ error: { message: 'งานนี้เริ่มแล้ว เปลี่ยนเครื่องผ่านหน้าการทดสอบ Lab', code: 'ASSIGNMENT_STARTED' } });
         }
@@ -2696,3 +2717,4 @@ module.exports = router;
 module.exports.latestDeliverableRevision = latestDeliverableRevision;
 module.exports.withAssigneeFilter = withAssigneeFilter;
 module.exports.assigneeCondition = assigneeCondition;
+module.exports.withoutSystemManagedFields = withoutSystemManagedFields;

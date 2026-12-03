@@ -58,6 +58,21 @@ function validDate(value) {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+// Re-check "รอบที่ยังเปิดให้เปลี่ยนผู้รับ" (ใช้กับ guard ของ /assign): สั่งผ่าน /lab-recheck (labRecheckCount > 0),
+// ยังไม่ออกผลรอบใหม่ และยังไม่มีใครกดเริ่มงาน/บันทึกผลหลังเวลาสั่ง Re-check — เมื่อผู้รับรอบใหม่เริ่มแล้ว
+// การส่งกลับ (lab-reject / approvals reject / phase 2) จะไม่ทำให้กลับมาเป็น Re-check ที่ย้ายงานเริ่มแล้วได้อีก
+function isLabRecheckOpenForReassign(petition) {
+  if (!(Number(petition?.labRecheckCount) > 0) || !isLabRecheckPending(petition)) return false;
+  const requestedAt = validDate(petition.labRecheckRequestedAt);
+  const after = (value) => {
+    const d = validDate(value);
+    return Boolean(d && d >= requestedAt);
+  };
+  if (after(petition.labCompletedAt)) return false;
+  if (after(petition.assignedTo?.acceptedAt)) return false;
+  return !(petition.substanceAssignments || []).some((e) => after(e?.acceptedAt));
+}
+
 function isLabRecheckPending(petition) {
   const requestedAt = validDate(petition?.labRecheckRequestedAt);
   if (!requestedAt) return false;
@@ -167,5 +182,6 @@ module.exports = {
   resolveLabExpected,
   refreshLabExpected,
   isLabRecheckPending,
+  isLabRecheckOpenForReassign,
   LAB_WORK_END_HOUR,
 };
