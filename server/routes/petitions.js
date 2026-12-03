@@ -67,6 +67,17 @@ function assigneeCondition(raw) {
   return value === ASSIGNEE_NONE ? NO_ASSIGNEE : { 'assignedTo.name': value };
 }
 
+// เงื่อนไข "งานของฉัน" จากผู้ใช้ใน session (mirror src/lib/assignment.ts assigneeNamesForUser) — ไม่มีผู้ใช้ = ไม่เห็นอะไร
+function selfAssigneeCondition(user) {
+  const or = [];
+  const employeeId = String(user?.employeeId || '').trim();
+  if (employeeId) or.push({ 'assignedTo.employeeId': employeeId }, { 'substanceAssignments.employeeId': employeeId });
+  const name = String(user?.name || '').trim();
+  const names = name ? [name, ...(name === 'Dev Lab Analyze' ? ['Dev Lab Analyst'] : [])] : [];
+  names.forEach((n) => or.push({ 'assignedTo.name': n }, { 'substanceAssignments.name': n }));
+  return or.length ? { $or: or } : { _id: { $exists: false } };
+}
+
 function withAssigneeFilter(q, raw) {
   const cond = assigneeCondition(raw);
   return cond ? { $and: [q, cond] } : q;
@@ -313,6 +324,15 @@ router.get('/', async (req, res) => {
     const q = {};
     if (dept && ['production', 'rm', 'fg'].includes(String(dept))) q.dept = dept;
     const andConditions = [];
+    // มุม Lab (labPending / ตัวกรองคน): ผู้ที่ไม่ใช่หัวหน้า Lab/admin เห็นเฉพาะงานของตัวเองจาก session — ไม่เชื่อ param จาก client
+    const labScoped = req.query.labPending === 'true' || req.query.assignee !== undefined || req.query.includeAssignees === 'true';
+    const viewer = labScoped ? await currentUser(req).catch(() => null) : null;
+    const restrictToSelf = labScoped && !isLabAssignHead(viewer);
+    if (restrictToSelf) {
+      andConditions.push(selfAssigneeCondition(viewer));
+      delete req.query.assignee;
+      delete req.query.includeAssignees;
+    }
     if (productionOnly) andConditions.push({ 'submittedBy.department': PRODUCTION_PREFIX_RX });
     if (submitterDepartment) andConditions.push({ 'submittedBy.department': productionLineQueryRegex(submitterDepartment) });
     const assigneeConditions = [];
