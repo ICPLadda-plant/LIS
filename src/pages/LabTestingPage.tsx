@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react';
@@ -743,7 +744,7 @@ export default function LabTestingPage() {
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {labItemsFor(p).map((it) => (
                       <span key={it.seq} className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground">
-                        {it.commonName || it.sampleName} #{it.seq}
+                        {nameWithSamplePart(it.commonName || it.sampleName, it.part)} #{it.seq}
                       </span>
                     ))}
                   </div>

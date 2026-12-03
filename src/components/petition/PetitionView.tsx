@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import type { Petition, QCTestResult } from '@/types/petition.types';
@@ -164,7 +165,7 @@ export default function PetitionView({ petition: p, hideMissingStandardBadge = f
               <div key={item.seq} className="rounded-[10px] border border-black-50 p-4 space-y-3">
                 <div className="flex flex-wrap items-baseline gap-2">
                   <p className="text-sm font-semibold text-black-500">
-                    ตัวอย่างที่ {item.seq}: {item.sampleName || '-'}
+                    ตัวอย่างที่ {item.seq}: {nameWithSamplePart(item.sampleName || '-', item.part)}
                   </p>
                   {item.sampleId && (
                     <span className="text-xs text-primary-500">[{item.sampleId}]</span>

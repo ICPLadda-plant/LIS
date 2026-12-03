@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useCallback } from "react";
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { useParams, useNavigate } from "react-router-dom";
 import { FlaskConical, Loader2, AlertTriangle, CheckCircle2, FileCheck2, Printer, XCircle } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
@@ -295,7 +296,7 @@ export default function QCApprovalReviewPage() {
     const covered = new Set(options.map((option) => option.seq));
     const fallback = side[s].items
       .filter((item) => pending.has(item.seq) && !covered.has(item.seq))
-      .map((item) => ({ id: `${s}__${item.seq}`, seq: item.seq, label: `รายการที่ ${item.seq}: ${item.sampleName ?? "-"}` }));
+      .map((item) => ({ id: `${s}__${item.seq}`, seq: item.seq, label: `รายการที่ ${item.seq}: ${nameWithSamplePart(item.sampleName ?? "-", item.part)}` }));
     return { side: s, label: sideResultLabel(s, false), options: [...options, ...fallback] };
   });
 

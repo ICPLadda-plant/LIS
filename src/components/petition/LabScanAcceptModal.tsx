@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { Html5Qrcode, Html5QrcodeScannerState } from 'html5-qrcode';
 import { startFirstWorkingCamera, describeCameraError, resetScanner } from '@/lib/qrCameraFallback';
 import { AlertCircle, Camera, CheckCircle2, Keyboard, QrCode, X } from 'lucide-react';
@@ -514,7 +515,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                   <p className="text-sm font-semibold text-foreground">เลือกเลขตัวอย่าง Lab</p>
                   {sampleItems.map((item) => (
                     <label key={item.seq} className="grid gap-1.5 text-sm">
-                      <span className="font-medium">{item.sampleName} · {item.batchNo || `รายการ ${item.seq}`}</span>
+                      <span className="font-medium">{nameWithSamplePart(item.sampleName, item.part)} · {item.batchNo || `รายการ ${item.seq}`}</span>
                       <Input
                         placeholder="พิมพ์เลขตัวอย่าง"
                         value={sampleNumbers[item.seq] ?? ''}

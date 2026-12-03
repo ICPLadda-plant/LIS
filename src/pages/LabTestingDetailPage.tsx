@@ -1,4 +1,5 @@
 import { itemSampleLabelNumbers, itemSubmissionNoText } from '@/lib/petitionSampler';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -1711,7 +1712,7 @@ export default function LabTestingDetailPage() {
             <Card key={item.seq} className="overflow-hidden">
               <CardHeader className="bg-muted pb-3">
                 <CardTitle className="text-[28px] font-bold text-primary flex items-center gap-2 flex-wrap">
-                  <span>รายการที่ {item.seq}: {item.commonName || item.sampleName || '-'}</span>
+                  <span>รายการที่ {item.seq}: {nameWithSamplePart(item.commonName || item.sampleName || '-', item.part)}</span>
                   {multiSlip && (
                     <Badge variant={isSlipSaved(item) ? 'green-soft' : 'gray-soft'} className="font-normal">
                       ใบนำส่ง {slipOf(item)}{isSlipSaved(item) ? ' · บันทึกผลแล้ว' : ''}

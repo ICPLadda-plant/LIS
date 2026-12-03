@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { useQueries } from '@tanstack/react-query';
 import { useParams, useNavigate, Navigate, useLocation, useSearchParams } from 'react-router-dom';
 import { FlaskConical, CheckCircle2, Loader2, AlertCircle, AlertTriangle, RotateCcw, Save, Send, Sparkles } from 'lucide-react';
@@ -1312,7 +1313,7 @@ export default function QCTestingDetailPage() {
           <Card key={item.seq} className={`overflow-hidden${/[16]$/.test(String(item.batchNo ?? '').trim()) ? ' border-blue-300' : ''}`}>
             <CardHeader className={`pb-3 ${/[16]$/.test(String(item.batchNo ?? '').trim()) ? 'bg-blue-50' : 'bg-grey-50'}`}>
               <CardTitle className="text-base flex items-center gap-2 flex-wrap">
-                <span>รายการที่ {item.seq}: {item.sampleName || '-'}</span>
+                <span>รายการที่ {item.seq}: {nameWithSamplePart(item.sampleName || '-', item.part)}</span>
                 {/[16]$/.test(String(item.batchNo ?? '').trim()) && (
                   <Badge variant="blue-soft" className="font-normal text-xs">
                     ผล Lab
