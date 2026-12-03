@@ -1,4 +1,5 @@
 import type { CoaDocument, CoaResultSnapshot, CoaSampleSnapshot } from "@/types/coa.types";
+import { displayBatchNo } from '@/lib/batchDisplay';
 import { isAiContentTestItem, resolveAiToleranceCriteria } from "@/lib/aiToleranceCriteria";
 import { isGrWpSpCommonName } from "@/lib/coaFormulation";
 import { formatDate as formatDisplayDate } from "@/lib/dateTime";
@@ -102,7 +103,7 @@ function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): st
       .filter(Boolean))];
     return analysisBatchNo + " ครอบคลุม\nแบช " + covered.join(", ");
   }
-  return [sample.lotNo?.trim(), sample.batchNo?.trim()].filter(Boolean).join(" / ") || "-";
+  return [sample.lotNo?.trim(), displayBatchNo(sample.batchNo?.trim(), sample.commonName || sample.sampleName)].filter(Boolean).join(" / ") || "-";
 }
 
 function aiContentResult(rows: CoaResultSnapshot[]): string {

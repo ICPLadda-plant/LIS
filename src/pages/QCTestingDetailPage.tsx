@@ -1143,8 +1143,8 @@ export default function QCTestingDetailPage() {
           : 'บันทึกผล QC เรียบร้อย — รอ Lab ตรวจให้ครบ',
       );
       navigate(returnPath);
-    } catch {
-      toast.error('บันทึกผลไม่สำเร็จ');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'บันทึกผลไม่สำเร็จ');
     } finally {
       setSubmitting(false);
     }

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { displayBatchNo } from '@/lib/batchDisplay';
 import { fillSystemPage, refitBoxes } from '@/lib/systemFormSlots';
 import FitToBox from '@/components/petition/FitToBox';
 import { ICP_LADDA_LOGO_URL } from '@/lib/branding';
@@ -562,7 +563,7 @@ function PageTwo({ lr, petition, printRows, sheetNo, sheetCount, qcResults, sgPa
               <tr key={`${item.seq}-${copyIndex}`}>
                 <td className="pr-center">{rowSeq}</td>
                 <td>{item.commonName || item.sampleName}</td>
-                <td>{item.batchNo}</td>
+                <td>{displayBatchNo(item.batchNo, item.commonName || item.sampleName)}</td>
                 <td className="pr-center">{buddhistShort(item.productionDate)}</td>
                 <td>{serviceRequestSubmissionNo(petition, item)}</td>
                 {/* ค่า ถพ. ใช้เฉพาะค่าที่ QC เลือก/กรอกไว้ — ไม่ดึงค่าจากเครื่องมาเติมเอง */}
