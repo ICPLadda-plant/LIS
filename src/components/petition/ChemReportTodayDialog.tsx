@@ -14,14 +14,15 @@ import { buildChemAnalysisSheets, type ChemReportSheet } from '@/lib/chemAnalysi
 import { itemRequiresSide } from '@/lib/itemApprovals';
 import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { labReceivedAt } from '@/lib/receiveStatus';
-import { bangkokDayKey } from '@/lib/petitionQueueVisibility';
+import { bangkokDayKey, petitionSendDayKey, toDayKey } from '@/lib/petitionQueueVisibility';
 import type { Petition, PetitionItem } from '@/types/petition.types';
 
 const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
 
-// ตัวอย่างที่รับวันนี้ = ใส่เลขตัวอย่างวันนี้
+// ตัวอย่างของวันนี้ = วันที่ส่งเป็นวันนี้ (ยังไม่มีเลขตัวอย่างก็ได้) หรือใส่เลขตัวอย่างวันนี้
 // ponytail: รายการเก่าที่ยังไม่มี sampleIdAt ใช้เวลารับป้าย Lab/เวลารับของคำร้องแทน
 function numberedOn(petition: Petition, item: PetitionItem, dayKey: string): boolean {
+  if ((toDayKey(item.labelSampledDate) ?? petitionSendDayKey(petition)) === dayKey) return true;
   if (!item.sampleId) return false;
   const receipt = petition.labelReceipts?.find((r) => r.side === 'lab' && r.key === sampleLabelGroupKey(item));
   const at = item.sampleIdAt || receipt?.receivedAt || labReceivedAt(petition);
