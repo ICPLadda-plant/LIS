@@ -50,6 +50,7 @@ const User = require('../models/User');
 
 // คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
 const NOT_ADMIN_ONLY = { adminOnly: { $ne: true } };
+const { isGroupStarted } = require('../lib/assignmentStart');
 
 async function viewerIsAdmin(req) {
   const user = await currentUser(req).catch(() => null);
@@ -1872,8 +1873,14 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     entries = all.map((k) => toEntry(cur, k, cur.assignedAt || now, cur.assignedBy));
   }
   const moved = entries.filter((e) => keys.includes(e.groupKey) && e.employeeId !== String(assignee.employeeId).trim());
-  if (moved.length && doc.assignedTo?.acceptedAt && !force) {
-    throw new Error(`${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายสารไปให้คนอื่นไม่ได้`);
+  // ห้ามย้ายกลุ่ม/ใบนำส่งที่ผู้รับกดเริ่มงานแล้ว (ตรวจรายกลุ่ม: งานวันอื่นที่ยังไม่เริ่มย้ายได้) — /reassign ใช้ force
+  const startedMoved = force ? [] : moved.filter((e) => isGroupStarted(doc, e.groupKey));
+  if (startedMoved.length) {
+    const err = new Error(`${startedMoved[0].name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`);
+    err.status = 409;
+    err.code = 'ASSIGNMENT_STARTED';
+    err.groupKeys = startedMoved.map((e) => e.groupKey);
+    throw err;
   }
   entries = entries.filter((e) => !keys.includes(e.groupKey));
   keys.forEach((k) => entries.push(toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)));
@@ -1963,6 +1970,10 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
         actor: user.name || user.email,
       });
     } else {
+      // มอบหมายทั้งใบ: ห้ามเปลี่ยนคนเมื่อผู้รับเดิมเริ่มงานแล้ว
+      if (doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId && doc.assignedTo.employeeId !== String(employeeId).trim()) {
+        return res.status(409).json({ error: { message: `${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
+      }
       await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
         actor: user.name || user.email,
         note: `มอบหมายให้ ${String(name).trim()}`,
@@ -1970,6 +1981,9 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     }
     res.json(doc);
   } catch (err) {
+    if (err.code === 'ASSIGNMENT_STARTED') {
+      return res.status(409).json({ error: { message: err.message, code: err.code, groupKeys: err.groupKeys } });
+    }
     res.status(400).json({ error: { message: err.message } });
   }
 }));

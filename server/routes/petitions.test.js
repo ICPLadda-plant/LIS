@@ -328,6 +328,56 @@ test('PATCH /:id/reassign: head moves started work to another person; analyst de
   }
 });
 
+test('PATCH /:id/assign: ย้ายกลุ่มที่เริ่มงานแล้ว → 409 ASSIGNMENT_STARTED; งานพรุ่งนี้ที่ assign ล่วงหน้าย้ายได้; ทั้งใบที่เริ่มแล้ว → 409', async () => {
+  const originalFindOne = Petition.findOne;
+  const today = new Date().toISOString().slice(0, 10);
+  const tomorrow = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+  const kToday = `s||x@@${today}`;
+  const kTomorrow = `s||x@@${tomorrow}`;
+  const make = () => {
+    const doc = new Petition({
+      petitionNo: 'P-2609-0009',
+      status: 'inProgress',
+      assignedTo: { employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() },
+      substanceAssignments: [
+        { groupKey: kToday, employeeId: 'E77', name: 'Analyst A' },
+        { groupKey: kTomorrow, employeeId: 'E77', name: 'Analyst A' },
+      ],
+      items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+    });
+    doc.save = async () => doc;
+    return doc;
+  };
+  try {
+    let doc = make();
+    Petition.findOne = async () => doc;
+    const blocked = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0009' }, body: { employeeId: 'E2', name: 'Analyst B', groupKeys: [kToday], allGroupKeys: [kToday, kTomorrow] }, headers,
+    }));
+    assert.equal(blocked.statusCode, 409);
+    assert.equal(blocked.body.error.code, 'ASSIGNMENT_STARTED');
+    assert.deepEqual(blocked.body.error.groupKeys, [kToday]);
+    assert.equal(doc.substanceAssignments.find((e) => e.groupKey === kToday).employeeId, 'E77');
+
+    const moved = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0009' }, body: { employeeId: 'E2', name: 'Analyst B', groupKeys: [kTomorrow], allGroupKeys: [kToday, kTomorrow] }, headers,
+    }));
+    assert.equal(moved.statusCode, 200);
+    assert.equal(doc.substanceAssignments.find((e) => e.groupKey === kTomorrow).employeeId, 'E2');
+    assert.equal(doc.substanceAssignments.find((e) => e.groupKey === kToday).employeeId, 'E77');
+
+    doc = new Petition({ petitionNo: 'P-2609-0010', status: 'inProgress', assignedTo: { employeeId: 'E77', name: 'Analyst A', acceptedAt: new Date() }, items: [{ seq: 1, sendToLab: true }] });
+    doc.save = async () => doc;
+    const whole = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0010' }, body: { employeeId: 'E2', name: 'Analyst B' }, headers,
+    }));
+    assert.equal(whole.statusCode, 409);
+    assert.equal(doc.assignedTo.employeeId, 'E77');
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('PATCH /:id/assign is read-only for non-head Lab staff', async () => {
   const res = await withLabUser(ANALYST, undefined, (headers) => invoke('/:id/assign', 'patch', {
     params: { id: 'P-2609-0001' },

@@ -1,0 +1,32 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { groupDayKey, bangkokDayKey, isGroupStarted } = require('./assignmentStart');
+
+const base = 's||anilofos 1.5%';
+
+test('groupDayKey / bangkokDayKey', () => {
+  assert.equal(groupDayKey(`${base}@@2026-12-04##L189/69$$0`), '2026-12-04');
+  assert.equal(groupDayKey(base), null);
+  assert.equal(bangkokDayKey('2026-12-03T18:30:00.000Z'), '2026-12-04');
+});
+
+test('ผู้รับหลักเริ่มงานวันนี้ → กลุ่มวันนี้เริ่มแล้ว, กลุ่มพรุ่งนี้ที่ assign ล่วงหน้ายังไม่เริ่ม, กลุ่มคนอื่นไม่เริ่ม', () => {
+  const doc = {
+    assignedTo: { employeeId: 'E1', name: 'A', acceptedAt: new Date('2026-12-03T02:00:00Z') },
+    substanceAssignments: [
+      { groupKey: `${base}@@2026-12-03`, employeeId: 'E1', name: 'A' },
+      { groupKey: `${base}@@2026-12-04`, employeeId: 'E1', name: 'A' },
+      { groupKey: `${base}@@2026-12-03$$1`, employeeId: 'E2', name: 'B' },
+    ],
+  };
+  assert.equal(isGroupStarted(doc, `${base}@@2026-12-03`), true);
+  assert.equal(isGroupStarted(doc, `${base}@@2026-12-04`), false);
+  assert.equal(isGroupStarted(doc, `${base}@@2026-12-03$$1`), false);
+});
+
+test('entry acceptedAt / มอบหมายทั้งใบ / ยังไม่ assign', () => {
+  assert.equal(isGroupStarted({ substanceAssignments: [{ groupKey: 'k', employeeId: 'E2', name: 'B', acceptedAt: new Date() }] }, 'k'), true);
+  assert.equal(isGroupStarted({ assignedTo: { employeeId: 'E1', name: 'A', acceptedAt: new Date() }, substanceAssignments: [] }, base), true);
+  assert.equal(isGroupStarted({ assignedTo: { employeeId: 'E1', name: 'A' } }, base), false);
+  assert.equal(isGroupStarted({}, base), false);
+});
