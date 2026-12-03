@@ -134,7 +134,8 @@ export default function LabTestingPage() {
   const [scanCode, setScanCode] = useState<string | undefined>(undefined);
   // ช่วงมอบหมายอิสระ: โชว์คำร้องที่ส่งตัวอย่างแล้วแต่ Lab ยังไม่รับ (ทั้ง assign แล้วและยังไม่ assign) ให้ทุกคนกดรับได้
   const { data: awaitingData, refresh: refreshAwaiting } = usePetitionList(
-    { page: 1, limit: 100, status: 'sampleSent,pendingReview', search, dept: dept || undefined },
+    // deliveringQC: ส่งทีละใบนำส่ง ใบที่สแกนส่งแล้วต้องรับได้ก่อนส่งครบทั้งคำร้อง (Dropdown กรองใบที่ยังไม่ส่งออกเอง)
+    { page: 1, limit: 100, status: 'deliveringQC,sampleSent,pendingReview', search, dept: dept || undefined },
     { enabled: canReceiveAndClaim, refetchOnFocus: true, pollMs: 30_000 },
   );
   const awaitingReceive = canReceiveAndClaim
