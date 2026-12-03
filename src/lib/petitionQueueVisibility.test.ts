@@ -115,3 +115,21 @@ describe('petitionQueueVisibility', () => {
     expect(isWaitingForAssignment({ ...labReceivedWithoutAssignee, status: 'inProgress' })).toBe(true);
   });
 });
+
+describe('isVisibleInQcTestingQueue ส่งทีละใบนำส่ง', () => {
+  it('QC รับไปแล้วบางป้าย (ใบที่เหลือยังไม่ส่ง) ยังเห็นงานในคิว QC', () => {
+    const partial = {
+      status: 'deliveringQC',
+      submittedBy: { department: 'IT' },
+      items: [
+        { seq: 1, sampleName: 'A', batchNo: 'B1', sendToQc: true, sendToLab: false },
+        { seq: 2, sampleName: 'A', batchNo: 'B2', sendToQc: true, sendToLab: false },
+      ],
+      sampleLabelNumbers: { year: 2569, qc: 'P1', groups: [{ key: 'B1|', qc: 'P1' }, { key: 'B2|', qc: 'P2' }] },
+      labelDeliveries: [{ key: 'B1|' }],
+      labelReceipts: [{ key: 'B1|', side: 'qc' }],
+    } as unknown as Petition;
+    expect(isVisibleInQcTestingQueue(partial)).toBe(true);
+    expect(isVisibleInQcTestingQueue({ ...partial, labelReceipts: [] } as Petition)).toBe(false);
+  });
+});

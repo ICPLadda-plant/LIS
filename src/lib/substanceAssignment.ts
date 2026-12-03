@@ -1,6 +1,7 @@
 import type { Petition, PetitionAssignee, PetitionItem } from '@/types/petition.types';
 import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance } from '@/lib/labSubstanceGroups';
 import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
+import { isLabWorkAccepted } from '@/lib/receiveStatus';
 
 // การมอบหมายแยกตามสาร: คำร้องเดียวให้หลายคนรับคนละสารได้
 // - ไม่มี substanceAssignments แต่มี assignedTo = ผู้รับงานคนเดียวถือทุกสาร
@@ -38,6 +39,18 @@ export function unassignedGroups<G extends GroupLike>(petition: PetitionAssignme
 /** คำร้องยังต้องอยู่ในช่อง "งานรอมอบหมาย" (ยังไม่มีผู้รับ หรือมีสารเหลือที่ยังไม่ได้ให้ใคร) */
 export function isInAssignPool(petition: PetitionAssignmentLike, groups: GroupLike[]): boolean {
   if (!petition.assignedTo) return true;
+  return entries(petition).length > 0 && unassignedGroups(petition, groups).length > 0;
+}
+
+/**
+ * บอร์ด assign: คำร้องยังต้องอยู่บนบอร์ดไหม — ยังไม่เริ่มงาน หรือยังมีกลุ่ม (เช่น ใบนำส่งของวันส่งใหม่)
+ * ที่ยังไม่มีผู้รับ แม้ผู้รับของวันก่อนจะเริ่มงานไปแล้ว
+ */
+export function isLabWorkPendingOnAssignBoard(
+  petition: PetitionAssignmentLike & Parameters<typeof isLabWorkAccepted>[0],
+  groups: GroupLike[],
+): boolean {
+  if (!isLabWorkAccepted(petition)) return true;
   return entries(petition).length > 0 && unassignedGroups(petition, groups).length > 0;
 }
 

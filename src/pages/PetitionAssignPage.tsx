@@ -61,7 +61,7 @@ import { bangkokDayKey, formatSendDayKey, isSendDateReached, isVisibleInAssignQu
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DEV_MODE, synthesizeDevAssignees } from '@/config/dev';
 import { isAssignedTo } from '@/lib/assignment';
-import { groupsForEmployee, isInAssignPool, petitionAssigneeIds, unassignedGroups } from '@/lib/substanceAssignment';
+import { groupsForEmployee, isInAssignPool, isLabWorkPendingOnAssignBoard, petitionAssigneeIds, unassignedGroups } from '@/lib/substanceAssignment';
 import { Checkbox } from '@/components/ui/checkbox';
 import { type MethodDoc } from '@/lib/methodRegistry';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
@@ -263,12 +263,13 @@ export default function PetitionAssignPage() {
       (petition) =>
         isVisibleInAssignQueue(petition)
         // เจ้าหน้าที่กดเริ่มงาน/บันทึกผลแล้ว ไม่ต้องอยู่บนบอร์ด assign (ยกเว้น re-check ที่ต้องเปลี่ยนผู้รับงานได้)
-        && (isLabRecheckPending(petition) || !isLabWorkAccepted(petition))
+        // ใบนำส่งของวันส่งใหม่ที่ยังไม่มีผู้รับ ต้องอยู่บนบอร์ดแม้ผู้รับของวันก่อนเริ่มงานแล้ว
+        && (isLabRecheckPending(petition) || isLabWorkPendingOnAssignBoard(petition, buildSubstanceGroups(petition, commonNameToSlots, { labOnly: true })))
         // งานรอมอบหมาย: แสดงเฉพาะใบที่วันที่ส่ง <= วันนี้ (ใบที่มอบหมายแล้วยังอยู่ในคอลัมน์ผู้รับงาน)
         && (Boolean(petition.assignedTo) || isSendDateReached(petition, tomorrow))
         && hasAssignableLabParameter(petition, labParameters, groupMembership),
     );
-  }, [inProgressData?.items, pendingData?.items, staleReceivedData?.items, recheckData?.items, labParameters, groupMembership, todayKey]);
+  }, [inProgressData?.items, pendingData?.items, staleReceivedData?.items, recheckData?.items, labParameters, groupMembership, todayKey, commonNameToSlots]);
 
   // Cache substance groups per petition
   const groupsByPetition = useMemo(() => {
