@@ -34,6 +34,8 @@ const PetitionItemSchema = new mongoose.Schema(
     collectDate: String,
     labelRemark: String,
     sampleId: String,
+    // เวลาที่ใส่เลขตัวอย่าง Lab — ใช้หาตัวอย่างที่รับวันนี้ (ใบ F-CHM-01-01)
+    sampleIdAt: Date,
     // รหัส Master Item (item_no) ของแถวที่เลือก — คนละเรื่องกับ sampleId ซึ่งเป็น key
     // ของ Approval/PhysicalResult. ใช้ขับ "หมวดหมู่ย่อย (prefix code)" + "กลุ่ม Item"
     // ตอนจับคู่ parameter (ดู src/lib/petitionTestItems.ts)

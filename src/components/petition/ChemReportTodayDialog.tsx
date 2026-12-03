@@ -11,16 +11,19 @@ import { fetchLabRequestsByPetition } from '@/hooks/usePetition';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
 import { buildChemAnalysisSheets, type ChemReportSheet } from '@/lib/chemAnalysisReport';
 import { itemRequiresSide } from '@/lib/itemApprovals';
-import { formatLabSampleNo } from '@/lib/petitionSampler';
+import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { labReceivedAt } from '@/lib/receiveStatus';
 import { bangkokDayKey } from '@/lib/petitionQueueVisibility';
-import type { Petition } from '@/types/petition.types';
+import type { Petition, PetitionItem } from '@/types/petition.types';
 
 const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
 
-// ตัวอย่างที่เข้า Lab วันนี้: ใช้วันที่ Lab รับ ถ้ายังไม่รับใช้วันที่ส่งตัวอย่าง
-function arrivedOn(petition: Petition, dayKey: string): boolean {
-  const at = labReceivedAt(petition) || petition.sampleSentAt;
+// ตัวอย่างที่รับวันนี้ = ใส่เลขตัวอย่างวันนี้
+// ponytail: รายการเก่าที่ยังไม่มี sampleIdAt ใช้เวลารับป้าย Lab/เวลารับของคำร้องแทน
+function numberedOn(petition: Petition, item: PetitionItem, dayKey: string): boolean {
+  if (!item.sampleId) return false;
+  const receipt = petition.labelReceipts?.find((r) => r.side === 'lab' && r.key === sampleLabelGroupKey(item));
+  const at = item.sampleIdAt || receipt?.receivedAt || labReceivedAt(petition);
   return Boolean(at) && bangkokDayKey(new Date(at as string)) === dayKey;
 }
 
@@ -37,8 +40,7 @@ interface Props {
 export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey }: Props) {
   // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
   const rows = useMemo(() => [...new Map(petitions.map((petition) => [petition._id, petition])).values()]
-    .filter((petition) => arrivedOn(petition, todayKey))
-    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab')) }))
+    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && numberedOn(petition, item, todayKey)) }))
     .filter((row) => row.items.length > 0), [petitions, todayKey]);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
@@ -57,8 +59,8 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   async function preview() {
     setLoading(true);
     try {
-      const built = await Promise.all(rows.map(async ({ petition }) => {
-        const keep = (petition.items ?? []).map((item) => !unchecked.has(itemKey(petition, item.seq)) && itemRequiresSide(petition, item, 'lab'));
+      const built = await Promise.all(rows.map(async ({ petition, items }) => {
+        const keep = (petition.items ?? []).map((item) => items.includes(item) && !unchecked.has(itemKey(petition, item.seq)));
         if (!keep.some(Boolean)) return [];
         const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
         const pages = buildLabResultReportPages({ petition, labRequests, parameters, qcResults, groupMembership });
@@ -80,10 +82,10 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>ใบรายงานผลการวิเคราะห์</DialogTitle>
-            <DialogDescription>เลือกยาที่เข้า Lab วันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง</DialogDescription>
+            <DialogDescription>เลือกยาที่ใส่เลขตัวอย่างวันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง</DialogDescription>
           </DialogHeader>
           {rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">วันนี้ยังไม่มีตัวอย่างเข้า Lab</p>
+            <p className="text-sm text-muted-foreground">วันนี้ยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง</p>
           ) : (
             <div className="space-y-3">
               {rows.map(({ petition, items }) => (
