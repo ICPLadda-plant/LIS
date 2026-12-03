@@ -471,6 +471,7 @@ export default function PetitionAssignPage() {
               parameters={labParameters}
               groupMembership={groupMembership}
               todayKey={todayKey}
+              adminOnly={adminOnlyMode}
             />
           )}
 

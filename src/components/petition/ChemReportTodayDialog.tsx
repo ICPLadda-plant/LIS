@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
 import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from '@/components/petition/ChemAnalysisReportTemplate';
 import { api, type ParameterItem } from '@/lib/api';
-import { fetchLabRequestsByPetition } from '@/hooks/usePetition';
+import { fetchLabRequestsByPetition, usePetitionList } from '@/hooks/usePetition';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
 import { buddhistDate } from '@/lib/labReport';
 import { buildChemAnalysisSheets, type ChemReportSheet } from '@/lib/chemAnalysisReport';
@@ -35,14 +35,18 @@ interface Props {
   parameters: ParameterItem[];
   groupMembership: Map<string, string[]>;
   todayKey: string;
+  adminOnly?: boolean;
 }
 
 /** พิมพ์ใบรายงานผลการวิเคราะห์ (F-CHM-01-01) ของตัวอย่างที่เข้าวันนี้ ไม่ต้องรอผลอนุมัติ — ช่องที่ยังไม่มีผลเว้นว่าง */
-export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey }: Props) {
+export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey, adminOnly }: Props) {
+  // คำร้องที่ไปสถานะอื่นแล้ว (รออนุมัติ/อนุมัติแล้ว) ไม่อยู่ในคิว assign — ดึงล่าสุดทุกสถานะเพิ่ม
+  // ponytail: 100 ใบล่าสุดตามวันที่สร้าง พอสำหรับงานต่อวัน ถ้าเกินให้เพิ่ม filter วันที่ใส่เลขตัวอย่างฝั่ง server
+  const { data: recentData, loading: recentLoading } = usePetitionList({ page: 1, limit: 100, adminOnly });
   // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
-  const rows = useMemo(() => [...new Map(petitions.map((petition) => [petition._id, petition])).values()]
+  const rows = useMemo(() => [...new Map([...(recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
     .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && numberedOn(petition, item, todayKey)) }))
-    .filter((row) => row.items.length > 0), [petitions, todayKey]);
+    .filter((row) => row.items.length > 0), [petitions, recentData?.items, todayKey]);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
@@ -87,7 +91,9 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
             <DialogTitle>ใบรายงานผลการวิเคราะห์</DialogTitle>
             <DialogDescription>เลือกยาที่ใส่เลขตัวอย่างวันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง</DialogDescription>
           </DialogHeader>
-          {rows.length === 0 ? (
+          {rows.length === 0 && recentLoading ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />กำลังโหลด...</p>
+          ) : rows.length === 0 ? (
             <p className="text-sm text-muted-foreground">วันนี้ยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง</p>
           ) : (
             <div className="space-y-3">
