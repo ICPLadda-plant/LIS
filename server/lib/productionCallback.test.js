@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { deriveProductionStatus, buildCallbackBody, buildCancelCallbackBody, batchResults } = require('./productionCallback');
+const { deriveProductionStatus, buildCallbackBody, buildCancelCallbackBody, batchResults, deliveryLabels } = require('./productionCallback');
 
 const base = { petitionNo: 'P-1', productionWorkflow: { requestNo: 'SA1' }, items: [{ seq: 1, sampleName: 'A', batchNo: 'B1', sendToLab: true }] };
 const s = (o) => deriveProductionStatus({ ...base, ...o });
@@ -91,3 +91,22 @@ test('callback แนบ batch_results ไปด้วย', () => {
   assert.equal(body.batch_results[0].batch_no, 'B1');
 });
 
+
+test('delivery_labels: ใบนำส่งแต่ละใบต่อ batch (P ฝั่ง QC, L ฝั่ง Lab) และคำขอเก่าไม่มีเลข = []', () => {
+  const petition = {
+    ...base,
+    status: 'sampleSent',
+    submittedBy: { department: 'ผลิต 05' },
+    items: [
+      { seq: 1, batchNo: 'B-469', sendToQc: true, sendToLab: false, labelQuantitySides: ['qc'] },
+      { seq: 2, batchNo: 'B-471', sendToQc: true, sendToLab: true, sampleQuantity: 2, labelQuantitySides: ['qc', 'lab'] },
+    ],
+    sampleLabelNumbers: { year: 2569, qc: 'P361', lab: 'L177', groups: [{ key: 'B-469|', qc: 'P361' }, { key: 'B-471|', qc: 'P363', lab: 'L177' }] },
+  };
+  assert.deepEqual(deliveryLabels(petition), [
+    { key: 'B-469|', batch_no: 'B-469', qc: 'P361/69', lab: null },
+    { key: 'B-471|', batch_no: 'B-471', qc: 'P363/69', lab: 'L177/69' },
+  ]);
+  assert.deepEqual(buildCallbackBody(petition).delivery_labels.map((d) => d.qc), ['P361/69', 'P363/69']);
+  assert.deepEqual(deliveryLabels({ ...petition, sampleLabelNumbers: undefined }), []);
+});

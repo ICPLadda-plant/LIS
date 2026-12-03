@@ -6,6 +6,7 @@ const { requiresQcTrack } = require('./petitionSubmissionRules');
 const { itemRequiresSide, itemSideStatus, findItemApproval } = require('./itemApprovals');
 const { isSgParameter, readSgReading } = require('./sgConfirmation');
 const { aiFromQcResults } = require('./coaErp');
+const { sideLabelGroups, sampleLabelGroupKey } = require('./sampleLabelNumber');
 
 const DEFAULT_URL = 'https://app-plant.icpladda.com/production-react/api/lis_result_callback.php';
 const LIS_BASE = 'https://app-plant.icpladda.com/LIS';
@@ -105,6 +106,18 @@ function batchResults(petition, qcResults = [], sgParameterIds = null) {
   });
 }
 
+// ใบนำส่งแต่ละใบ (ต่อกลุ่ม batch + ส่วน) ให้ Production แสดง เช่น { qc: 'P361/69', lab: 'L177/69' }
+// ใช้กลุ่มเดียวกับการส่ง/รับทีละใบ (sideLabelGroups); คำขอที่ยังไม่ออกเลข = []
+function deliveryLabels(petition) {
+  const qc = new Map(sideLabelGroups(petition, 'qc').map((g) => [g.key, g.label]));
+  const lab = new Map(sideLabelGroups(petition, 'lab').map((g) => [g.key, g.label]));
+  const keys = [...new Set([...qc.keys(), ...lab.keys()])];
+  return keys.map((key) => {
+    const batches = [...new Set((petition.items || []).filter((item) => sampleLabelGroupKey(item) === key).map((item) => String(item.batchNo || '').trim()).filter(Boolean))];
+    return { key, batch_no: batches.join(', ') || null, qc: qc.get(key) || null, lab: lab.get(key) || null };
+  });
+}
+
 function buildCallbackBody(petition, qcResults = [], sgParameterIds = null) {
   const requestNo = String(petition?.productionWorkflow?.requestNo || '').trim();
   if (!requestNo) return null;
@@ -118,6 +131,7 @@ function buildCallbackBody(petition, qcResults = [], sgParameterIds = null) {
     result_url: `${LIS_BASE}/petitions/${encodeURIComponent(petition.petitionNo)}`,
     more_sample: moreSampleInfo(petition),
     batch_results: batchResults(petition, qcResults, sgParameterIds),
+    delivery_labels: deliveryLabels(petition),
   };
 }
 
@@ -211,6 +225,7 @@ function notifyProductionBatches(petition) {
 module.exports = {
   deriveProductionStatus,
   batchResults,
+  deliveryLabels,
   buildCallbackBody,
   buildCancelCallbackBody,
   sendProductionStatus,
