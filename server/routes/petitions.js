@@ -50,10 +50,49 @@ const User = require('../models/User');
 
 // คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
 const NOT_ADMIN_ONLY = { adminOnly: { $ne: true } };
+const { isGroupStarted, anyGroupStarted, assignmentKeyCovers, parseGroupKey } = require('../lib/assignmentStart');
 
 async function viewerIsAdmin(req) {
   const user = await currentUser(req).catch(() => null);
   return Boolean(user && normalizeRoles(user).includes('admin'));
+}
+
+// ตัวกรอง "คน" ฝั่ง server (mirror src/lib/personFilter.ts: PERSON_NONE = '__none__')
+const ASSIGNEE_NONE = '__none__';
+const NO_ASSIGNEE = { $or: [{ 'assignedTo.name': { $exists: false } }, { 'assignedTo.name': null }, { 'assignedTo.name': '' }] };
+
+function assigneeCondition(raw) {
+  const value = String(raw ?? '').trim().slice(0, 200);
+  if (!value) return null;
+  return value === ASSIGNEE_NONE ? NO_ASSIGNEE : { 'assignedTo.name': value };
+}
+
+// เงื่อนไข "งานของฉัน" จากผู้ใช้ใน session (mirror src/lib/assignment.ts assigneeNamesForUser) — ไม่มีผู้ใช้ = ไม่เห็นอะไร
+function selfAssigneeCondition(user) {
+  const or = [];
+  const employeeId = String(user?.employeeId || '').trim();
+  if (employeeId) or.push({ 'assignedTo.employeeId': employeeId }, { 'substanceAssignments.employeeId': employeeId });
+  const name = String(user?.name || '').trim();
+  const names = name ? [name, ...(name === 'Dev Lab Analyze' ? ['Dev Lab Analyst'] : [])] : [];
+  names.forEach((n) => or.push({ 'assignedTo.name': n }, { 'substanceAssignments.name': n }));
+  return or.length ? { $or: or } : { _id: { $exists: false } };
+}
+
+function withAssigneeFilter(q, raw) {
+  const cond = assigneeCondition(raw);
+  return cond ? { $and: [q, cond] } : q;
+}
+
+async function assigneeOptions(q) {
+  const [names, noneCount] = await Promise.all([
+    // distinct ไม่ผ่าน hook ของ softDeletePlugin (QUERY_HOOKS) — ตัดคำร้องที่ถูกลบเองด้วยเงื่อนไขเดียวกับ plugin
+    Petition.distinct('assignedTo.name', { $and: [q, { deletedAt: null }] }),
+    Petition.countDocuments({ $and: [q, NO_ASSIGNEE] }),
+  ]);
+  return {
+    names: [...new Set(names.map((n) => String(n ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th')),
+    hasNone: noneCount > 0,
+  };
 }
 
 async function hiddenFromViewer(req, doc) {
@@ -286,6 +325,15 @@ router.get('/', async (req, res) => {
     const q = {};
     if (dept && ['production', 'rm', 'fg'].includes(String(dept))) q.dept = dept;
     const andConditions = [];
+    // มุม Lab (labPending / ตัวกรองคน): ผู้ที่ไม่ใช่หัวหน้า Lab/admin เห็นเฉพาะงานของตัวเองจาก session — ไม่เชื่อ param จาก client
+    const labScoped = req.query.labPending === 'true' || req.query.assignee !== undefined || req.query.includeAssignees === 'true';
+    const viewer = labScoped ? await currentUser(req).catch(() => null) : null;
+    const restrictToSelf = labScoped && !isLabAssignHead(viewer);
+    if (restrictToSelf) {
+      andConditions.push(selfAssigneeCondition(viewer));
+      delete req.query.assignee;
+      delete req.query.includeAssignees;
+    }
     if (productionOnly) andConditions.push({ 'submittedBy.department': PRODUCTION_PREFIX_RX });
     if (submitterDepartment) andConditions.push({ 'submittedBy.department': productionLineQueryRegex(submitterDepartment) });
     const assigneeConditions = [];
@@ -406,10 +454,15 @@ router.get('/', async (req, res) => {
       delete q.$or;
     }
 
-    const [docs, total, summaryTotal, statusCountRows, productionDepartmentRows] = await Promise.all([
+    // ?assignee=<ชื่อ> | __none__ → ตัวกรอง "คน" (ผู้รับผิดชอบ assignedTo.name) ทั้งชุดข้อมูล ไม่ใช่แค่หน้าที่โหลด
+    // เป็นเงื่อนไข AND เพิ่ม — แคบลงจากสิทธิ์/ตัวกรองเดิมเท่านั้น ผู้ใช้ทั่วไปใส่ชื่อคนอื่นก็ไม่เห็นงานเพิ่ม
+    const listQ = withAssigneeFilter(q, req.query.assignee);
+    // ?includeAssignees=true → รายชื่อผู้รับผิดชอบจากทั้งชุดที่ผู้ใช้เห็นได้ (ก่อนกรองคน) สำหรับ dropdown
+    const assigneesPromise = req.query.includeAssignees === 'true' ? assigneeOptions(q) : Promise.resolve(undefined);
+    const [docs, total, summaryTotal, statusCountRows, productionDepartmentRows, assignees] = await Promise.all([
       search
         ? Petition.aggregate([
-          { $match: { ...q, deletedAt: null } },
+          { $match: { ...listQ, deletedAt: null } },
           ...buildSearchRankingStages(search, {
             primary: ['petitionNo'],
             secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo', 'items.sampleId', 'items.itemNo', 'items.lotNo', 'items.sampleName', 'items.commonName'],
@@ -418,16 +471,17 @@ router.get('/', async (req, res) => {
           { $limit: limit },
         ]).then((rows) => rows.map((row) => Petition.hydrate(row)))
         // งานด่วน (priority = 1) ขึ้นก่อนเสมอ เพื่อไม่ให้ตกไปอยู่หน้าถัดไปของคิว
-        : Petition.find(q).sort({ priority: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit),
-      Petition.countDocuments(q),
-      Petition.countDocuments(summaryQ),
+        : Petition.find(listQ).sort({ priority: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      Petition.countDocuments(listQ),
+      Petition.countDocuments(withAssigneeFilter(summaryQ, req.query.assignee)),
       Petition.aggregate([
-        { $match: summaryQ },
+        { $match: withAssigneeFilter(summaryQ, req.query.assignee) },
         { $group: { _id: '$status', count: { $sum: 1 } } },
       ]),
       productionOnly
         ? Petition.distinct('submittedBy.department', { 'submittedBy.department': PRODUCTION_PREFIX_RX, deletedAt: null })
         : Promise.resolve(null),
+      assigneesPromise,
     ]);
     const statusCounts = Object.fromEntries(statusCountRows.map((row) => [row._id, row.count]));
     const submitterDepartments = productionDepartmentRows
@@ -444,7 +498,7 @@ router.get('/', async (req, res) => {
       items.push(doc.toObject());
     }
     if (req.query.awaitingLabApproval === 'true') await annotateLabHeadTesters(items);
-    res.json({ items, total, page, limit, summaryTotal, statusCounts, submitterDepartments });
+    res.json({ items, total, page, limit, summaryTotal, statusCounts, submitterDepartments, ...(assignees ? { assignees } : {}) });
   } catch (err) {
     res.status(500).json({ error: { message: err.message } });
   }
@@ -1823,7 +1877,27 @@ function isPetitionAssignee(doc, employeeId, name) {
 }
 
 // มอบหมายสารบางตัว (groupKeys) ให้ผู้รับงานคนหนึ่ง — คนอื่นยังถือสารที่เหลือของตัวเอง
-async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor }) {
+// ข้อมูลผู้รับงานจาก body: ตรวจรูปแบบ/ความยาว (รายชื่อมาจาก HR API ภายนอก จึงไม่บังคับตรวจว่ามีจริงใน DB —
+// HR ล่มแล้วจะ assign ไม่ได้ทั้งแผนก; คำร้อง adminOnly ตรวจ User จริงอยู่แล้ว)
+function isValidAssigneeInput(employeeId, name) {
+  const id = String(employeeId ?? '').trim();
+  const n = String(name ?? '').trim();
+  return id.length > 0 && id.length <= 64 && /^[\w.\-@ ]+$/u.test(id) && n.length > 0 && n.length <= 200;
+}
+
+// groupKey ต้องเป็นของรายการ Lab จริงในคำร้อง: base = `${sampleName}||${commonName}` (lower) และวันส่ง (@@) ถ้ามีต้องเป็นรูปแบบวันที่
+// (ไม่ตรวจเลข L/สาร ละเอียด เพราะสร้างจาก method config ฝั่ง FE)
+function invalidGroupKeys(doc, keys) {
+  const bases = new Set(labItems(doc).map((item) => `${String(item.sampleName || '').trim().toLowerCase()}||${String(item.commonName || '').trim().toLowerCase()}`));
+  return [...new Set(keys)].filter((key) => {
+    if (key.length > 500) return true;
+    const { base, day } = parseGroupKey(key);
+    if (!bases.has(base)) return true;
+    return day !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(day);
+  });
+}
+
+async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor, force = false, note }) {
   const keys = [...new Set(groupKeys.map((k) => String(k)))];
   const all = [...new Set([...allGroupKeys, ...keys].map((k) => String(k)))];
   const now = new Date();
@@ -1842,16 +1916,41 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     const cur = doc.assignedTo;
     entries = all.map((k) => toEntry(cur, k, cur.assignedAt || now, cur.assignedBy));
   }
-  const moved = entries.filter((e) => keys.includes(e.groupKey) && e.employeeId !== String(assignee.employeeId).trim());
-  if (moved.length && doc.assignedTo?.acceptedAt) {
-    throw new Error(`${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายสารไปให้คนอื่นไม่ได้`);
+  const targetId = String(assignee.employeeId).trim();
+  // entry ที่ถูกแทนที่ = key ตรงกัน หรือ key เก่าที่ครอบกลุ่มที่ส่งมา (กติกาเดียวกับแอป assignmentKeyCovers)
+  const replaced = entries.filter((e) => keys.some((k) => e.groupKey === k || assignmentKeyCovers(e.groupKey, k)));
+  const moved = replaced.filter((e) => e.employeeId !== targetId);
+  // ห้ามย้ายกลุ่ม/ใบนำส่งที่ผู้รับกดเริ่มงานแล้ว (ตรวจรายกลุ่ม: งานวันอื่นที่ยังไม่เริ่มย้ายได้) — /reassign ใช้ force
+  const startedMoved = force ? [] : [
+    ...moved.filter((e) => keys.some((k) => (e.groupKey === k || assignmentKeyCovers(e.groupKey, k)) && isGroupStarted(doc, k))),
+  ];
+  if (startedMoved.length) {
+    const err = new Error(`${startedMoved[0].name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`);
+    err.status = 409;
+    err.code = 'ASSIGNMENT_STARTED';
+    err.groupKeys = startedMoved.map((e) => e.groupKey);
+    throw err;
   }
+  // คนเดิมได้กลุ่มเดิมซ้ำ: คง acceptedAt/assignedAt เดิมไว้ (ไม่ล้างสถานะเริ่มงาน)
+  const keepStarted = new Map(replaced.filter((e) => e.employeeId === targetId && e.acceptedAt).map((e) => [e.groupKey, e]));
   entries = entries.filter((e) => !keys.includes(e.groupKey));
-  keys.forEach((k) => entries.push(toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)));
+  keys.forEach((k) => {
+    const prev = keepStarted.get(k);
+    entries.push(prev ? { ...prev } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined));
+  });
   const holders = new Set(entries.map((e) => e.employeeId));
   const prevStatus = doc.status;
   const primaryId = doc.assignedTo?.employeeId;
-  if (holders.size === 1 && all.every((k) => entries.some((e) => e.groupKey === k))) {
+  // รวมกลับเป็นผู้รับทั้งใบได้เฉพาะเมื่อไม่ทิ้งสถานะเริ่มงาน: entry ไหนมี acceptedAt แต่ผู้รับหลักยังไม่เริ่ม (หรือคนละคน) ห้ามรวม
+  const wouldDropStart = entries.some((e) => e.acceptedAt) && !(doc.assignedTo?.acceptedAt && primaryId === [...holders][0]);
+  // ผู้รับหลักเดิมเริ่มงานแล้ว (ทั้งใบ) แต่กำลังถูกแทนด้วยคนอื่นทั้งหมด
+  if (!force && holders.size === 1 && primaryId && primaryId !== [...holders][0] && doc.assignedTo?.acceptedAt) {
+    const err = new Error(`${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`);
+    err.code = 'ASSIGNMENT_STARTED';
+    err.groupKeys = keys;
+    throw err;
+  }
+  if (holders.size === 1 && !wouldDropStart && all.every((k) => entries.some((e) => e.groupKey === k))) {
     doc.substanceAssignments = [];
     if (primaryId !== [...holders][0]) {
       doc.assignedTo = { ...toEntry(assignee, '', now, actor ? String(actor).trim() : undefined) };
@@ -1873,7 +1972,7 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     fromStatus: prevStatus,
     toStatus: doc.status,
     actor: actor || 'system',
-    note: `มอบหมายสารบางส่วนให้ ${String(assignee.name).trim()} (${keys.length} สาร)`,
+    note: note || `มอบหมายสารบางส่วนให้ ${String(assignee.name).trim()} (${keys.length} สาร)`,
     metadata: { assignee: { employeeId: assignee.employeeId, name: assignee.name }, groupKeys: keys, substanceAssignments: doc.substanceAssignments },
   });
   return doc;
@@ -1927,18 +2026,55 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     // เลขตัวอย่างเลือกตอนสแกนรับ — assign ก่อนได้
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
+    if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length > 0) {
       const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
+      const invalidKey = invalidGroupKeys(doc, [...groupKeys, ...allGroupKeys]);
+      if (invalidKey.length) return badRequest(res, `ไม่พบรายการ ${invalidKey[0]} ในคำร้องนี้`);
       await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
         actor: user.name || user.email,
       });
     } else {
+      // มอบหมายทั้งใบ: ห้ามเปลี่ยนคนเมื่อผู้รับเดิมเริ่มงานแล้ว
+      if (anyGroupStarted(doc) && doc.assignedTo?.employeeId && (doc.assignedTo.employeeId !== String(employeeId).trim() || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== String(employeeId).trim()))) {
+        return res.status(409).json({ error: { message: `${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
+      }
       await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
         actor: user.name || user.email,
         note: `มอบหมายให้ ${String(name).trim()}`,
       });
     }
+    res.json(doc);
+  } catch (err) {
+    if (err.code === 'ASSIGNMENT_STARTED') {
+      return res.status(409).json({ error: { message: err.message, code: err.code, groupKeys: err.groupKeys } });
+    }
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
+// PATCH /api/petitions/:id/reassign → หัวหน้า Lab/admin เปลี่ยนผู้รับงาน (แม้เริ่มงานแล้ว) กรณีมอบหมายผิดคน
+// ยังไม่บันทึกผลเท่านั้น; คนใหม่ต้องกดเริ่มงานเอง
+router.patch('/:id/reassign', serializePetitionWrite(async (req, res) => {
+  try {
+    const { employeeId, name, department, position } = req.body || {};
+    if (!employeeId || !name) return badRequest(res, 'กรุณาเลือกเจ้าหน้าที่');
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab หรือ Admin ที่เปลี่ยนผู้รับงานได้' } });
+    const doc = await Petition.findOne(petitionQuery(req.params.id));
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (doc.adminOnly && !normalizeRoles(user).includes('admin')) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (doc.labCompletedAt) return res.status(409).json({ error: { message: 'บันทึกผล Lab แล้ว จึงเปลี่ยนผู้รับงานไม่ได้' } });
+    const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
+    const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
+    if (groupKeys.length === 0) return badRequest(res, 'ไม่พบรายการที่จะเปลี่ยนผู้รับงาน');
+    await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
+      actor: user.name || user.email,
+      force: true,
+      note: `เปลี่ยนผู้รับงานเป็น ${String(name).trim()} (${groupKeys.length} รายการ)`,
+    });
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
@@ -1956,12 +2092,22 @@ router.delete('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     const assignee = doc.assignedTo;
     if (!assignee?.employeeId) return res.json(doc);
-    if (assignee.acceptedAt || doc.labCompletedAt) {
+    if (doc.labCompletedAt) {
       return res.status(409).json({ error: { message: `${assignee.name} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้` } });
     }
     const actor = user.name || user.email;
     // ระบุ employeeId = คืนเฉพาะสารของคนนั้น (คนอื่นที่เหลือยังถือสารของตัวเอง)
     const onlyEmployeeId = String(req.query.employeeId || '').trim();
+    // ห้ามดึงกลับเมื่อมีกลุ่มที่ถูกคืนเริ่มงานแล้ว (ตรวจรายกลุ่ม ทั้งผู้รับหลักและผู้รับรอง)
+    const returning = onlyEmployeeId && (doc.substanceAssignments || []).length
+      ? (doc.substanceAssignments || []).filter((e) => e.employeeId === onlyEmployeeId)
+      : (doc.substanceAssignments || []);
+    const startedHolder = returning.find((e) => isGroupStarted(doc, e.groupKey))
+      || ((!onlyEmployeeId || onlyEmployeeId === assignee.employeeId) && assignee.acceptedAt && !(doc.substanceAssignments || []).length ? assignee : null)
+      || ((!onlyEmployeeId || onlyEmployeeId === assignee.employeeId) && assignee.acceptedAt && !returning.length ? assignee : null);
+    if (startedHolder) {
+      return res.status(409).json({ error: { message: `${startedHolder.name} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
+    }
     const remaining = onlyEmployeeId
       ? (doc.substanceAssignments || []).filter((e) => e.employeeId !== onlyEmployeeId)
       : [];
@@ -2199,7 +2345,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;
@@ -2496,3 +2642,5 @@ router.delete('/:id', async (req, res) => {
 
 module.exports = router;
 module.exports.latestDeliverableRevision = latestDeliverableRevision;
+module.exports.withAssigneeFilter = withAssigneeFilter;
+module.exports.assigneeCondition = assigneeCondition;

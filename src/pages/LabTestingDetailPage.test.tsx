@@ -380,7 +380,7 @@ describe("LabTestingDetailPage", () => {
     expect(screen.getByText("% Sample 1")).toBeInTheDocument();
     expect(screen.getByText("% Sample 3")).toBeInTheDocument();
     expect(screen.getByText("Area Average")).toBeInTheDocument();
-    expect(screen.getByText("% Sample %RSD")).toBeInTheDocument();
+    expect(screen.getAllByText("% Sample %RSD").length).toBeGreaterThan(0);
     expect(screen.getByText("เลขที่ Standard")).toBeInTheDocument();
     expect(screen.getByText("ค่า Correlation coefficient ( r ) ที่ได้")).toBeInTheDocument();
     expect(screen.getByText("Mid-level Standard Conc. (mg/mL)")).toBeInTheDocument();

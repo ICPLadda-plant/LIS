@@ -65,18 +65,22 @@ app.use(apiGuard);
 app.use(require('./lib/systemAlerts').systemAlertMiddleware);
 
 // Realtime (SSE): หน้าเว็บที่เปิดค้างได้รับแจ้งเมื่อมีคนแก้ข้อมูล แล้วโหลดใหม่เอง (lib/realtimeEvents)
-// EventSource ส่ง header ไม่ได้ → อ่านอีเมลผู้ใช้จาก ?u= (ระดับความเชื่อถือเท่า X-LIS-User เดิม) หรือ session cookie
+// EventSource ส่ง header ไม่ได้ → เชื่อมด้วย session cookie หรือ token ใช้ครั้งเดียว (POST /api/events/token ผ่าน auth เดิม)
 {
-  const { realtimeBroadcastMiddleware, createEventsHandler } = require('./lib/realtimeEvents');
+  const { realtimeBroadcastMiddleware, createEventsHandler, createTokenHandler } = require('./lib/realtimeEvents');
   const { currentUser } = require('./routes/additionalSamples');
+  // stream: session cookie เท่านั้น (ไม่รับ X-LIS-User / อีเมลใน URL)
   const eventsHandler = createEventsHandler({
-    resolveUser: (req) => {
-      const email = String(req.query?.u || '').trim().toLowerCase();
-      // req แบบย่อ: currentUser อ่านแค่ session cookie (headers.cookie), header X-LIS-User และ ip
-      const get = (name) => (String(name).toLowerCase() === 'x-lis-user' && email ? email : req.get(name));
-      return currentUser({ headers: req.headers, cookies: req.cookies, ip: req.ip, get });
+    resolveSessionUser: async (req) => {
+      const sessionId = getLisSessionUserId(req);
+      if (!sessionId) return null;
+      const user = await User.findById(sessionId).select('_id email status').lean();
+      return user && user.status !== 'inactive' ? user : null;
     },
   });
+  const tokenHandler = createTokenHandler({ resolveUser: (req) => currentUser(req) });
+  app.post('/api/events/token', tokenHandler);
+  app.post('/LIS/api/events/token', tokenHandler);
   app.get('/api/events', eventsHandler);
   app.get('/LIS/api/events', eventsHandler);
   app.use(realtimeBroadcastMiddleware);

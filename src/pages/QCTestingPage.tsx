@@ -38,6 +38,8 @@ import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
 import { prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
+import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
+import { matchesPerson, personOptions } from '@/lib/personFilter';
 
 type QcTab = 'pending' | 'done' | 'tomorrow';
 
@@ -71,6 +73,8 @@ export default function QCTestingPage() {
   const flashId = useArrivalFlashId();
   const [search, setSearch] = useState('');
   const [dept, setDept] = useState<PetitionDept | ''>('');
+  // ตัวกรอง "คน" = ผู้รับงาน QC (qcReceivedBy)
+  const [person, setPerson] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
   const [tab, setTab] = useState<QcTab>('pending');
   const [selectedDate, setSelectedDate] = useState('');
@@ -113,7 +117,9 @@ export default function QCTestingPage() {
     // รับทีละป้าย: card แสดงเฉพาะตัวอย่างที่ QC รับแล้ว ป้ายที่ยังไม่ส่ง/ยังไม่รับไม่ขึ้นเป็นงาน
     .map((card) => (card.qcReceivedAt ? card : { ...card, items: (card.items ?? []).filter((item) => !isItemLabelPending(card, item, 'qc')) }))
     .filter((card) => (card.items ?? []).length > 0);
-  const petitions: SendDayPetition[] = prioritizeUrgentPetitions(rankSearchResults(visiblePetitions, search, (petition) => {
+  const personFilter = personOptions(visiblePetitions, qcReceivedBy);
+  const personPetitions = visiblePetitions.filter((p) => matchesPerson(p, person, qcReceivedBy));
+  const petitions: SendDayPetition[] = prioritizeUrgentPetitions(rankSearchResults(personPetitions, search, (petition) => {
     const items = petition.items ?? [];
     const itemNos = items.map((item) => item.itemNo).filter((itemNo) => itemNo?.trim());
     return {
@@ -342,6 +348,7 @@ export default function QCTestingPage() {
                 <SelectItem value="fg">{PETITION_DEPT_LABELS.fg}</SelectItem>
               </SelectContent>
             </Select>
+            <PersonFilterSelect value={person} onChange={setPerson} names={personFilter.names} hasNone={personFilter.hasNone} />
             <Popover open={dateOpen} onOpenChange={setDateOpen}>
               <PopoverTrigger asChild>
                 <Button
