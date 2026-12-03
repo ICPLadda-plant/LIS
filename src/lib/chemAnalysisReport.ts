@@ -11,11 +11,21 @@ import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 // วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
 // ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
-  if (petition.sampleSentAt) return petition.sampleSentAt;
   const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
   const times = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key) && d.sentAt).map((d) => d.sentAt as string).sort();
-  return times[0] ?? (petition.labelDeliveries ?? []).map((d) => d.sentAt).filter(Boolean).sort()[0];
+  if (times[0]) return times[0];
+  // วันส่งตามแผนของรายการ (labelSampledDate) เลยวันที่ส่งของคำร้อง = ส่งรอบหลัง ไม่ใช่รอบแรก
+  // ponytail: ไม่มีเวลาส่งรายใบ จึงใช้เวลา Lab รับแทน ถ้าไม่มีใช้วันส่งตามแผน
+  const planned = items.map((item) => item.labelSampledDate?.slice(0, 10)).filter(Boolean).sort().at(-1);
+  if (petition.sampleSentAt && !(planned && planned > bangkokDay(petition.sampleSentAt))) return petition.sampleSentAt;
+  if (planned) {
+    const received = labReceivedAt(petition);
+    return received && bangkokDay(received) >= planned ? received : planned;
+  }
+  return petition.sampleSentAt ?? (petition.labelDeliveries ?? []).map((d) => d.sentAt).filter(Boolean).sort()[0];
 }
+
+const bangkokDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
 export const CHEM_REPORT_SAMPLES_PER_SHEET = 7;

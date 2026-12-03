@@ -112,4 +112,9 @@ describe("sheetSentAt", () => {
     expect(sheetSentAt(p, [items[0]])).toBe("2026-12-04T10:00:00");
     expect(sheetSentAt(p, [items[1]])).toBe("2026-12-04T09:00:00");
   });
+  it("รายการที่ส่งรอบหลัง (วันส่งตามแผนเลยวันส่งคำร้อง): ใช้เวลา Lab รับ", () => {
+    const later = [{ seq: 3, batchNo: "B3", labelSampledDate: "2026-12-03" }] as Petition["items"];
+    const p = { items: later, sampleSentAt: "2026-12-02T04:31:55Z", labReceivedAt: "2026-12-03T01:27:46Z" } as Petition;
+    expect(sheetSentAt(p, later)).toBe("2026-12-03T01:27:46Z");
+  });
 });
