@@ -188,7 +188,7 @@ export default function QCTestingPage() {
               )}
             </div>
             <div className="text-xs text-grey-500 mt-0.5">
-              โดย {p.submittedBy?.name ?? '-'} จาก {petitionDepartmentLabel(p)}
+              โดย {p.deliveredBy?.name ?? p.submittedBy?.name ?? '-'} จาก {petitionDepartmentLabel(p)}
             </div>
             {p.sendDayKey && (
               <div className="text-xs text-grey-500 mt-0.5">วันที่ส่ง {formatSendDayKey(p.sendDayKey)}</div>
