@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Loader2, Printer } from 'lucide-react';
+import { Eraser, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -101,9 +101,6 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
 
   const selectedCount = rows.reduce((sum, row) => sum + row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).length, 0);
-  const selectedDrugs = new Set(rows.flatMap((row) => row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).map(drugKey)));
-  const mixedDrugs = selectedDrugs.size > 1;
-
   function clearAll() {
     setUnchecked(new Set(rows.flatMap((row) => row.items.map((item) => itemKey(row.petition, item.seq)))));
   }
@@ -117,7 +114,6 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   }
 
   async function preview() {
-    if (mixedDrugs) return;
     setLoading(true);
     try {
       const built = await Promise.all(rows.map(async ({ petition, items }) => {
@@ -125,14 +121,16 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
         if (!keep.some(Boolean)) return [];
         const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
         const pages = buildLabResultReportPages({ petition, labRequests, parameters, qcResults, groupMembership });
-        // สร้างทีละตัวอย่าง แล้วค่อยรวมข้ามคำร้องเป็นใบเดียว (ยาเดียวกัน)
+        // สร้างทีละตัวอย่าง แล้วค่อยรวมข้ามคำร้อง เฉพาะยาเดียวกัน % เดียวกัน
         return (petition.items ?? []).flatMap((item, index) => keep[index]
-          ? buildChemAnalysisSheets({ ...petition, items: [item] }, [pages[index]], qcResults)
+          ? buildChemAnalysisSheets({ ...petition, items: [item] }, [pages[index]], qcResults).map((sheet) => ({ key: drugKey(item), sheet }))
           : []);
       }));
+      const byDrug = new Map<string, ChemReportSheet[]>();
+      built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
       // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
       const today = buddhistDate(new Date().toISOString());
-      setSheets(mergeSheets(built.flat()).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+      setSheets([...byDrug.values()].flatMap(mergeSheets).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
     } finally {
@@ -177,15 +175,13 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
               ))}
             </div>
           )}
-          {mixedDrugs && (
-            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive">
-              เลือกได้เฉพาะยาชนิดเดียวกันและ % เดียวกันเท่านั้น กรุณาเลือกใหม่
-            </p>
-          )}
           <div className="flex justify-end gap-2">
-            <Button variant="ghost" className="mr-auto" disabled={!selectedCount} onClick={clearAll}>ล้างการเลือกทั้งหมด</Button>
+            <Button variant="outline" className="mr-auto gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={!selectedCount} onClick={clearAll}>
+              <Eraser className="h-4 w-4" />
+              ล้างการเลือกทั้งหมด
+            </Button>
             <Button variant="outline" onClick={() => onOpenChange(false)}>ยกเลิก</Button>
-            <Button className="gap-2" disabled={!selectedCount || mixedDrugs || loading} onClick={preview}>
+            <Button className="gap-2" disabled={!selectedCount || loading} onClick={preview}>
               {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
               ดูตัวอย่างก่อนพิมพ์ ({selectedCount})
             </Button>
