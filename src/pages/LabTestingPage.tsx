@@ -151,7 +151,8 @@ export default function LabTestingPage() {
   }, []);
 
   const { data, loading, refresh } = usePetitionList({
-    status: 'sampleSent,pendingReview,inProgress,success',
+    // deliveringQC: รับทีละใบนำส่งไปแล้วบางป้าย สถานะยังไม่ขยับ แต่ป้ายที่รับแล้วต้องเริ่มงานได้
+    status: 'deliveringQC,sampleSent,pendingReview,inProgress,success',
     search,
     dept: dept || undefined,
     assignedToEmployeeId,
@@ -198,7 +199,8 @@ export default function LabTestingPage() {
   // คำร้องเฉพาะ Admin ถูกซ่อนจากรายการปกติ จึงดึงแยกมารวมให้ Admin กรอกผลได้
   const isAdmin = normalizeRoles(user).includes('admin');
   const { data: adminOnlyData, refresh: refreshAdminOnly } = usePetitionList({
-    status: 'sampleSent,pendingReview,inProgress,success',
+    // deliveringQC: รับทีละใบนำส่งไปแล้วบางป้าย สถานะยังไม่ขยับ แต่ป้ายที่รับแล้วต้องเริ่มงานได้
+    status: 'deliveringQC,sampleSent,pendingReview,inProgress,success',
     search,
     dept: dept || undefined,
     labPending: true,
@@ -256,6 +258,7 @@ export default function LabTestingPage() {
   const scopedPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
     .flatMap(splitPetitionBySendDayAndLabLabel)
     .filter((p) => !isCardLabApproved(p))
+    .filter((p) => p.status !== 'deliveringQC' || labWorkReceived(p))
     // ตัวอย่างกลุ่มน้ำที่ QC ยังไม่ยืนยันค่า ถพ. ยังไม่ปล่อยมาให้ Lab
     .filter((p) => !isLabAwaitingSgConfirmation(p))
     .filter((p) => hasAssignableLabParameter(p, labParameters, groupMembership))
