@@ -1446,6 +1446,9 @@ export default function QCTestingDetailPage() {
                       ? [...densityOptions, densityValue]
                       : densityOptions;
                     // ค่าที่บันทึกไว้แต่ไม่ได้มาจากเครื่อง = ค่าที่ผู้ใช้กรอกเอง → เปิดช่องกรอกพร้อมค่าเดิม
+                    // ยาผสมที่ตั้งเกณฑ์ ถพ. ด้วยชื่อสินค้าเต็ม: มีช่อง ถพ. ช่องเดียว (key ผูกสารแรก) → บันทึกค่ารวม 'ค่าถพ.' ด้วย ให้ทุกสารคำนวณ %AI ได้
+                    const sgValueKeys = unit.key !== SG_VALUE_LABEL && unit.field.label === SG_VALUE_LABEL ? [unit.key, SG_VALUE_LABEL] : [unit.key];
+                    const writeSgValue = (val: unknown) => sgValueKeys.forEach((key) => onUnitChange(key, val));
                     const isManualDensity = isSgValueUnit &&
                       (manualDensityKeys[densityControlKey] ?? (
                         !!densityValue &&
@@ -1468,19 +1471,19 @@ export default function QCTestingDetailPage() {
                           <Select value={isManualDensity ? '__manual__' : densityValue || '__none__'} onValueChange={(v) => {
                             if (v === '__manual__') {
                               setManualDensityKeys((prev) => ({ ...prev, [densityControlKey]: true }));
-                              onUnitChange(unit.key, '');
+                              writeSgValue('');
                               // ค่านี้ไม่ได้มาจากเครื่องแล้ว — ล้างที่มาเดิมให้ช่องอุณหภูมิเปิดกรอกได้หลังโหลดใหม่
-                              if (srcValues[sourceSiblingKey(unit.key)] != null) onUnitChange(sourceSiblingKey(unit.key), null);
+                              sgValueKeys.forEach((key) => { if (srcValues[sourceSiblingKey(key)] != null) onUnitChange(sourceSiblingKey(key), null); });
                             } else if (v !== '__none__') {
                               setManualDensityKeys((prev) => ({ ...prev, [densityControlKey]: false }));
                               // ผู้ใช้เลือกค่าจากเครื่อง → เติมค่า ถพ. + อุณหภูมิ + ที่มาของค่าจากแถวที่เลือก
                               const candidates = densityDocs.filter((doc) => formatDensity3(doc) === v);
                               const row = selectDensitySyncRow(candidates) ?? candidates[0];
                               if (row) {
-                                const entry = densityRowToEntry(row, new Date().toISOString(), [unit.key]);
+                                const entry = densityRowToEntry(row, new Date().toISOString(), sgValueKeys);
                                 for (const [label, val] of Object.entries(entry)) onUnitChange(label, val);
                               } else {
-                                onUnitChange(unit.key, v);
+                                writeSgValue(v);
                               }
                             }
                           }} disabled={densityControlDisabled}>
@@ -1498,7 +1501,7 @@ export default function QCTestingDetailPage() {
                           {!densityValue && !isManualDensity && densityOptions.length > 0 && (
                             <p className="text-xs text-muted-foreground">มีค่าจากเครื่อง {densityOptions.length} ค่า — เลือกค่าที่ต้องการหรือกรอกค่าเอง</p>
                           )}
-                          {isManualDensity && <Input type="number" step="0.001" value={densityValue} onChange={(e) => onUnitChange(unit.key, e.target.value)} disabled={densityControlDisabled} className={cn('h-8 text-sm', sgAbnormal && 'border-red-400 ring-1 ring-red-200')} placeholder="กรอกค่า ถพ. 3 ตำแหน่ง" />}
+                          {isManualDensity && <Input type="number" step="0.001" value={densityValue} onChange={(e) => writeSgValue(e.target.value)} disabled={densityControlDisabled} className={cn('h-8 text-sm', sgAbnormal && 'border-red-400 ring-1 ring-red-200')} placeholder="กรอกค่า ถพ. 3 ตำแหน่ง" />}
                           {sgAbnormal && <p className="text-[11px] text-red-600">ค่าผิดปกติ — ไม่เข้าเกณฑ์ที่กำหนด</p>}
                           {unit.labelTolerance && densityValue && (() => {
                             const rv = resolveLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, densityValue);
