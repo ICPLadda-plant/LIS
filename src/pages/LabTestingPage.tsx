@@ -57,6 +57,8 @@ import { prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
 import { formatLabSampleNo, itemSubmissionNoText } from '@/lib/petitionSampler';
 import { isItemLabelPending } from '@/lib/labelReceipt';
+import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
+import { matchesPerson, personOptions } from '@/lib/personFilter';
 
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
 const LAB_PAGE_SIZE = 50;
@@ -95,8 +97,10 @@ export default function LabTestingPage() {
   const [dept, setDept] = useState<PetitionDept | ''>('');
   const [sendDate, setSendDate] = useState('');
   const [page, setPage] = useState(1);
+  // ตัวกรอง "คน" = ผู้รับผิดชอบงาน (assignedTo) — เฉพาะผู้ที่เห็นงานคนอื่นได้
+  const [person, setPerson] = useState('');
   const [tab, setTab] = useState<'active' | 'others' | 'done'>('active');
-  useEffect(() => { setPage(1); }, [search, dept, tab]);
+  useEffect(() => { setPage(1); }, [search, dept, tab, person]);
   const [labParameters, setLabParameters] = useState<Awaited<ReturnType<typeof api.getParameters>>>([]);
   const [parametersLoaded, setParametersLoaded] = useState(false);
   const [parametersError, setParametersError] = useState(false);
@@ -243,7 +247,7 @@ export default function LabTestingPage() {
   const newestFirst = (a: SendDayPetition, b: SendDayPetition) =>
     (b.sendDayKey ?? petitionSendDayKey(b) ?? '').localeCompare(a.sendDayKey ?? petitionSendDayKey(a) ?? '')
     || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
-  const allPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
+  const scopedPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
     .flatMap(splitPetitionBySendDayAndLabLabel)
     .filter((p) => !isCardLabApproved(p))
     // ตัวอย่างกลุ่มน้ำที่ QC ยังไม่ยืนยันค่า ถพ. ยังไม่ปล่อยมาให้ Lab
@@ -255,6 +259,11 @@ export default function LabTestingPage() {
     // ช่วงมอบหมายอิสระ งานที่ยังไม่รับตัวอย่างไปอยู่ในกล่อง "รอรับตัวอย่าง" แล้ว
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
+  const assigneeName = (p: Petition) => p.assignedTo?.name;
+  const personFilter = isFullAccess ? personOptions(scopedPetitions, assigneeName) : null;
+  const allPetitions = isFullAccess
+    ? scopedPetitions.filter((p) => matchesPerson(p, person, assigneeName))
+    : scopedPetitions;
   const doneCount = allPetitions.filter((p) => isCardLabSaved(p)).length;
   const isLabHead = isFullAccess;
   const isMine = (p: Petition) => isPetitionAssignee(p, user);
@@ -711,6 +720,9 @@ export default function LabTestingPage() {
                 <SelectItem value="fg">{PETITION_DEPT_LABELS.fg}</SelectItem>
               </SelectContent>
             </Select>
+            {personFilter && (
+              <PersonFilterSelect value={person} onChange={setPerson} names={personFilter.names} hasNone={personFilter.hasNone} />
+            )}
             </>
           }
         />
