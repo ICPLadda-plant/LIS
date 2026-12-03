@@ -188,7 +188,7 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
     { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(complete(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
     { step: 3, label: 'CCS', detail: ccs.difference != null ? `Diff ${ccs.difference.toFixed(2)}%` : '|Diff| ≤ 10%', ...check(ccs.result !== '', ccs.result === 'Pass') },
     { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
-    { step: 5, label: 'Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
+    { step: 5, label: '% Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
     { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
