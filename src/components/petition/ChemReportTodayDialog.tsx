@@ -21,6 +21,10 @@ const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
 // ยาตัวเดียวกัน % เดียวกัน = ชื่อยาตรงกันทุกตัวอักษร (ไม่สนช่องว่างซ้ำ/ตัวพิมพ์)
 const drugKey = (item: PetitionItem) => (item.commonName || item.sampleName || '').trim().replace(/\s+/g, ' ').toUpperCase();
 const joinUnique = (values: Array<string | undefined>) => [...new Set(values.flatMap((v) => (v ?? '').split(', ')).filter(Boolean))].join(', ');
+// "ผลิต 02" กับ "ผลิต 2" คือหน่วยงานเดียวกัน — เทียบโดยตัดเลข 0 นำหน้า
+const sameDept = (values: string[]) => [...new Map(values.filter(Boolean).map((v) => [v.replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ''), v.replace(/\b0+(\d)/g, '$1')])).values()].join(', ');
+// dd/mm/yyyy → yyyymmdd สำหรับหาวันส่งที่เก่าสุด
+const dateSortKey = (d: string) => d.split('/').reverse().join('');
 
 /** รวมใบละ 1 ตัวอย่าง (อาจมาจากหลายคำร้อง) เป็นใบละไม่เกิน CHEM_REPORT_SAMPLES_PER_SHEET ตัวอย่าง */
 function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
@@ -29,16 +33,18 @@ function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
     const chunk = single.slice(start, start + CHEM_REPORT_SAMPLES_PER_SHEET);
     const [first] = chunk;
     const join = (get: (sheet: ChemReportSheet) => string | undefined) => joinUnique(chunk.map(get));
+    // วันที่ส่งตัวอย่าง = วันที่ตัวอย่างถูกส่งครั้งแรก (ใบที่ส่งเก่าสุด) พร้อมเวลาของใบนั้น
+    const earliestSent = chunk.filter((s) => s.customer.sentDate).sort((a, b) => dateSortKey(a.customer.sentDate).localeCompare(dateSortKey(b.customer.sentDate)))[0] ?? first;
     merged.push({
       runNo: join((s) => s.runNo),
       customer: {
         recipientName: join((s) => s.customer.recipientName),
-        department: join((s) => s.customer.department),
+        department: sameDept(chunk.map((s) => s.customer.department)),
         sampleName: first.customer.sampleName,
         sampleCount: String(chunk.length),
         submissionNo: join((s) => s.customer.submissionNo),
-        sentDate: join((s) => s.customer.sentDate),
-        sentTime: join((s) => s.customer.sentTime),
+        sentDate: earliestSent.customer.sentDate,
+        sentTime: earliestSent.customer.sentTime,
         importDate: join((s) => s.customer.importDate),
         batchNo: join((s) => s.customer.batchNo),
         testRound: join((s) => s.customer.testRound),
