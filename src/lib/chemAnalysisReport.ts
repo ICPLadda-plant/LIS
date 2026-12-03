@@ -6,6 +6,16 @@ import { mediaUrlsFromText } from "@/lib/mediaUrls";
 import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
 import { isSgValueKey } from "@/lib/densitySync";
 import { labReceivedAt } from "@/lib/receiveStatus";
+import { sampleLabelGroupKey } from "@/lib/petitionSampler";
+
+// วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
+// ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
+export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
+  if (petition.sampleSentAt) return petition.sampleSentAt;
+  const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
+  const times = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key) && d.sentAt).map((d) => d.sentAt as string).sort();
+  return times[0] ?? (petition.labelDeliveries ?? []).map((d) => d.sentAt).filter(Boolean).sort()[0];
+}
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
 export const CHEM_REPORT_SAMPLES_PER_SHEET = 7;
@@ -199,7 +209,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         sampleName: unique(chunk.map(({ page }) => page.sample.name)).join(", "),
         sampleCount: String(chunk.length),
         submissionNo: unique(chunk.map(({ page }) => page.sample.submissionNo)).join(", "),
-        sentDate: buddhistDate(petition.sampleSentAt),
+        sentDate: buddhistDate(sheetSentAt(petition, chunk.map(({ item }) => item))),
         sentTime: timeOf(labReceivedAt(petition)),
         importDate: petition.dept === "rm" ? buddhistDate(petition.receivedAt) : "",
         batchNo: petition.dept === "rm" ? unique(samples.map((sample) => sample.batchNo)).join(", ") : "",
