@@ -56,6 +56,32 @@ async function viewerIsAdmin(req) {
   return Boolean(user && normalizeRoles(user).includes('admin'));
 }
 
+// ตัวกรอง "คน" ฝั่ง server (mirror src/lib/personFilter.ts: PERSON_NONE = '__none__')
+const ASSIGNEE_NONE = '__none__';
+const NO_ASSIGNEE = { $or: [{ 'assignedTo.name': { $exists: false } }, { 'assignedTo.name': null }, { 'assignedTo.name': '' }] };
+
+function assigneeCondition(raw) {
+  const value = String(raw ?? '').trim().slice(0, 200);
+  if (!value) return null;
+  return value === ASSIGNEE_NONE ? NO_ASSIGNEE : { 'assignedTo.name': value };
+}
+
+function withAssigneeFilter(q, raw) {
+  const cond = assigneeCondition(raw);
+  return cond ? { $and: [q, cond] } : q;
+}
+
+async function assigneeOptions(q) {
+  const [names, noneCount] = await Promise.all([
+    Petition.distinct('assignedTo.name', q),
+    Petition.countDocuments({ $and: [q, NO_ASSIGNEE] }),
+  ]);
+  return {
+    names: [...new Set(names.map((n) => String(n ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'th')),
+    hasNone: noneCount > 0,
+  };
+}
+
 async function hiddenFromViewer(req, doc) {
   return Boolean(doc?.adminOnly) && !(await viewerIsAdmin(req));
 }
@@ -406,10 +432,15 @@ router.get('/', async (req, res) => {
       delete q.$or;
     }
 
-    const [docs, total, summaryTotal, statusCountRows, productionDepartmentRows] = await Promise.all([
+    // ?assignee=<ชื่อ> | __none__ → ตัวกรอง "คน" (ผู้รับผิดชอบ assignedTo.name) ทั้งชุดข้อมูล ไม่ใช่แค่หน้าที่โหลด
+    // เป็นเงื่อนไข AND เพิ่ม — แคบลงจากสิทธิ์/ตัวกรองเดิมเท่านั้น ผู้ใช้ทั่วไปใส่ชื่อคนอื่นก็ไม่เห็นงานเพิ่ม
+    const listQ = withAssigneeFilter(q, req.query.assignee);
+    // ?includeAssignees=true → รายชื่อผู้รับผิดชอบจากทั้งชุดที่ผู้ใช้เห็นได้ (ก่อนกรองคน) สำหรับ dropdown
+    const assigneesPromise = req.query.includeAssignees === 'true' ? assigneeOptions(q) : Promise.resolve(undefined);
+    const [docs, total, summaryTotal, statusCountRows, productionDepartmentRows, assignees] = await Promise.all([
       search
         ? Petition.aggregate([
-          { $match: { ...q, deletedAt: null } },
+          { $match: { ...listQ, deletedAt: null } },
           ...buildSearchRankingStages(search, {
             primary: ['petitionNo'],
             secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo', 'items.sampleId', 'items.itemNo', 'items.lotNo', 'items.sampleName', 'items.commonName'],
@@ -418,16 +449,17 @@ router.get('/', async (req, res) => {
           { $limit: limit },
         ]).then((rows) => rows.map((row) => Petition.hydrate(row)))
         // งานด่วน (priority = 1) ขึ้นก่อนเสมอ เพื่อไม่ให้ตกไปอยู่หน้าถัดไปของคิว
-        : Petition.find(q).sort({ priority: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit),
-      Petition.countDocuments(q),
-      Petition.countDocuments(summaryQ),
+        : Petition.find(listQ).sort({ priority: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+      Petition.countDocuments(listQ),
+      Petition.countDocuments(withAssigneeFilter(summaryQ, req.query.assignee)),
       Petition.aggregate([
-        { $match: summaryQ },
+        { $match: withAssigneeFilter(summaryQ, req.query.assignee) },
         { $group: { _id: '$status', count: { $sum: 1 } } },
       ]),
       productionOnly
         ? Petition.distinct('submittedBy.department', { 'submittedBy.department': PRODUCTION_PREFIX_RX, deletedAt: null })
         : Promise.resolve(null),
+      assigneesPromise,
     ]);
     const statusCounts = Object.fromEntries(statusCountRows.map((row) => [row._id, row.count]));
     const submitterDepartments = productionDepartmentRows
@@ -444,7 +476,7 @@ router.get('/', async (req, res) => {
       items.push(doc.toObject());
     }
     if (req.query.awaitingLabApproval === 'true') await annotateLabHeadTesters(items);
-    res.json({ items, total, page, limit, summaryTotal, statusCounts, submitterDepartments });
+    res.json({ items, total, page, limit, summaryTotal, statusCounts, submitterDepartments, ...(assignees ? { assignees } : {}) });
   } catch (err) {
     res.status(500).json({ error: { message: err.message } });
   }
@@ -2520,3 +2552,5 @@ router.delete('/:id', async (req, res) => {
 
 module.exports = router;
 module.exports.latestDeliverableRevision = latestDeliverableRevision;
+module.exports.withAssigneeFilter = withAssigneeFilter;
+module.exports.assigneeCondition = assigneeCondition;

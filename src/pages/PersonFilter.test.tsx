@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   parameters: [{ _id: 'lab', name: 'Lab test', scope: 'lab', applyAll: true, valueFields: [] }] as ParameterItem[],
   refresh: vi.fn(),
   push: vi.fn(),
+  listParams: [] as Array<Record<string, unknown>>,
+  serverAssignees: undefined as { names: string[]; hasNone: boolean } | undefined,
 }));
 
 vi.mock('@/components/lis/AppLayout', () => ({
@@ -36,9 +38,20 @@ vi.mock('@/components/petition/LabScanAcceptModal', () => ({
   default: ({ open }: { open: boolean }) => open ? <div role="dialog">รับตัวอย่าง Lab</div> : null,
 }));
 vi.mock('@/hooks/usePetition', () => ({
-  usePetitionList: (params: { status?: string }) => {
-    const items = mocks.items.filter((petition) => !params.status || params.status.split(',').includes(petition.status));
-    return { data: { items, total: items.length }, loading: false, error: null, refresh: mocks.refresh };
+  usePetitionList: (params: { status?: string; assignee?: string; includeAssignees?: boolean }) => {
+    mocks.listParams.push(params);
+    // จำลอง server: กรอง ?assignee= ทั้งชุด และคืนรายชื่อทั้งชุดเมื่อขอ includeAssignees
+    const items = mocks.items
+      .filter((petition) => !params.status || params.status.split(',').includes(petition.status))
+      .filter((petition) => !params.assignee || (params.assignee === '__none__' ? !petition.assignedTo?.name : petition.assignedTo?.name === params.assignee));
+    const all = mocks.items.filter((petition) => !params.status || params.status.split(',').includes(petition.status));
+    const assignees = params.includeAssignees
+      ? mocks.serverAssignees ?? {
+        names: [...new Set(all.map((p) => p.assignedTo?.name).filter((n): n is string => !!n))],
+        hasNone: all.some((p) => !p.assignedTo?.name),
+      }
+      : undefined;
+    return { data: { items, total: items.length, assignees }, loading: false, error: null, refresh: mocks.refresh };
   },
   usePetitionAuditLogList: () => ({
     data: { items: mocks.logs, total: 60 }, loading: false, error: null, refresh: mocks.refresh,
@@ -106,6 +119,8 @@ beforeEach(() => {
   mocks.user = { employeeId: 'E1', name: 'Reviewer', roles: ['admin'] };
   mocks.groups = new Map();
   mocks.parameters = [{ _id: 'lab', name: 'Lab test', scope: 'lab', applyAll: true, valueFields: [] }];
+  mocks.listParams = [];
+  mocks.serverAssignees = undefined;
 });
 afterEach(cleanup);
 
@@ -139,11 +154,29 @@ describe('Lab testing person filter', () => {
     expect(screen.getByRole('tab', { name: /ดำเนินการของคนอื่น \(1\)/ })).toBeInTheDocument();
   });
 
+  it('ส่งตัวกรองคนไป server ทั้งชุด และรายชื่อมาจากทั้งชุด (รวมคนที่ไม่อยู่ในหน้าที่โหลด)', async () => {
+    mocks.serverAssignees = { names: ['สมชาย', 'อนันต์', 'ประยุทธ'], hasNone: true };
+    renderPage(<LabTestingPage />);
+    await screen.findByRole('tab', { name: /ดำเนินการของคนอื่น \(4\)/ });
+    expect(mocks.listParams.some((p) => p.includeAssignees === true && p.status === 'sampleSent,pendingReview,inProgress,success')).toBe(true);
+    expect(await personOptionNames()).toEqual(['ทุกคน', 'ประยุทธ', 'สมชาย', 'อนันต์', 'ยังไม่มีผู้รับ']);
+
+    await pickPerson('ประยุทธ');
+    await waitFor(() => expect(mocks.listParams.filter((p) => p.includeAssignees).at(-1)?.assignee).toBe('ประยุทธ'));
+    expect(mocks.listParams.filter((p) => p.includeAssignees).at(-1)).toMatchObject({ assignee: 'ประยุทธ', page: 1 });
+    await waitFor(() => expect(screen.queryByText('โดย สมชาย')).not.toBeInTheDocument());
+
+    await pickPerson('ยังไม่มีผู้รับ');
+    await waitFor(() => expect(mocks.listParams.filter((p) => p.includeAssignees).at(-1)?.assignee).toBe('__none__'));
+  });
+
   it('is hidden for analysts who only see their own work', async () => {
     mocks.user = { employeeId: 'สมชาย', name: 'สมชาย', roles: ['lab-analyze'] };
     renderPage(<LabTestingPage />);
     await waitFor(() => expect(screen.getByPlaceholderText(/ค้นหาเลข/)).toBeInTheDocument());
     expect(screen.queryByRole('combobox', { name: 'กรองตามคน' })).not.toBeInTheDocument();
+    // ผู้ใช้ทั่วไปไม่ส่ง assignee/includeAssignees — server กรองตามสิทธิ์ตัวเองเหมือนเดิม
+    expect(mocks.listParams.every((p) => p.assignee === undefined && !p.includeAssignees)).toBe(true);
   });
 });
 

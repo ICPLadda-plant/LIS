@@ -61,7 +61,7 @@ import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
 import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
 import { buildSubstanceGroups } from '@/lib/labSubstanceGroups';
 import { itemAssignees } from '@/lib/substanceAssignment';
-import { matchesPerson, personOptions } from '@/lib/personFilter';
+import { matchesPerson, mergePersonOptions, personOptions } from '@/lib/personFilter';
 
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
 const LAB_PAGE_SIZE = 50;
@@ -157,6 +157,9 @@ export default function LabTestingPage() {
     assignedToEmployeeId,
     assignedToNames,
     labPending: true,
+    // ตัวกรอง "คน" กรองฝั่ง server ทั้งชุด (หน้า Lab แบ่งหน้า) — server เพิ่มเงื่อนไขแบบ AND จึงไม่ขยายสิทธิ์
+    assignee: isFullAccess ? person || undefined : undefined,
+    includeAssignees: isFullAccess,
     page,
     limit: LAB_PAGE_SIZE,
   });
@@ -263,7 +266,9 @@ export default function LabTestingPage() {
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
   const assigneeName = (p: Petition) => p.assignedTo?.name;
-  const personFilter = isFullAccess ? personOptions(scopedPetitions, assigneeName) : null;
+  // รายชื่อมาจากทั้งชุดที่ server เห็น (ไม่ใช่แค่หน้าที่โหลด) รวมคำร้องเฉพาะ Admin ที่ดึงแยก
+  const personFilter = isFullAccess ? mergePersonOptions(data?.assignees, personOptions(scopedPetitions, assigneeName), person) : null;
+  // รายการหลักกรองฝั่ง server แล้ว; กรองซ้ำเพื่อครอบคำร้องเฉพาะ Admin ที่ดึงแยก
   const allPetitions = isFullAccess
     ? scopedPetitions.filter((p) => matchesPerson(p, person, assigneeName))
     : scopedPetitions;
