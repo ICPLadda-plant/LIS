@@ -18,7 +18,7 @@ const StandardTime = require('../models/StandardTime');
 const LabFreeAssign = require('../models/LabFreeAssign');
 const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } = require('../lib/petitionStatusLog');
 const { isLabAwaitingSgConfirmation, labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
-const { refreshLabExpected } = require('../lib/petitionEstimate');
+const { refreshLabExpected, isLabRecheckPending } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
@@ -1897,7 +1897,7 @@ function invalidGroupKeys(doc, keys) {
   });
 }
 
-async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor, force = false, note }) {
+async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor, force = false, note, clearStartOnMove = false }) {
   const keys = [...new Set(groupKeys.map((k) => String(k)))];
   const all = [...new Set([...allGroupKeys, ...keys].map((k) => String(k)))];
   const now = new Date();
@@ -1933,7 +1933,7 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
   }
   // คนเดิมได้กลุ่มเดิมซ้ำ: คง acceptedAt/assignedAt เดิมไว้ (ไม่ล้างสถานะเริ่มงาน)
   // คนเดิมได้กลุ่มเดิมซ้ำ (key ตรงหรือ key เก่าที่ครอบ): คง acceptedAt/assignedAt เดิมไว้ใน entry ใหม่ (ไม่ล้างสถานะเริ่มงาน)
-  const keepStartedFor = (k) => replaced.find((e) => e.employeeId === targetId && e.acceptedAt && (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
+  const keepStartedFor = (k) => clearStartOnMove ? undefined : replaced.find((e) => e.employeeId === targetId && e.acceptedAt && (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
   const nextFor = new Map(keys.map((k) => {
     const prev = keepStartedFor(k);
     return [k, prev ? { ...prev, groupKey: k } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)];
@@ -2042,20 +2042,24 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
     if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
+    const recheck = isLabRecheckPending(doc);
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length > 0) {
       const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
       const invalidKey = invalidGroupKeys(doc, [...groupKeys, ...allGroupKeys]);
       if (invalidKey.length) return badRequest(res, `ไม่พบรายการ ${invalidKey[0]} ในคำร้องนี้`);
+      // Re-check ที่ยังไม่ออกผล: หัวหน้าเปลี่ยนผู้รับได้แม้เริ่มงานแล้ว (ผู้ใช้ยืนยัน) — ผู้รับใหม่ต้องกดเริ่มงานเอง
       await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
         actor: user.name || user.email,
+        force: recheck,
+        clearStartOnMove: recheck,
       });
     } else {
       // มอบหมายทั้งใบ: ห้ามเปลี่ยนคนเมื่อผู้รับเดิมเริ่มงานแล้ว
       const target = String(employeeId).trim();
       const startedOther = (doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId && doc.assignedTo.employeeId !== target)
         || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== target);
-      if (startedOther) {
+      if (startedOther && !recheck) {
         const who = (doc.assignedTo?.acceptedAt && doc.assignedTo.name) || (doc.substanceAssignments || []).find((e) => e.acceptedAt)?.name || 'ผู้รับงาน';
         return res.status(409).json({ error: { message: `${who} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
       }

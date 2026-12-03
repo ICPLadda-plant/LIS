@@ -166,5 +166,6 @@ module.exports = {
   computeLabExpected,
   resolveLabExpected,
   refreshLabExpected,
+  isLabRecheckPending,
   LAB_WORK_END_HOUR,
 };

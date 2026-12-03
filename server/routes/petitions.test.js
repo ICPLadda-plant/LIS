@@ -583,6 +583,58 @@ test('Security R3-4: assign คนเดิมด้วย key ใหม่ท�
   }
 });
 
+test('Recheck: งาน Re-check ที่เริ่มแล้ว เปลี่ยนผู้รับผ่าน /assign ได้ (200, ผู้รับใหม่ไม่มี acceptedAt); ไม่ใช่ Re-check → 409', async () => {
+  const originalFindOne = Petition.findOne;
+  const k1 = 's||x@@2026-12-03';
+  const k2 = 's||x@@2026-12-03$$1';
+  const make = (recheck) => {
+    const doc = new Petition({
+      petitionNo: 'P-2609-0016',
+      status: 'inProgress',
+      assignedTo: { employeeId: 'EA', name: 'A', acceptedAt: new Date('2026-12-03T02:00:00Z') },
+      substanceAssignments: [
+        { groupKey: k1, employeeId: 'EA', name: 'A', acceptedAt: new Date('2026-12-03T02:00:00Z') },
+        { groupKey: k2, employeeId: 'EC', name: 'C' },
+      ],
+      items: [{ seq: 1, sendToLab: true, sampleName: 'S', commonName: 'X' }],
+      ...(recheck ? { labRecheckRequestedAt: new Date(), labApprovedAt: new Date(Date.now() - 86400000) } : {}),
+    });
+    doc.save = async () => doc;
+    return doc;
+  };
+  try {
+    let doc = make(true);
+    Petition.findOne = async () => doc;
+    const group = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0016' }, body: { employeeId: 'EB', name: 'B', groupKeys: [k1], allGroupKeys: [k1, k2] }, headers,
+    }));
+    assert.equal(group.statusCode, 200, JSON.stringify(group.body));
+    const e1 = doc.substanceAssignments.find((e) => e.groupKey === k1);
+    assert.equal(e1.employeeId, 'EB');
+    assert.equal(e1.acceptedAt, undefined, 'ผู้รับใหม่ต้องกดเริ่มงานเอง');
+
+    doc = make(true);
+    const whole = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0016' }, body: { employeeId: 'EB', name: 'B' }, headers,
+    }));
+    assert.equal(whole.statusCode, 200, JSON.stringify(whole.body));
+    assert.equal(doc.assignedTo.employeeId, 'EB');
+    assert.ok(!doc.assignedTo.acceptedAt);
+
+    doc = make(false);
+    const blockedGroup = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0016' }, body: { employeeId: 'EB', name: 'B', groupKeys: [k1], allGroupKeys: [k1, k2] }, headers,
+    }));
+    assert.equal(blockedGroup.statusCode, 409);
+    const blockedWhole = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/assign', 'patch', {
+      params: { id: 'P-2609-0016' }, body: { employeeId: 'EB', name: 'B' }, headers,
+    }));
+    assert.equal(blockedWhole.statusCode, 409);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('Security F2: PATCH /:id ห้ามเขียน substanceAssignments / labCompletedSlips', async () => {
   for (const field of ['substanceAssignments', 'labCompletedSlips']) {
     const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id', 'patch', {
