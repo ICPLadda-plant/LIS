@@ -57,6 +57,11 @@ import { prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
 import { formatLabSampleNo, itemSubmissionNoText } from '@/lib/petitionSampler';
 import { isItemLabelPending } from '@/lib/labelReceipt';
+import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
+import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
+import { buildSubstanceGroups } from '@/lib/labSubstanceGroups';
+import { itemAssignees } from '@/lib/substanceAssignment';
+import { matchesPerson, mergePersonOptions, personOptions } from '@/lib/personFilter';
 
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
 const LAB_PAGE_SIZE = 50;
@@ -95,8 +100,10 @@ export default function LabTestingPage() {
   const [dept, setDept] = useState<PetitionDept | ''>('');
   const [sendDate, setSendDate] = useState('');
   const [page, setPage] = useState(1);
+  // ตัวกรอง "คน" = ผู้รับผิดชอบงาน (assignedTo) — เฉพาะผู้ที่เห็นงานคนอื่นได้
+  const [person, setPerson] = useState('');
   const [tab, setTab] = useState<'active' | 'others' | 'done'>('active');
-  useEffect(() => { setPage(1); }, [search, dept, tab]);
+  useEffect(() => { setPage(1); }, [search, dept, tab, person]);
   const [labParameters, setLabParameters] = useState<Awaited<ReturnType<typeof api.getParameters>>>([]);
   const [parametersLoaded, setParametersLoaded] = useState(false);
   const [parametersError, setParametersError] = useState(false);
@@ -144,12 +151,16 @@ export default function LabTestingPage() {
   }, []);
 
   const { data, loading, refresh } = usePetitionList({
-    status: 'sampleSent,pendingReview,inProgress,success',
+    // deliveringQC: รับทีละใบนำส่งไปแล้วบางป้าย สถานะยังไม่ขยับ แต่ป้ายที่รับแล้วต้องเริ่มงานได้
+    status: 'deliveringQC,sampleSent,pendingReview,inProgress,success',
     search,
     dept: dept || undefined,
     assignedToEmployeeId,
     assignedToNames,
     labPending: true,
+    // ตัวกรอง "คน" กรองฝั่ง server ทั้งชุด (หน้า Lab แบ่งหน้า) — server เพิ่มเงื่อนไขแบบ AND จึงไม่ขยายสิทธิ์
+    assignee: isFullAccess ? person || undefined : undefined,
+    includeAssignees: isFullAccess,
     page,
     limit: LAB_PAGE_SIZE,
   });
@@ -188,7 +199,8 @@ export default function LabTestingPage() {
   // คำร้องเฉพาะ Admin ถูกซ่อนจากรายการปกติ จึงดึงแยกมารวมให้ Admin กรอกผลได้
   const isAdmin = normalizeRoles(user).includes('admin');
   const { data: adminOnlyData, refresh: refreshAdminOnly } = usePetitionList({
-    status: 'sampleSent,pendingReview,inProgress,success',
+    // deliveringQC: รับทีละใบนำส่งไปแล้วบางป้าย สถานะยังไม่ขยับ แต่ป้ายที่รับแล้วต้องเริ่มงานได้
+    status: 'deliveringQC,sampleSent,pendingReview,inProgress,success',
     search,
     dept: dept || undefined,
     labPending: true,
@@ -243,9 +255,10 @@ export default function LabTestingPage() {
   const newestFirst = (a: SendDayPetition, b: SendDayPetition) =>
     (b.sendDayKey ?? petitionSendDayKey(b) ?? '').localeCompare(a.sendDayKey ?? petitionSendDayKey(a) ?? '')
     || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
-  const allPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
+  const scopedPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
     .flatMap(splitPetitionBySendDayAndLabLabel)
     .filter((p) => !isCardLabApproved(p))
+    .filter((p) => p.status !== 'deliveringQC' || labWorkReceived(p))
     // ตัวอย่างกลุ่มน้ำที่ QC ยังไม่ยืนยันค่า ถพ. ยังไม่ปล่อยมาให้ Lab
     .filter((p) => !isLabAwaitingSgConfirmation(p))
     .filter((p) => hasAssignableLabParameter(p, labParameters, groupMembership))
@@ -255,6 +268,13 @@ export default function LabTestingPage() {
     // ช่วงมอบหมายอิสระ งานที่ยังไม่รับตัวอย่างไปอยู่ในกล่อง "รอรับตัวอย่าง" แล้ว
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
+  const assigneeName = (p: Petition) => p.assignedTo?.name;
+  // รายชื่อมาจากทั้งชุดที่ server เห็น (ไม่ใช่แค่หน้าที่โหลด) รวมคำร้องเฉพาะ Admin ที่ดึงแยก
+  const personFilter = isFullAccess ? mergePersonOptions(data?.assignees, personOptions(scopedPetitions, assigneeName), person) : null;
+  // รายการหลักกรองฝั่ง server แล้ว; กรองซ้ำเพื่อครอบคำร้องเฉพาะ Admin ที่ดึงแยก
+  const allPetitions = isFullAccess
+    ? scopedPetitions.filter((p) => matchesPerson(p, person, assigneeName))
+    : scopedPetitions;
   const doneCount = allPetitions.filter((p) => isCardLabSaved(p)).length;
   const isLabHead = isFullAccess;
   const isMine = (p: Petition) => isPetitionAssignee(p, user);
@@ -269,6 +289,53 @@ export default function LabTestingPage() {
   });
 
   const [abnormalMap, setAbnormalMap] = useState<Record<string, boolean>>({});
+
+  // หัวหน้า Lab/admin เปลี่ยนผู้รับงานของการ์ดนี้ได้ (แม้เริ่มงานแล้ว) จนกว่าจะบันทึกผล — กรณีมอบหมายผิดคน
+  const { commonNameToSlots } = useLabMethodSlots();
+  const [reassignTarget, setReassignTarget] = useState<SendDayPetition | null>(null);
+  const [reassignEmployeeId, setReassignEmployeeId] = useState('');
+  const [reassignSaving, setReassignSaving] = useState(false);
+  const [assigneeOptions, setAssigneeOptions] = useState<{ employeeId: string; name: string; department?: string; position?: string }[]>([]);
+  useEffect(() => {
+    if (!reassignTarget) return;
+    let alive = true;
+    api.get<{ employeeId: string; name: string; department?: string; position?: string }[]>(reassignTarget.adminOnly ? '/employees/admin-assignees' : '/employees/assignees')
+      .then((res) => { if (alive) setAssigneeOptions(res.data.data ?? []); })
+      .catch(() => toast.error('โหลดรายชื่อเจ้าหน้าที่ไม่สำเร็จ'));
+    return () => { alive = false; };
+  }, [reassignTarget]);
+  const canReassign = (p: Petition) => isFullAccess && !isCardLabSaved(p) && !p.labCompletedAt && (!!p.assignedTo || !!p.substanceAssignments?.length);
+  // การ์ดแยกตามวันส่ง/เลข L มีรายการไม่ครบ — ต้องหา groupKey จากคำร้องเต็ม ไม่งั้นไม่ตรงกับ key ที่ assign ไว้
+  const fullPetitionOf = (p: Petition): Petition => [...(data?.items ?? []), ...(adminOnlyData?.items ?? [])].find((x) => x._id === p._id) ?? p;
+  const cardAssigneeNames = (p: Petition) => {
+    const full = fullPetitionOf(p);
+    return [...new Set(labItemsFor(p).flatMap((item) => itemAssignees(full, item).map((e) => e.name)))].join(', ');
+  };
+  async function saveReassign() {
+    const card = reassignTarget;
+    const employee = assigneeOptions.find((e) => e.employeeId === reassignEmployeeId);
+    if (!card || !employee || reassignSaving) return;
+    const full = [...(data?.items ?? []), ...(adminOnlyData?.items ?? [])].find((x) => x._id === card._id) ?? card;
+    const allGroups = buildSubstanceGroups(full, commonNameToSlots, { labOnly: true });
+    const cardSeqs = new Set(labItemsFor(card).map((item) => item.seq));
+    const groupKeys = allGroups.filter((g) => g.items.some((item) => cardSeqs.has(item.seq))).map((g) => g.groupKey);
+    if (!groupKeys.length) { toast.error('ไม่พบรายการที่จะเปลี่ยนผู้รับงาน'); return; }
+    setReassignSaving(true);
+    try {
+      await api.patch<Petition>(`/petitions/${card._id}/reassign`, {
+        employeeId: employee.employeeId, name: employee.name, department: employee.department, position: employee.position,
+        groupKeys, allGroupKeys: allGroups.map((g) => g.groupKey),
+      });
+      toast.success(`เปลี่ยนผู้รับงาน ${card.labLabelKey || card.petitionNo} เป็น ${employee.name} แล้ว`);
+      setReassignTarget(null);
+      refresh();
+      if (isAdmin) refreshAdminOnly();
+    } catch (err: unknown) {
+      toast.error((err as Error)?.message || 'เปลี่ยนผู้รับงานไม่สำเร็จ กรุณาลองใหม่');
+    } finally {
+      setReassignSaving(false);
+    }
+  }
   // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
   const canChangeMachines = (p: Petition) =>
     isLabWorkAccepted(p) && !isCardLabSaved(p) && labWorkReceived(p)
@@ -424,7 +491,7 @@ export default function LabTestingPage() {
               )}
             </div>
             <div className="text-xs text-grey-500 mt-0.5">
-              โดย {p.assignedTo?.name ?? '-'}
+              โดย {cardAssigneeNames(p) || p.assignedTo?.name || '-'}
             </div>
             {p.sendDayKey && (
               <div className="text-xs text-muted-foreground mt-0.5">วันที่ส่ง {formatSendDayKey(p.sendDayKey)}</div>
@@ -558,6 +625,19 @@ export default function LabTestingPage() {
                 ยกเลิกการรับ
               </Button>
             )}
+            {canReassign(p) && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setReassignEmployeeId('');
+                  setReassignTarget(p);
+                }}
+              >
+                เปลี่ยนผู้รับงาน
+              </Button>
+            )}
             {canChangeMachines(p) && (
               <Button
                 size="sm"
@@ -645,6 +725,30 @@ export default function LabTestingPage() {
           />
         )}
 
+        <Dialog open={!!reassignTarget} onOpenChange={(open) => { if (!open) setReassignTarget(null); }}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>เปลี่ยนผู้รับงาน{reassignTarget ? ` — ${reassignTarget.labLabelKey || reassignTarget.petitionNo}` : ''}</DialogTitle>
+            </DialogHeader>
+            <div className="space-y-3 text-sm">
+              {reassignTarget && <div className="text-muted-foreground">ผู้รับงานปัจจุบัน: {cardAssigneeNames(reassignTarget) || '-'}</div>}
+              <Select value={reassignEmployeeId} onValueChange={setReassignEmployeeId}>
+                <SelectTrigger aria-label="เลือกผู้รับงานใหม่"><SelectValue placeholder="เลือกผู้รับงานใหม่" /></SelectTrigger>
+                <SelectContent>
+                  {assigneeOptions.map((e) => <SelectItem key={e.employeeId} value={e.employeeId}>{e.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <div className="text-muted-foreground">ผู้รับงานใหม่ต้องกดเริ่มงานเอง ค่าที่กรอกไว้แล้วยังอยู่</div>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setReassignTarget(null)} disabled={reassignSaving}>ยกเลิก</Button>
+              <Button type="button" onClick={() => void saveReassign()} disabled={reassignSaving || !reassignEmployeeId}>
+                {reassignSaving ? 'กำลังบันทึก...' : 'บันทึก'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
         <Dialog open={!!editTarget} onOpenChange={(open) => { if (!open) setEditTarget(null); }}>
           <DialogContent>
             <DialogHeader>
@@ -711,6 +815,9 @@ export default function LabTestingPage() {
                 <SelectItem value="fg">{PETITION_DEPT_LABELS.fg}</SelectItem>
               </SelectContent>
             </Select>
+            {personFilter && (
+              <PersonFilterSelect value={person} onChange={setPerson} names={personFilter.names} hasNone={personFilter.hasNone} />
+            )}
             </>
           }
         />

@@ -38,6 +38,10 @@ const listeners = new Set<(v: number) => void>();
 // กดล้างค่าที่ก้อนหนึ่ง → ทุกก้อนในคำขอ/พารามิเตอร์เดียวกันหยุดเติมช่องนั้น (เทียบ storageKey ส่วนคำขอ)
 const clearedListeners = new Set<(storageKey: string, keys: string[]) => void>();
 const groupOf = (storageKey: string) => storageKey.split(":", 1)[0];
+// ค่าจากเซิร์ฟเวอร์ที่ทุกก้อนบนหน้าใช้ร่วมกัน: กดล้างค่าที่ก้อนหนึ่งต้องลบค่านั้นออกจากทุกก้อน
+// ไม่งั้นก้อนอื่นยังถือค่าเก่าไว้ แล้วพอพิมพ์ช่องไหน (version เปลี่ยน) จะเติมค่าเดิมกลับมา
+const serverListeners = new Set<(update: (current: Daily | null) => Daily | null) => void>();
+const updateServer = (update: (current: Daily | null) => Daily | null) => serverListeners.forEach((fn) => fn(update));
 function remember(label: string, substance: string, value: string, isArea: boolean) {
   if (local.day !== todayKey()) { local.day = todayKey(); local.slots = {}; }
   const slot = (local.slots[label] ??= { bySubstance: {} });
@@ -81,6 +85,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
 
   useEffect(() => {
     listeners.add(setVersion);
+    serverListeners.add(setServer);
     const onCleared = (from: string, cleared: string[]) => {
       if (!storageKey || from === storageKey || groupOf(from) !== groupOf(storageKey)) return;
       cleared.forEach((key) => filledRef.current.add(key));
@@ -88,7 +93,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     };
     clearedListeners.add(onCleared);
     api.getDailyCalibration().catch(() => ({} as Daily)).then((d) => setServer(d ?? {}));
-    return () => { listeners.delete(setVersion); clearedListeners.delete(onCleared); };
+    return () => { listeners.delete(setVersion); serverListeners.delete(setServer); clearedListeners.delete(onCleared); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -162,10 +167,10 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     const [petitionId, ...rest] = (storageKey ?? "").split(":");
     if (entries.length) {
       void api.clearDailyCalibration({ entries, commonName, petitionId: petitionId || undefined, itemSeq: Number(rest[0]) || undefined })
-        .then(() => api.getDailyCalibration()).then((d) => setServer(d ?? {})).catch(() => {});
+        .then(() => api.getDailyCalibration()).then((d) => updateServer(() => d ?? {})).catch(() => {});
     }
-    // ค่าเดียวกันที่โหลดไว้จาก server ห้ามเติมอีกระหว่างรอบันทึก
-    setServer((current) => {
+    // ค่าเดียวกันที่โหลดไว้จาก server ห้ามเติมอีกระหว่างรอบันทึก (ทุกก้อนบนหน้า)
+    updateServer((current) => {
       if (!current) return current;
       const next: Daily = { ...current };
       entries.forEach(({ key, value }) => {

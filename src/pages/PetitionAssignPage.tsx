@@ -33,6 +33,7 @@ import { hasLabTrack } from '@/lib/statusBadge';
 import { shouldSendItemToLab } from '@/lib/petitionRouting';
 import { itemSubmissionNoText } from '@/lib/petitionSampler';
 import { isLabRecheckPending, isLabWorkAccepted, labAssignBoardStatusBadge, labReceivedAt } from '@/lib/receiveStatus';
+import { anyGroupStarted, groupAssignee, groupDayKey, isGroupStarted } from '@/lib/assignmentStart';
 
 const createdTime = (p: Petition) => Date.parse(p.createdAt) || 0;
 
@@ -360,6 +361,13 @@ export default function PetitionAssignPage() {
       refreshPetitions();
       return true;
     } catch (err) {
+      const apiErr = err as { status?: number; response?: { data?: { error?: { code?: string } } } };
+      if (apiErr?.status === 409 && apiErr.response?.data?.error?.code === 'ASSIGNMENT_STARTED') {
+        // ผู้รับเดิมเริ่มงานแล้ว: server ไม่ย้าย — โหลดใหม่ให้การ์ดอยู่ที่เดิม
+        toast.error(`${err instanceof Error ? err.message : 'เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้'} (การ์ดกลับไปที่เดิมแล้ว)`);
+        refreshPetitions();
+        return false;
+      }
       toast.error(err instanceof Error ? err.message : 'บันทึก assignment ไม่สำเร็จ');
       if (claim) refreshPetitions();
       return false;
@@ -400,11 +408,20 @@ export default function PetitionAssignPage() {
     void assignPetition(petition, selfEmployee?.employeeId ?? '', true);
   }
 
+  // กลุ่มที่จะถูกคืนเริ่มงานแล้วหรือยัง (ตรวจรายกลุ่ม กติกาเดียวกับ server) — ไม่ระบุคน = ทั้งใบ
+  function returningStarted(petition: Petition, fromEmployeeId?: string, keys?: string[]) {
+    const all = groupsByPetition.get(petition._id) ?? [];
+    const scope = fromEmployeeId ? groupsForEmployee(petition, all, fromEmployeeId) : all;
+    const groups = keys?.length ? scope.filter((g) => keys.includes(g.groupKey)) : scope;
+    return groups.some((g) => isGroupStarted(petition, g.groupKey)) || (!fromEmployeeId && anyGroupStarted(petition));
+  }
+
   async function unassignPetition(petitionId: string, fromEmployeeId?: string) {
     const petition = allPetitions.find((p) => p._id === petitionId);
     if (!petition?.assignedTo) return;
-    if (petition.assignedTo.acceptedAt) {
-      toast.error(`${petition.assignedTo.name} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`);
+    if (returningStarted(petition, fromEmployeeId)) {
+      const who = (fromEmployeeId && resolveEmployee(fromEmployeeId)?.name) || petition.assignedTo.name;
+      toast.error(`${who} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`);
       return;
     }
     setSavingId(petition._id);
@@ -415,6 +432,8 @@ export default function PetitionAssignPage() {
       refreshPetitions();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'ยกเลิกการมอบหมายไม่สำเร็จ');
+      // 409 ASSIGNMENT_STARTED: สถานะบนจอเก่า — โหลดใหม่ให้การ์ดกลับที่เดิม
+      if ((err as { status?: number })?.status === 409) refreshPetitions();
     } finally {
       setSavingId(null);
     }
@@ -583,6 +602,7 @@ export default function PetitionAssignPage() {
             <div className="mt-3">
               <AssignBoard
                 petitions={visiblePetitions}
+                todayKey={todayKey}
                 loading={boardLoading}
                 employees={employees}
                 groupsByPetition={groupsByPetition}
@@ -593,6 +613,7 @@ export default function PetitionAssignPage() {
                 canClaim={canClaim}
                 onDropPetition={handleDropPetition}
                 onUnassignPetition={unassignPetition}
+                isReturnLocked={returningStarted}
                 onClaimPetition={handleClaimPetition}
                 onPetitionClick={(id) => navigate(`/petition/${id}`)}
                 openCardOnClick={isAdmin}
@@ -612,6 +633,8 @@ export default function PetitionAssignPage() {
 
 interface AssignBoardProps {
   petitions: Petition[];
+  /** วันนี้ (Asia/Bangkok, YYYY-MM-DD) — เปลี่ยนวันแล้วงานพรุ่งนี้ย้ายมา tab วันนี้เอง */
+  todayKey: string;
   loading: boolean;
   employees: EmployeeAssignee[];
   groupsByPetition: Map<string, SubstanceGroup[]>;
@@ -623,6 +646,8 @@ interface AssignBoardProps {
   canClaim: boolean;
   onDropPetition: (petitionId: string, employeeId: string, groupKeys?: string[]) => void;
   onUnassignPetition: (petitionId: string, fromEmployeeId?: string) => void;
+  /** กลุ่มของคนนี้ (หรือเฉพาะ keys) เริ่มงานแล้ว → คืนไปรอมอบหมายไม่ได้ */
+  isReturnLocked: (petition: Petition, fromEmployeeId?: string, keys?: string[]) => boolean;
   onClaimPetition: (petitionId: string) => void;
   onPetitionClick: (id: string) => void;
   /** admin กดที่ตัวการ์ดเพื่อเปิดคำร้องได้ */
@@ -638,6 +663,7 @@ interface BoardColumn {
 
 function AssignBoard({
   petitions,
+  todayKey,
   loading,
   employees,
   groupsByPetition,
@@ -648,6 +674,7 @@ function AssignBoard({
   canClaim,
   onDropPetition,
   onUnassignPetition,
+  isReturnLocked,
   onClaimPetition,
   onPetitionClick,
   openCardOnClick = false,
@@ -732,7 +759,7 @@ function AssignBoard({
             {c.name}
           </Button>
         ))}
-        {picking?.from && petition.assignedTo && !petition.assignedTo.acceptedAt && (
+        {picking?.from && petition.assignedTo && !isReturnLocked(petition, picking.from, picking.keys) && (
           <Button
             size="sm"
             variant="outline"
@@ -758,22 +785,24 @@ function AssignBoard({
     () => sortAssignQueue(petitions.filter((p) => isInAssignPool(p, groupsByPetition.get(p._id) ?? []))),
     [petitions, groupsByPetition],
   );
-  // แบ่ง tab ตามวันที่ส่งของแต่ละการ์ด (การ์ดแยกตามวันส่ง): วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
-  const [poolTab, setPoolTab] = useState<'today' | 'tomorrow' | 'overdue'>('today');
+  // แบ่งทั้งบอร์ด (งานรอมอบหมาย + คอลัมน์เจ้าหน้าที่) ตามวันส่งของแต่ละการ์ด/ใบนำส่ง: วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
+  const [poolTab, setPoolTab] = useState<BoardTab>('today');
+  const tabOfCard = (petition: Petition, groups: SubstanceGroup[]): BoardTab => {
+    const day = cardSendDay(petition, groups);
+    if (day && day > todayKey) return 'tomorrow';
+    if (day && day < todayKey) return 'overdue';
+    return 'today';
+  };
   const poolByTab = useMemo(() => {
-    const todayKey = bangkokDayKey(new Date());
     const tabs = { today: [] as PoolCard[], tomorrow: [] as PoolCard[], overdue: [] as PoolCard[] };
     unassigned.forEach((petition) => {
       splitGroupsByDay(unassignedGroups(petition, groupsByPetition.get(petition._id) ?? [])).forEach(({ dayKey, groups }) => {
-        const day = groups.map((g) => g.dayKey).filter((d): d is string => Boolean(d)).sort()[0] ?? petitionSendDayKey(petition);
-        const card = { petition, dayKey, groups };
-        if (day && day > todayKey) tabs.tomorrow.push(card);
-        else if (day && day < todayKey) tabs.overdue.push(card);
-        else tabs.today.push(card);
+        tabs[tabOfCard(petition, groups)].push({ petition, dayKey, groups });
       });
     });
     return tabs;
-  }, [unassigned, groupsByPetition]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unassigned, groupsByPetition, todayKey]);
   const readyToAssign = poolByTab[poolTab];
 
   const renderPoolCard = ({ petition, dayKey, groups }: PoolCard) => (
@@ -808,6 +837,29 @@ function AssignBoard({
     });
     return map;
   }, [petitions]);
+
+  // การ์ดในคอลัมน์เจ้าหน้าที่ แยกตามวันส่ง แล้วกรองตาม tab — tab ค้างแสดงเฉพาะงานที่ยังไม่เริ่ม (Recheck แสดงเหมือนเดิม)
+  const assignedCardsByEmployee = useMemo(() => {
+    const out = new Map<string, Record<BoardTab, PoolCard[]>>();
+    assignedByEmployee.forEach((list, employeeId) => {
+      const tabs: Record<BoardTab, PoolCard[]> = { today: [], tomorrow: [], overdue: [] };
+      list.forEach((petition) => {
+        // เจ้าของการ์ด = groupAssignee ของแต่ละกลุ่ม (กติกาเดียวกับ server) ไม่ใช่ผู้รับหลักของทั้งใบ
+        const owned = (groupsByPetition.get(petition._id) ?? []).filter((g) => groupAssignee(petition, g.groupKey)?.employeeId === employeeId);
+        splitGroupsByDay(owned).forEach(({ dayKey, groups }) => {
+          if (groups.length === 0) return;
+          const tab = tabOfCard(petition, groups);
+          if (tab === 'overdue' && !isLabRecheckPending(petition) && isCardStarted(petition, groups)) return;
+          tabs[tab].push({ petition, dayKey, groups });
+        });
+      });
+      out.set(employeeId, tabs);
+    });
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [assignedByEmployee, groupsByPetition, todayKey]);
+  const boardCount = (tab: BoardTab) => poolByTab[tab].length
+    + [...assignedCardsByEmployee.values()].reduce((sum, tabs) => sum + tabs[tab].length, 0);
 
   // Columns = every assignable employee, plus any employee that already has an
   // assignment here but is missing from the current staff list (kept visible).
@@ -858,7 +910,7 @@ function AssignBoard({
 
   // งานที่มอบหมายแล้วแต่เจ้าหน้าที่ยังไม่กดรับ ลากกลับมาที่ "งานรอมอบหมาย" ได้
   const draggingAssigned = draggingId
-    ? petitions.find((p) => p._id === draggingId && dragMeta.from && p.assignedTo && !p.assignedTo.acceptedAt)
+    ? petitions.find((p) => p._id === draggingId && dragMeta.from && p.assignedTo && !isReturnLocked(p, dragMeta.from, dragMeta.keys ?? undefined))
     : undefined;
 
   if (loading) {
@@ -899,14 +951,14 @@ function AssignBoard({
           <Inbox className="h-4 w-4 text-muted-foreground" />
           <span className="text-sm font-semibold text-foreground">งานรอมอบหมาย</span>
           <Badge variant="gray-soft" className="ml-auto font-normal">
-            {unassigned.length}
+            {readyToAssign.length}
           </Badge>
         </div>
         <Tabs value={poolTab} onValueChange={(v) => setPoolTab(v as typeof poolTab)} className="mb-2">
           <TabsList className="grid w-full grid-cols-3">
-            <TabsTrigger value="today" className="text-xs">วันนี้ ({poolByTab.today.length})</TabsTrigger>
-            <TabsTrigger value="tomorrow" className="text-xs">พรุ่งนี้ ({poolByTab.tomorrow.length})</TabsTrigger>
-            <TabsTrigger value="overdue" className="text-xs">ค้าง ({poolByTab.overdue.length})</TabsTrigger>
+            <TabsTrigger value="today" className="text-xs">วันนี้ ({boardCount('today')})</TabsTrigger>
+            <TabsTrigger value="tomorrow" className="text-xs">พรุ่งนี้ ({boardCount('tomorrow')})</TabsTrigger>
+            <TabsTrigger value="overdue" className="text-xs">ค้าง ({boardCount('overdue')})</TabsTrigger>
           </TabsList>
         </Tabs>
         <div className="max-h-[72vh] space-y-2 overflow-y-auto pr-0.5">
@@ -928,7 +980,7 @@ function AssignBoard({
           </div>
         ) : (
           columns.map((col) => {
-            const assigned = assignedByEmployee.get(col.employeeId) ?? [];
+            const assigned = assignedCardsByEmployee.get(col.employeeId)?.[poolTab] ?? [];
             const isOver = overEmployee === col.employeeId;
             return (
               <div
@@ -981,9 +1033,10 @@ function AssignBoard({
                       {canAssign ? (isTouch ? 'แตะการ์ดงานเพื่อเลือกคน' : 'ลากงานมาวางที่นี่') : 'ยังไม่มีงาน'}
                     </div>
                   ) : (
-                    assigned.flatMap((petition) => splitGroupsByDay(
-                      groupsForEmployee(petition, groupsByPetition.get(petition._id) ?? [], col.employeeId),
-                    ).map(({ dayKey, groups }) => (
+                    assigned.map(({ petition, dayKey, groups }) => {
+                      // เริ่มงานแล้วลากเปลี่ยนคนไม่ได้ (server ปฏิเสธ 409) — Recheck ทำงานเหมือนเดิม
+                      const locked = !isLabRecheckPending(petition) && isCardStarted(petition, groups);
+                      return (
                       <PetitionCard
                         key={`${petition._id}-${dayKey ?? 'all'}`}
                         petition={petition}
@@ -992,16 +1045,18 @@ function AssignBoard({
                         methodByCode={methodByCode}
                         methodsLoading={methodsLoading}
                         dragging={draggingId === petition._id}
-                        canDragRole={canAssign}
+                        canDragRole={canAssign && !locked}
+                        startedLock={canAssign && locked}
                         onDragStart={() => startDrag(petition, col.employeeId, dayKey ? groups.map((g) => g.groupKey) : null)}
                         onGroupDragStart={(key) => startDrag(petition, col.employeeId, [key])}
                         onDragEnd={endDrag}
                         onClick={() => onPetitionClick(petition._id)}
                         openOnCardClick={openCardOnClick}
                         assigned
-                        {...touchProps(petition, col.employeeId, dayKey ? groups.map((g) => g.groupKey) : undefined)}
+                        {...(locked ? {} : touchProps(petition, col.employeeId, dayKey ? groups.map((g) => g.groupKey) : undefined))}
                       />
-                    )))
+                      );
+                    })
                   )}
                 </div>
               </div>
@@ -1011,6 +1066,19 @@ function AssignBoard({
       </div>
     </div>
   );
+}
+
+type BoardTab = 'today' | 'tomorrow' | 'overdue';
+
+/** วันส่งของการ์ด (ใบนำส่ง/กลุ่ม): วันแรกสุดจาก groupKey (@@YYYY-MM-DD) ไม่มีให้ใช้วันส่งของคำร้อง */
+function cardSendDay(petition: Petition, groups: SubstanceGroup[]): string | null {
+  const days = groups.map((g) => g.dayKey ?? groupDayKey(g.groupKey)).filter((d): d is string => Boolean(d)).sort();
+  return days[0] ?? petitionSendDayKey(petition) ?? null;
+}
+
+/** การ์ดเริ่มงานแล้ว = มีกลุ่มใดเริ่มงานแล้ว (กติกาเดียวกับ server) */
+function isCardStarted(petition: Petition, groups: SubstanceGroup[]): boolean {
+  return groups.some((g) => isGroupStarted(petition, g.groupKey));
 }
 
 // คำร้องที่ตัวอย่างส่งคนละวัน / คนละเลข L แยกเป็นการ์ดละวัน-เลข L (กลุ่มไม่มี dayKey/labLabel = การ์ดเดียวเหมือนเดิม)
@@ -1047,6 +1115,8 @@ interface PetitionCardProps {
   assigned?: boolean;
   /** อุปกรณ์จอสัมผัส: แตะการ์ดเพื่อเปิดรายชื่อแทนการลาก */
   touchPick?: boolean;
+  /** ผู้รับกดเริ่มงานแล้ว: ลากเปลี่ยนคนไม่ได้ แสดงป้ายบอกเหตุผล */
+  startedLock?: boolean;
   onTap?: () => void;
 }
 
@@ -1067,6 +1137,7 @@ function PetitionCard({
   assigned,
   touchPick = false,
   onTap,
+  startedLock = false,
 }: PetitionCardProps) {
   const statusCfg = labAssignBoardStatusBadge(petition, assigned);
   const showStatusBadge = hasLabTrack(petition);
@@ -1166,9 +1237,11 @@ function PetitionCard({
               <span className="whitespace-normal break-words">
                 {group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
               </span>
-              {group.dayKey && (
-                <span className="text-muted-foreground">· ส่ง {formatSendDayKey(group.dayKey)}</span>
-              )}
+              {(() => {
+                // กลุ่มที่ไม่มีวันที่ส่งของตัวเอง ใช้วันที่ส่งของคำร้องแทน ให้ทุกการ์ดแสดงวันที่ส่ง
+                const sendDay = group.dayKey ?? petitionSendDayKey(petition);
+                return sendDay ? <span className="text-muted-foreground">· ส่ง {formatSendDayKey(sendDay)}</span> : null;
+              })()}
             </span>
           ))}
         </div>
@@ -1184,6 +1257,11 @@ function PetitionCard({
         {blocked && (
           <Badge variant="red-soft" className="font-normal">
             ยังตั้ง method ไม่ครบ
+          </Badge>
+        )}
+        {startedLock && (
+          <Badge variant="gray-soft" className="font-normal" title="ผู้รับกดเริ่มงานแล้ว จึงลากเปลี่ยนผู้รับไม่ได้">
+            เริ่มงานแล้ว · ย้ายไม่ได้
           </Badge>
         )}
         {onClaim && !assigned && (
