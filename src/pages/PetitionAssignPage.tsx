@@ -319,10 +319,19 @@ export default function PetitionAssignPage() {
     }));
   }, [allPetitions, search]);
   // คำร้องที่ Lab ยังไม่รับตัวอย่าง (ทั้งที่ assign แล้วและยังไม่ assign) ใช้เป็นรายการให้สแกนรับ
-  const awaitingReceive = useMemo(
-    () => visiblePetitions.filter((petition) => !labReceivedAt(petition)),
-    [visiblePetitions],
-  );
+  // ดึงจากรายการดิบ ไม่ใช่คิวบอร์ด: คำร้องที่ผู้รับงานเริ่มงานแล้ว (ใบแรก) หลุดจากบอร์ด แต่ใบนำส่งที่มาทีหลังยังต้องรับได้
+  const awaitingReceive = useMemo(() => {
+    const byId = new Map<string, Petition>();
+    [
+      ...(pendingData?.items ?? []),
+      ...(inProgressData?.items ?? []),
+      ...(staleReceivedData?.items ?? []),
+    ].forEach((petition) => { if (!byId.has(petition._id)) byId.set(petition._id, petition); });
+    return prioritizeUrgentPetitions([...byId.values()].filter((petition) =>
+      isVisibleInAssignQueue(petition)
+      && !labReceivedAt(petition)
+      && hasAssignableLabParameter(petition, labParameters, groupMembership)));
+  }, [pendingData?.items, inProgressData?.items, staleReceivedData?.items, labParameters, groupMembership]);
 
   // ต้องส่งตัวอย่างและจับคู่เลขตัวอย่างก่อนมอบหมาย — เครื่องมือให้ผู้รับงานเลือกตอนกด "เริ่มงาน"
   async function assignPetition(petition: Petition, employeeId: string, claim = false, groupKeys?: string[]): Promise<boolean> {
