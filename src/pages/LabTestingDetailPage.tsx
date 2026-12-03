@@ -172,7 +172,7 @@ function aiCriteriaRange(commonName?: string) {
 
 const toNum = (value: unknown) => (hasValue(value) && Number.isFinite(Number(value)) ? Number(value) : null);
 
-function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null }) {
+function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null }) {
   const value = (label: string) => values[substance ? `${label}::${substance}` : label];
   const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
   const ccs = calculateCcsFromValues(values, substance);
@@ -188,7 +188,8 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
     { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(complete(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
     { step: 3, label: 'CCS', detail: ccs.difference != null ? `Diff ${ccs.difference.toFixed(2)}%` : '|Diff| ≤ 10%', ...check(ccs.result !== '', ccs.result === 'Pass') },
     { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
-    { step: 5, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
+    { step: 5, label: 'Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
+    { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
 
@@ -2221,7 +2222,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                       </div>
                                     {(() => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam));
-                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} />;
+                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
                                     })()}
                                     </div>
                                   );
@@ -2292,7 +2293,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                   <div className="space-y-4">
                                     {aiSubstances.map((substance) => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key);
-                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} />;
+                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
                                     })}
                                   </div>
                                 </div>
