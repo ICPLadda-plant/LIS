@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import FitToBox from "@/components/petition/FitToBox";
 import { CHEM_REPORT_SAMPLES_PER_SHEET, type ChemReportSheet } from "@/lib/chemAnalysisReport";
@@ -6,7 +6,8 @@ import { A4_PRINT_FONT_FAMILY } from "@/lib/printConfig";
 
 export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-root, .ca-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: 14pt; line-height: 1.15; }
-.ca-page { width: 210mm; height: 297mm; padding: 4mm 16mm 3mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+/* เครื่องพิมพ์พิมพ์ชิดขอบไม่ได้ (~5mm) จึงเว้นขอบล่างให้บรรทัด Rev ไม่หลุด; สูง 296mm กันล้นไปหน้า 2 */
+.ca-page { width: 210mm; height: 296mm; padding: 6mm 16mm 9mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
 .ca-page + .ca-page { margin-top: 6mm; page-break-before: always; break-before: page; }
 .ca-head { display: grid; grid-template-columns: 35mm 1fr auto; align-items: center; min-height: 20mm; }
 .ca-run { align-self: start; font-size: 16pt !important; font-weight: 700; }
@@ -36,6 +37,7 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-tbl .ca-group { width: 12mm; padding: 1mm 0; font-weight: 400; writing-mode: vertical-rl; transform: rotate(180deg); }
 .ca-tbl .ca-rowhead { text-align: left; padding-left: 2mm; overflow-wrap: normal; }
 .ca-tbl td.ca-cell { overflow-wrap: anywhere; word-break: normal; }
+.ca-tbl td.ca-batch { font-size: 12pt !important; }
 .ca-ai-row td { height: 7mm; }
 .ca-sign { display: flex; align-items: flex-end; justify-content: center; gap: 1.5mm; margin-top: 1.8mm; text-align: center; }
 .ca-sign .ca-val { flex: 0 1 48mm; min-width: 26mm; text-align: center; }
@@ -128,7 +130,8 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
               <td className="ca-rowhead">2. ความถ่วงจำเพาะ (ถ.พ.)</td>
               {columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.sg ?? ""}</td>)}
             </tr>
-            <tr><td>Batch No.</td>{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.batchNo ?? ""}</td>)}</tr>
+            {/* ตัดบรรทัดหลัง "-" เท่านั้น: browser ไม่ตัดหลัง "-" ที่ตามด้วยตัวเลข จึงแทรก <wbr> เอง */}
+            <tr><td>Batch No.</td>{columns.map((sample, index) => <td key={index} className="ca-cell ca-batch">{sample?.batchNo.split("-").map((part, i) => <Fragment key={i}>{i > 0 && <>-<wbr /></>}{part}</Fragment>)}</td>)}</tr>
             <tr><td>วันที่ผลิต</td>{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.productionDate ?? ""}</td>)}</tr>
             <tr><td>ทดสอบครั้งที่</td>{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.testRound ?? ""}</td>)}</tr>
           </tbody>

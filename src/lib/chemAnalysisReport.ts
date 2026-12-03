@@ -184,7 +184,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       const sg = findRow(rows, SG_PATTERN);
       return {
         ai: ai.map((row) => aiValue(row.result)),
-        sg: formatSpecificGravity(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq)),
+        // ใบนี้มีหัวข้อ ถ.พ. อยู่แล้ว — ตัดหน่วย เช่น "0.966 g/cm³" เหลือ "0.966"
+        sg: formatSpecificGravity(aiValue(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq))),
         batchNo: clean(page.sample.batchNo),
         productionDate: clean(page.sample.productionDate),
         testRound: String(testRound(petition, item)),

@@ -184,7 +184,7 @@ async function replaceProductionPetition(body, res) {
   const items = normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
     .map((item, index) => {
       const old = previous[index];
-      return old?.sampleId && Number(old.seq) === Number(item.seq) ? { ...item, sampleId: old.sampleId } : item;
+      return old?.sampleId && Number(old.seq) === Number(item.seq) ? { ...item, sampleId: old.sampleId, sampleIdAt: old.sampleIdAt } : item;
     });
   const update = { items, routeTargets: routeTargetsForSubmission(body, items) ?? [] };
   if (Array.isArray(body.prodOrderNos)) update.prodOrderNos = body.prodOrderNos;
@@ -1767,7 +1767,10 @@ async function setLabSampleNumbers(doc, mappings) {
   if (new Set(picked.map(({ sampleId }) => sampleId)).size !== picked.length) throw new Error('เลขตัวอย่างต้องไม่ซ้ำกัน');
   const duplicate = await Petition.findOne({ _id: { $ne: doc._id }, deletedAt: null, 'items.sampleId': { $in: picked.map(({ sampleId }) => sampleId) } }).lean();
   if (duplicate) throw new Error('เลขตัวอย่างถูกใช้แล้ว กรุณาเลือกเลขใหม่');
-  picked.forEach(({ item, sampleId }) => { item.sampleId = sampleId; });
+  picked.forEach(({ item, sampleId }) => {
+    if (item.sampleId !== sampleId || !item.sampleIdAt) item.sampleIdAt = new Date();
+    item.sampleId = sampleId;
+  });
   doc.markModified('items');
 }
 
@@ -2168,7 +2171,7 @@ router.post('/:id/lab-receive/reset', serializePetitionWrite(async (req, res) =>
       if (['inProgress', 'pendingReview'].includes(doc.status) && doc.sampleSentAt) doc.status = 'sampleSent';
     }
     if (Array.isArray(doc.labelReceipts)) doc.labelReceipts = doc.labelReceipts.filter((receipt) => receipt.side !== 'lab');
-    for (const item of labItems(doc)) item.sampleId = undefined;
+    for (const item of labItems(doc)) { item.sampleId = undefined; item.sampleIdAt = undefined; }
     doc.markModified('items');
     refreshLabExpected(doc);
     await doc.save();

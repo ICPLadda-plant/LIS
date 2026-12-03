@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
   Cog,
+  FileCheck2,
   GripVertical,
   Hand,
   Inbox,
@@ -21,6 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import LabFreeAssignControl from '@/components/petition/LabFreeAssignControl';
+import ChemReportTodayDialog from '@/components/petition/ChemReportTodayDialog';
 import { isFreeAssignActive, type LabFreeAssignState } from '@/lib/labFreeAssign';
 import { useAuth } from '@/hooks/useAuth';
 import { usePetitionList } from '@/hooks/usePetition';
@@ -189,6 +191,7 @@ export default function PetitionAssignPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
+  const [chemReportOpen, setChemReportOpen] = useState(false);
   // เลือกคนแล้วแต่ยังไม่มีเลขตัวอย่าง: เปิดหน้ารับตัวอย่างให้ใส่เลข แล้ว assign ต่อให้อัตโนมัติ
 
   useEffect(() => {
@@ -472,9 +475,24 @@ export default function PetitionAssignPage() {
                   saving={freeAssignSaving}
                   onChange={changeFreeAssign}
                 />
+                <Button variant="primary-outline" className="gap-2" onClick={() => setChemReportOpen(true)}>
+                  <FileCheck2 className="h-4 w-4" />
+                  ใบรายงานผลการวิเคราะห์
+                </Button>
               </div>
             }
           />
+          {chemReportOpen && (
+            <ChemReportTodayDialog
+              open
+              onOpenChange={setChemReportOpen}
+              petitions={[...(pendingData?.items ?? []), ...(inProgressData?.items ?? []), ...(staleReceivedData?.items ?? [])]}
+              parameters={labParameters}
+              groupMembership={groupMembership}
+              todayKey={todayKey}
+              adminOnly={adminOnlyMode}
+            />
+          )}
 
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
             <Card className="border-border shadow-none">
