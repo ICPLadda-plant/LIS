@@ -1,8 +1,12 @@
-import { render, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { DailyCalibrationPrefill } from "./DailyCalibrationPrefill";
 
-vi.mock("@/lib/api", () => ({ api: { getDailyCalibration: vi.fn().mockResolvedValue({}) } }));
+const apiMock = vi.hoisted(() => ({
+  getDailyCalibration: vi.fn().mockResolvedValue({}),
+  clearDailyCalibration: vi.fn().mockResolvedValue({ cleared: 1 }),
+}));
+vi.mock("@/lib/api", () => ({ api: apiMock }));
 
 describe("DailyCalibrationPrefill", () => {
   it("เติมค่าที่กรอกในก้อนแรกให้ก้อนอื่นที่เปิดอยู่ทันที", async () => {
@@ -28,5 +32,22 @@ describe("DailyCalibrationPrefill", () => {
     const next = vi.fn();
     render(<DailyCalibrationPrefill keys={keys} values={{}} onChange={next} />);
     await waitFor(() => expect(next).toHaveBeenCalledWith(k, "2.2", { autoFilled: true }));
+  });
+
+  it("กดล้างค่า: บันทึกค่าที่ล้างไป server และไม่เติมค่านั้นกลับให้ก้อนนี้/ก้อนที่เปิดใหม่", async () => {
+    const k = "ค่า Correlation coefficient ( r ) ที่ได้";
+    apiMock.getDailyCalibration.mockResolvedValue({ [k]: { any: "0.99993", bySubstance: {} } });
+    const onChange = vi.fn();
+    render(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "0.99993" }} onChange={onChange} commonName="CLOMAZONE 48% EC" storageKey="pet9:1:par" />);
+    await new Promise((r) => setTimeout(r, 0));
+    fireEvent.click(screen.getByRole("button", { name: "ล้างค่า" }));
+    expect(apiMock.clearDailyCalibration).toHaveBeenCalledWith({ entries: [{ key: k, value: "0.99993" }], commonName: "CLOMAZONE 48% EC", petitionId: "pet9", itemSeq: 1 });
+    expect(onChange).toHaveBeenCalledWith(k, "");
+    // หลังล้าง server ไม่ส่งค่านั้นกลับมาแล้ว → ก้อนใหม่ไม่ได้ค่า
+    apiMock.getDailyCalibration.mockResolvedValue({ [k]: { bySubstance: {} } });
+    const fresh = vi.fn();
+    render(<DailyCalibrationPrefill keys={[k]} values={{}} onChange={fresh} storageKey="pet10:1:par" />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(fresh).not.toHaveBeenCalledWith(k, "0.99993", { autoFilled: true });
   });
 });

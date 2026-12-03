@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CCS_CONC_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL } from "@/lib/aiCalculation";
 
 const server = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
-vi.mock("@/lib/api", () => ({ api: { getDailyCalibration: vi.fn(() => Promise.resolve(server.data)) } }));
+vi.mock("@/lib/api", () => ({ api: { getDailyCalibration: vi.fn(() => Promise.resolve(server.data)), clearDailyCalibration: vi.fn(() => Promise.resolve({ cleared: 1 })) } }));
 
 const R = CORRELATION_LABEL;
 const keysFor = (subs: string[]) => subs.flatMap((s) => [R, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].map((l) => `${l}::${s}`));

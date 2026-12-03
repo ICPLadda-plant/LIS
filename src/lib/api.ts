@@ -965,6 +965,9 @@ export const api = {
   },
   getDailyCalibration: () =>
     request<Record<string, { any?: string; bySubstance?: Record<string, string> }>>("/qc-results/daily-calibration"),
+  /** บันทึกว่าค่าประจำวันที่กด "ล้างค่า" ใช้ครั้งนั้นพอ (ทุกเครื่อง/ผู้ใช้ไม่ได้ค่านี้มาเติมอีก) */
+  clearDailyCalibration: (body: { entries: { key: string; value: string }[]; commonName?: string; petitionId?: string; itemSeq?: number }) =>
+    request<{ cleared: number }>("/qc-results/daily-calibration/clear", { method: "POST", body: JSON.stringify(body) }),
   getReturnedFlags: (petitionIds: string[]) => {
     if (petitionIds.length === 0) return Promise.resolve({} as Record<string, boolean>);
     const qs = new URLSearchParams({ petitionIds: petitionIds.join(",") }).toString();
