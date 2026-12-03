@@ -104,6 +104,7 @@ function buildEditedItems(existingItems, rows, { note, priority, department, pet
         text(priority) ? `Priority: ${text(priority)}` : '',
       ]),
       sampleId: old.sampleId && old.seq === index + 1 ? old.sampleId : undefined,
+      sampleIdAt: old.sampleId && old.seq === index + 1 ? old.sampleIdAt : undefined,
     };
   });
   return normalizePetitionItems(items, { department, petitionNo });
