@@ -32,7 +32,8 @@ import { ResponsiveDataTable, type ResponsiveDataTableColumn } from '@/component
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { qcReceivedAt, qcReceivedBy, qcTrackStatusBadge, qcWorkReceived } from '@/lib/receiveStatus';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
-import { isItemLabelPending } from '@/lib/labelReceipt';
+import { isItemLabelPending, isLabelKeyDelivered, pendingSideLabels } from '@/lib/labelReceipt';
+import { requiresQcTrack } from '@/lib/petitionRouting';
 import { formatSendDayKey, isVisibleInQcTestingQueue, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
@@ -135,9 +136,15 @@ export default function QCTestingPage() {
     };
   }));
   // คำร้องที่ QC ยังไม่รับ → ใช้เป็นตัวเลือกใน Dropdown ของ popup รับตัวอย่าง
-  const pendingQcReceive = petitions.filter(
-    (p) => !qcReceivedAt(p) && !['success', 'approved', 'rejected'].includes(p.status),
-  );
+  // ดึงจากรายการดิบ: คำร้องที่ส่งทีละใบนำส่งแล้วแต่ QC ยังไม่รับสักใบ ถูกกรองออกจากคิวงานไปแล้ว
+  const pendingQcReceive = prioritizeUrgentPetitions([
+    ...(isAdmin ? adminOnlyData?.items ?? [] : []),
+    ...(data?.items ?? []),
+    ...(staleReceivedData?.items ?? []),
+  ].filter((p, index, all) => all.findIndex((other) => other._id === p._id) === index)
+    .filter((p) => requiresQcTrack(p) && !qcReceivedAt(p) && !['success', 'approved', 'rejected'].includes(p.status))
+    // ส่งทีละใบนำส่ง: ต้องมีป้าย QC ที่ส่งแล้วแต่ยังไม่รับอย่างน้อยหนึ่งใบ
+    .filter((p) => p.status !== 'deliveringQC' || pendingSideLabels(p, 'qc').some((label) => !label.key || isLabelKeyDelivered(p, label.key))));
 
   const datedPetitions = selectedDate
     ? petitions.filter((p) => qcFilterDateKey(p) === selectedDate)
