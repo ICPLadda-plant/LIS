@@ -386,7 +386,8 @@ export default function PrintPreviewDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={`${sizeClass} flex flex-col overflow-hidden`}>
+      {/* ไม่ auto-focus ช่องแรก (เช่น ช่องเลือกเดือน) เพื่อไม่ให้ highlight ตอนเปิดหน้าพิมพ์ */}
+      <DialogContent className={`${sizeClass} flex flex-col overflow-hidden`} onOpenAutoFocus={(e) => e.preventDefault()}>
         <DialogHeader className="shrink-0 gap-3">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <DialogTitle>{previewOnly ? "ตัวอย่างเอกสาร" : "ตัวอย่างก่อนพิมพ์"} — {title ?? meta?.label ?? docType}</DialogTitle>

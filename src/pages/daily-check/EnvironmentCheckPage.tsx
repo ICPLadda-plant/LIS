@@ -70,7 +70,8 @@ const EnvironmentCheckPage = () => {
     queryFn: () => api.getEnvChecks({ room: logRoomSlug!, from: logRange!.from, to: logRange!.to }),
     enabled: !!logRoomSlug && !!logRange,
   });
-  const sortedLog = [...logRecords].sort((a, b) => b.checkedAt.localeCompare(a.checkedAt));
+  // วันล่าสุดขึ้นก่อน แต่ในวันเดียวกันเรียงเช้าก่อนบ่าย
+  const sortedLog = [...logRecords].sort((a, b) => b.date.localeCompare(a.date) || a.checkedAt.localeCompare(b.checkedAt));
 
   const { data: formRecords = [] } = useQuery({
     queryKey: ["env-checks", "form", formRoom?.slug, formMonth],
@@ -381,6 +382,14 @@ const EnvironmentCheckPage = () => {
                             {allPass ? <><CheckCircle2 className="w-3 h-3" /> ผ่าน</> : "ไม่ผ่าน"}
                           </Badge>
                         )}
+                        <Input
+                          type="month"
+                          aria-label={`ประจำเดือนที่จะพิมพ์ ${room.label}`}
+                          value={formMonth}
+                          max={currentMonthStr()}
+                          onChange={(e) => e.target.value && setFormMonth(e.target.value)}
+                          className="h-7 w-40 border-2 border-primary bg-primary/10 px-2 text-sm font-semibold text-primary md:text-sm"
+                        />
                         <Button size="sm" className="h-7 gap-1 px-2 text-xs" onClick={() => setFormRoom(room)}>
                           <Printer className="w-3.5 h-3.5" /> Print
                         </Button>
@@ -602,16 +611,6 @@ const EnvironmentCheckPage = () => {
           docType="daily-check-report"
           title={`บันทึกอุณหภูมิและความชื้น — ${formRoom.label}`}
           css={ENV_RECORD_FORM_CSS}
-          headerActions={
-            <Input
-              type="month"
-              aria-label="ประจำเดือน"
-              value={formMonth}
-              max={currentMonthStr()}
-              onChange={(e) => e.target.value && setFormMonth(e.target.value)}
-              className="h-10 w-52 text-base"
-            />
-          }
         >
           <EnvRecordForm room={formRoom} records={formRecords} holidays={formHolidays} />
         </PrintPreviewDialog>
