@@ -6,6 +6,8 @@ import LabTestingDetailPage from "./LabTestingDetailPage";
 
 const mockNavigate = vi.hoisted(() => vi.fn());
 const mockSaveQCResult = vi.hoisted(() => vi.fn());
+const mockCompleteLabSlip = vi.hoisted(() => vi.fn());
+const mockCompletePetitionTrack = vi.hoisted(() => vi.fn());
 const mockAuthRoles = vi.hoisted(() => ({ roles: ["admin"] as string[] }));
 
 const fixtures = vi.hoisted(() => {
@@ -195,6 +197,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getReturnedFlags: vi.fn().mockResolvedValue({}),
       saveQCResult: mockSaveQCResult,
       patch: vi.fn().mockResolvedValue({ data: { data: mockState.activeFixtures.petition } }),
+      completeLabSlip: mockCompleteLabSlip,
+      completePetitionTrack: mockCompletePetitionTrack,
     },
   };
 });
@@ -210,6 +214,32 @@ describe("LabTestingDetailPage", () => {
     mockState.parametersError = false;
     mockSaveQCResult.mockReset();
     mockSaveQCResult.mockResolvedValue({});
+  });
+
+  // P-2612-0003: L174 รับแล้ว (กรอกครบ) L175 ยังไม่สแกนรับ → บันทึกเฉพาะใบ L174 ไม่เรียก /complete ทั้งคำร้อง
+  it("บันทึกผลรายใบนำส่งได้ แม้ใบนำส่งอื่นของคำร้องยังไม่สแกนรับ", async () => {
+    const item = { ...fixtures.petition.items[0], commonName: "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR", sampleName: "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR", sendToLab: true, sendToQc: false };
+    const petition = {
+      ...fixtures.petition,
+      routeTargets: ["lab"],
+      items: [{ ...item, seq: 1, batchNo: "B149" }, { ...item, seq: 2, batchNo: "B150" }],
+      sampleLabelNumbers: { year: 2569, lab: "L174", groups: [{ key: "B149|", lab: "L174" }, { key: "B150|", lab: "L175" }] },
+      labelReceipts: [{ key: "B149|", side: "lab" as const }],
+      labReceivedAt: undefined,
+    } as Petition;
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition,
+      results: [{ petitionId: "petition-1", itemSeq: 1, parameterId: "param-1", values: { "%AI::cartap": "3.1", "%AI::fenobucarb": "3.05" } } as QCTestResult],
+    };
+    mockCompleteLabSlip.mockResolvedValue({ ...petition, labCompletedSlips: [{ slip: "L174/69", itemSeqs: [1] }] });
+    render(<LabTestingDetailPage />);
+
+    await screen.findAllByText(/L174\/69/);
+    const save = await screen.findByRole("button", { name: "บันทึก" });
+    fireEvent.click(save);
+    await waitFor(() => expect(mockCompleteLabSlip).toHaveBeenCalledWith("petition-1", "L174/69", [1], expect.any(String)));
+    expect(mockCompletePetitionTrack).not.toHaveBeenCalled();
   });
 
   it("prints the analysis calculation sheet with the current form value", async () => {

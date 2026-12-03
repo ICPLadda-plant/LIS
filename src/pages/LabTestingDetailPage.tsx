@@ -1118,10 +1118,12 @@ export default function LabTestingDetailPage() {
 
   // Keep routed Lab items visible even when their parameters are missing.
   // Hide samples whose Lab label has not been scanned in yet (partial receipt).
-  const allLabBatchItems = (isResearchAndDevelopmentPetition(petition)
+  const routedLabBatchItems = isResearchAndDevelopmentPetition(petition)
     ? (petition.items ?? [])
-    : (petition.items ?? []).filter((it) => shouldSendItemToLab(it)))
-    .filter((it) => !isItemLabelPending(petition, it, 'lab'));
+    : (petition.items ?? []).filter((it) => shouldSendItemToLab(it));
+  const allLabBatchItems = routedLabBatchItems.filter((it) => !isItemLabelPending(petition, it, 'lab'));
+  // มีป้าย Lab ที่ยังไม่สแกนรับ → ยังปิดผลทั้งคำร้องไม่ได้ (server /complete กันไว้) ให้บันทึกทีละใบนำส่งแทน
+  const hasPendingLabLabel = routedLabBatchItems.length > allLabBatchItems.length;
   const labItems = mergeQcLabDuplicateItems(petition, allLabBatchItems);
   const liveResultKeys = new Set([
     ...savedResults.map((result) => resultKey(result.itemSeq, result.parameterId)),
@@ -1346,7 +1348,7 @@ export default function LabTestingDetailPage() {
   };
 
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
-  const isComplete = hasAllLabOwnedParams && validate().length === 0;
+  const isComplete = hasAllLabOwnedParams && validate().length === 0 && !hasPendingLabLabel;
 
   const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
   const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
@@ -1361,7 +1363,8 @@ export default function LabTestingDetailPage() {
   const slipOf = (item: PetitionItem) => itemSubmissionNoText(petition, item, 'lab') || `รายการที่ ${item.seq}`;
   const savedSlips = new Set((petition.labCompletedSlips ?? []).map((s) => s.slip));
   const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
-  const multiSlip = new Set(labItems.map(slipOf)).size > 1;
+  // นับใบนำส่งจากทุกรายการที่ส่ง Lab (รวมใบที่ยังไม่รับ) — รับแล้วใบเดียวก็ยังต้องบันทึกรายใบ
+  const multiSlip = new Set(routedLabBatchItems.map(slipOf)).size > 1;
   // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
   const defaultLabItem = visibleLabItems.find(canEditItem) ?? visibleLabItems[0];
   const routedLabItem = routedLabLabel
