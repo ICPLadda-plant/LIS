@@ -50,4 +50,11 @@ describe("DailyCalibrationPrefill", () => {
     await new Promise((r) => setTimeout(r, 20));
     expect(fresh).not.toHaveBeenCalledWith(k, "0.99993", { autoFilled: true });
   });
+  it("สารขึ้นต้นตัวเลข (2,4-D-BUTYL) เติม Area Inj ของสารนั้นจาก server", async () => {
+    const k = "Area Inj.1::2,4-D-BUTYL";
+    apiMock.getDailyCalibration.mockResolvedValue({ "Area Inj.1": { bySubstance: { "24dbutyl": "555" } } });
+    const onChange = vi.fn();
+    render(<DailyCalibrationPrefill keys={[k]} values={{}} onChange={onChange} commonName="2,4-D-BUTYL 60% EC" />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith(k, "555", { autoFilled: true }));
+  });
 });

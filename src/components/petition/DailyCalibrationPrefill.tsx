@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { RotateCcw } from "lucide-react";
-import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
+import { aiSubstanceFromKey, drugNameKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
 
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
 const CONTROL_LABELS_LIST = [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL];
@@ -26,7 +26,7 @@ type Slot = { any?: string; bySubstance?: Record<string, string> };
 type Daily = Record<string, Slot>;
 
 // เทียบด้วยชื่อสารอย่างเดียว ไม่สน % / สูตร / สี เช่น "GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)" = "(BLUE)"
-export const drugKey = (name: string) => name.split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, "");
+export const drugKey = (name: string) => drugNameKey(name);
 const baseLabel = (key: string) => key.split("::", 1)[0];
 const suffix = (key: string) => (key.includes("::") ? "::" + key.split("::")[1] : "");
 const AUTO = { autoFilled: true };

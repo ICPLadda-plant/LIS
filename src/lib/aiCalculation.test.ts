@@ -106,3 +106,15 @@ describe('isSharedDailyAiField', () => {
   });
 
 });
+
+import { drugNameKey } from './aiCalculation';
+
+describe('drugNameKey', () => {
+  it('คงตัวเลขที่เป็นชื่อสาร ตัด % / สูตร / สี', () => {
+    expect(drugNameKey('2,4-D-BUTYL 60% EC')).toBe('24dbutyl');
+    expect(drugNameKey('2,4-D DIMETHYLAMMONIUM 84% SL')).not.toBe(drugNameKey('2,4-D-BUTYL 60% EC'));
+    expect(drugNameKey('GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)')).toBe(drugNameKey('GLUFOSINATE-AMMONIUM 15% W/V SL (BLUE)'));
+    expect(controlRangeFor('GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)')).toEqual(['14.32', '14.82']);
+    expect(controlRangeFor('2,4-D-BUTYL 60% EC')).toBeUndefined();
+  });
+});

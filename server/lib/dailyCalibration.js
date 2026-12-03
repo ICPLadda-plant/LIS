@@ -19,8 +19,12 @@ function bkkDayStart(now = new Date()) {
 }
 
 // เทียบชื่อสารอย่างเดียว (ตัด % / สูตร / สี) — mirror drugKey ใน DailyCalibrationPrefill.tsx
+// คงตัวเลขที่เป็นส่วนของชื่อสาร (2,4-D-BUTYL → 24dbutyl) ตัดความเข้มข้น % และสูตร/สีที่ตามหลัง
 function drugKey(name) {
-  return String(name ?? '').split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, '');
+  const text = String(name ?? '');
+  const percent = text.search(/\d+(?:[.,]\d+)?\s*%/);
+  const head = percent >= 0 ? text.slice(0, percent) : text.split(/\s\d/, 1)[0];
+  return head.split('(', 1)[0].toLowerCase().replace(/[^a-z0-9]/g, '');
 }
 
 function canonicalLabel(base) {

@@ -63,3 +63,22 @@ test('Area Inj แยกตามสาร ล้างของสารหน�
   assert.equal(out['Area Inj.1'].bySubstance.clomazone, undefined);
   assert.equal(out['Area Inj.1'].bySubstance.anilofos, '222');
 });
+
+test('drugKey คงตัวเลขในชื่อสาร (2,4-D) และสารเดิมได้ key เดิม', () => {
+  const { drugKey } = require('./dailyCalibration');
+  assert.equal(drugKey('2,4-D-BUTYL 60% EC'), '24dbutyl');
+  assert.notEqual(drugKey('2,4-D DIMETHYLAMMONIUM 84% SL'), drugKey('2,4-D-BUTYL 60% EC'));
+  assert.equal(drugKey('GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)'), 'glufosinateammonium');
+  assert.equal(drugKey('GLUFOSINATE-AMMONIUM 15% W/V SL (BLUE)'), 'glufosinateammonium');
+  assert.equal(drugKey('Cartap HCl 4% GR'), 'cartaphcl');
+  assert.equal(drugKey('ABAMECTIN 1.8% W/V EC'), 'abamectin');
+});
+
+test('สารขึ้นต้นตัวเลข (2,4-D-BUTYL) ได้ค่า Area ของวันนี้แยกตามสาร', () => {
+  const out = pickDailyCalibration([
+    doc({ 'Area Inj.1::2,4-D-BUTYL': '555' }, { 'Area Inj.1::2,4-D-BUTYL': { at: today(9) } }),
+    doc({ 'Area Inj.1': '777' }, { 'Area Inj.1': { at: today(9) } }, { commonName: '2,4-D DIMETHYLAMMONIUM 84% SL' }),
+  ], [], NOW);
+  assert.equal(out['Area Inj.1'].bySubstance['24dbutyl'], '555');
+  assert.equal(out['Area Inj.1'].bySubstance['24ddimethylammonium'], '777');
+});
