@@ -259,4 +259,21 @@ describe('assign board split by send day', () => {
     await waitFor(() => expect(mocks.toastError).toHaveBeenCalledWith(expect.stringContaining('เริ่มงานแล้ว')));
     expect(mocks.refresh).toHaveBeenCalled();
   });
+
+  it.each([['yesterday', -1], ['tomorrow', 1]] as const)('keeps a started Recheck sent %s on the today tab and draggable', async (_label, offset) => {
+    const day = dayKey(offset);
+    mocks.items = [sentOn('ROW-recheck', day, {
+      status: 'inProgress',
+      labRecheckRequestedAt: `${today}T00:30:00.000Z`,
+      assignedTo: analyst({ acceptedAt: `${day}T02:00:00.000Z` }),
+    } as Partial<Petition>)];
+    renderPage(<PetitionAssignPage />);
+    await screen.findByText('Test Analyst', { selector: '.font-semibold' });
+    const c = await within(column('Test Analyst')).findByRole('button', { name: 'ROW-recheck' });
+    expect(c.parentElement?.closest('[draggable]')).toHaveAttribute('draggable', 'true');
+    expect(screen.queryByText('เริ่มงานแล้ว · ย้ายไม่ได้')).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'วันนี้ (1)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'พรุ่งนี้ (0)' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'ค้าง (0)' })).toBeInTheDocument();
+  });
 });

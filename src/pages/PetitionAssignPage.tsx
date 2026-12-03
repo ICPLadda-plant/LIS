@@ -788,6 +788,8 @@ function AssignBoard({
   // แบ่งทั้งบอร์ด (งานรอมอบหมาย + คอลัมน์เจ้าหน้าที่) ตามวันส่งของแต่ละการ์ด/ใบนำส่ง: วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
   const [poolTab, setPoolTab] = useState<BoardTab>('today');
   const tabOfCard = (petition: Petition, groups: SubstanceGroup[]): BoardTab => {
+    // งาน Recheck อยู่ tab วันนี้เสมอ ไม่ว่าวันส่งเดิมเป็นวันไหน
+    if (isLabRecheckPending(petition)) return 'today';
     const day = cardSendDay(petition, groups);
     if (day && day > todayKey) return 'tomorrow';
     if (day && day < todayKey) return 'overdue';
