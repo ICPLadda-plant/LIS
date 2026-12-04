@@ -36,6 +36,7 @@ import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStat
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
 import { isFieldAbnormal, expandFieldForItem, resolveFieldStandard, resolveStandard, getEntryValues, optionOutputText, enumNormalValues, resolveConditionalOutput, isConditionalOutputAbnormal, resolveLabelTolerance, resolveLabLabelTolerance, isLabLabelToleranceAbnormal } from '@/lib/parameterValidation';
+import { preferSameLabelGroup } from '@/lib/densitySibling';
 import { SG_FIELD_LABEL, formatSpecificGravity, FORM_ENTRY_INDEX_KEY, readSpecificGravityEntryValue, findSgParameter, resolveSpecificGravity } from '@/lib/formSpecificGravity';
 import type { ConditionContext, ResolvedOutput, RenderFieldUnit } from '@/lib/parameterValidation';
 import { describeResolvedStandard, formatLabelToleranceRange, labelToleranceBadge } from '@/lib/standardOperators';
@@ -303,9 +304,10 @@ function densitySourceItem(petition: Petition, item: PetitionItem, external: Den
   if (shouldSendItemToQc(item)) return undefined;
   const key = sameSampleKey(item);
   if (!key) return undefined;
-  const local = (petition.items ?? []).find((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key);
+  // ชุดตัวอย่างบน/ล่างที่ batch เดียวกัน (labelGroup) ใช้ค่า ถพ. ของชุดตัวเองก่อน
+  const [local] = preferSameLabelGroup(item, (petition.items ?? []).filter((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key), (other) => other);
   if (local) return { item: local, results: [] };
-  const candidates = external.filter((source) => sameSampleKey(source.item) === key);
+  const candidates = preferSameLabelGroup(item, external.filter((source) => sameSampleKey(source.item) === key), (source) => source.item);
   return candidates.find((source) => source.results.length > 0) ?? candidates[0];
 }
 

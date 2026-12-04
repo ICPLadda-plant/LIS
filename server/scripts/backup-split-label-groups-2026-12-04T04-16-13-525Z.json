@@ -1,0 +1,500 @@
+[
+  {
+    "_id": "6b0eadfacbe19e532eb593fe",
+    "petitionNo": "P-2612-0009",
+    "dept": "production",
+    "routeTargets": [],
+    "sampleLabelNumbers": {
+      "qc": "P371",
+      "lab": "L179",
+      "year": 2569,
+      "groups": [
+        {
+          "key": "26S-CMZ12+PPN27-015|",
+          "qc": "P371",
+          "lab": "L179"
+        }
+      ]
+    },
+    "status": "inProgress",
+    "priority": 0,
+    "labRecheckCount": 0,
+    "labEditSession": null,
+    "conclusion": null,
+    "submittedBy": {
+      "employeeId": "11533",
+      "name": "นายณัฐวุฒิ แซ่ตั้ง",
+      "email": "nattawut.s@icpladda.com",
+      "department": "ผลิต 3",
+      "submittedAt": "2026-12-01T11:22:34.421Z"
+    },
+    "sampledBy": {
+      "employeeId": "3",
+      "name": "นายพีรเดช อรุณสันติโรจน์ (ไฟฟ์)"
+    },
+    "items": [
+      {
+        "seq": 1,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-015",
+        "lotNo": "26S-CMZ12+PPN27-015",
+        "productionDate": "2026-12-02",
+        "submissionNo": "P-2612-0009",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": false,
+        "sendToQc": true,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 11)(ตัวอย่างบน) | Item: RS-CMZ12-PPN27 | MF: MF26120024 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "100 CC",
+        "labelQuantities": [
+          "100 CC"
+        ],
+        "labelQuantitySides": [
+          "qc"
+        ],
+        "lineRef": "manual:MF26120024:1796123902960:0:0.7508304527831273",
+        "labelSampledDate": "2026-12-03",
+        "collectDate": "2026-12-03",
+        "itemNo": "RS-CMZ12-PPN27"
+      },
+      {
+        "seq": 2,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-015",
+        "lotNo": "26S-CMZ12+PPN27-015",
+        "productionDate": "2026-12-02",
+        "submissionNo": "P-2612-0009",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": true,
+        "sendToQc": false,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 11)(ตัวอย่างบน) | Item: RS-CMZ12-PPN27 | MF: MF26120024 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "500 CC",
+        "labelQuantities": [
+          "500 CC"
+        ],
+        "labelQuantitySides": [
+          "lab"
+        ],
+        "lineRef": "manual:MF26120024:1796123902960:1:0.07243228653543443",
+        "labelSampledDate": "2026-12-03",
+        "collectDate": "2026-12-03",
+        "itemNo": "RS-CMZ12-PPN27",
+        "sampleId": "3653"
+      },
+      {
+        "seq": 3,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-015",
+        "lotNo": "26S-CMZ12+PPN27-015",
+        "productionDate": "2026-12-02",
+        "submissionNo": "P-2612-0009",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": false,
+        "sendToQc": true,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 11)(ตัวอย่างล่าง) | Item: RS-CMZ12-PPN27 | MF: MF26120024 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "100 CC",
+        "labelQuantities": [
+          "100 CC"
+        ],
+        "labelQuantitySides": [
+          "qc"
+        ],
+        "lineRef": "manual:MF26120024:1796123902960:2:0.6034914548980118",
+        "labelSampledDate": "2026-12-03",
+        "collectDate": "2026-12-03",
+        "itemNo": "RS-CMZ12-PPN27"
+      },
+      {
+        "seq": 4,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-015",
+        "lotNo": "26S-CMZ12+PPN27-015",
+        "productionDate": "2026-12-02",
+        "submissionNo": "P-2612-0009",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": true,
+        "sendToQc": false,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 11)(ตัวอย่างล่าง) | Item: RS-CMZ12-PPN27 | MF: MF26120024 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "500 CC",
+        "labelQuantities": [
+          "500 CC"
+        ],
+        "labelQuantitySides": [
+          "lab"
+        ],
+        "lineRef": "manual:MF26120024:1796123902960:3:0.46496550821257154",
+        "labelSampledDate": "2026-12-03",
+        "collectDate": "2026-12-03",
+        "itemNo": "RS-CMZ12-PPN27",
+        "sampleId": "3654"
+      }
+    ],
+    "cause": "",
+    "adminOnly": false,
+    "labExpected": {
+      "startedAt": "2026-12-03T02:40:04.507Z",
+      "at": "2026-12-03T06:44:04.507Z",
+      "minutes": 244.08,
+      "estimated": false,
+      "basis": [
+        {
+          "code": "LD-003",
+          "name": "GC 7890A",
+          "minutes": 244.08,
+          "source": "standard",
+          "standardTimeId": "6a4730325b8205185548b9af",
+          "estimatedSource": "GC8890 / CLOMAZONE 12%+ PROPANIL 27% W/V EC"
+        }
+      ]
+    },
+    "prodOrderNos": [
+      "MF26120024"
+    ],
+    "productionWorkflow": {
+      "requestNo": "SA26120111215831",
+      "requesterEmail": "nattawut.s@icpladda.com",
+      "lisPetitionNo": "P-2612-0009",
+      "petitionNo": "P-2612-0009",
+      "lisStatus": "analyzing",
+      "lisSent": true,
+      "sentAt": "2026-12-01T11:22:34.417Z",
+      "lastSyncAt": "2026-12-03T02:40:06.628Z",
+      "lastSyncKey": "analyzing||cff18822ca01"
+    },
+    "currentPhase": 1,
+    "phase2UnlockedAt": null,
+    "phase2DueAt": null,
+    "phase2TriggeredBy": null,
+    "revisionOf": null,
+    "approvedAt": null,
+    "rejectedAt": null,
+    "deletedAt": null,
+    "deletedBy": "",
+    "reviewHistory": [],
+    "substanceAssignments": [],
+    "assignedMachines": [
+      {
+        "machineId": "6a16590c7f6c6274325c6be3",
+        "code": "LD-003",
+        "name": "GC 7890A",
+        "location": "ห้องวิเคราะห์สาร",
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "standardTimeId": "6a4730325b8205185548b9af",
+        "estimatedMinutes": 244.08,
+        "estimatedSource": "GC8890 / CLOMAZONE 12%+ PROPANIL 27% W/V EC"
+      }
+    ],
+    "additionalSampleRequests": [],
+    "itemApprovals": [],
+    "createdAt": "2026-12-01T11:22:34.428Z",
+    "updatedAt": "2026-12-04T02:45:25.551Z",
+    "__v": 11,
+    "assignedTo": {
+      "employeeId": "11235",
+      "name": "นางสาวปัญจพร สารจันทร์",
+      "department": "Lab/วิเคราะห์",
+      "position": "เจ้าหน้าที่",
+      "assignedAt": "2026-12-02T10:05:57.040Z",
+      "assignedBy": "นางสาวนุชจรินทร์ ดวงเนตร",
+      "acceptedAt": "2026-12-03T02:40:04.507Z",
+      "acceptedBy": "นางสาวปัญจพร สารจันทร์"
+    },
+    "deliveredBy": {
+      "employeeId": "3",
+      "name": "นายพีรเดช อรุณสันติโรจน์ (ไฟฟ์)"
+    },
+    "sampleSentAt": "2026-12-03T02:18:06.183Z",
+    "qcReceivedAt": "2026-12-03T02:24:44.118Z",
+    "qcReceivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์",
+    "receivedAt": "2026-12-03T02:24:44.118Z",
+    "receivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์",
+    "qcHandlers": [
+      {
+        "employeeId": "11634",
+        "email": "pattranit.r@icpladda.com",
+        "name": "นางสาวภัทรานิษฐ์ รักพงศ์"
+      }
+    ],
+    "labAgreementReview": {
+      "personnel": "able",
+      "personnelAbleReasons": [
+        "trained"
+      ],
+      "workload": "normal",
+      "subcontractor": "none",
+      "acceptable": true,
+      "reviewedBy": "นางสาวนุชจรินทร์ ดวงเนตร",
+      "reviewedAt": "2026-12-03T02:33:35.758Z"
+    },
+    "labDailyRunNo": "06",
+    "labReceivedAt": "2026-12-03T02:33:35.997Z",
+    "labReceivedBy": "นางสาวนุชจรินทร์ ดวงเนตร",
+    "qcCompletedAt": "2026-12-04T02:45:25.544Z",
+    "qcCompletedBy": "นางสาวภัทรานิษฐ์ รักพงศ์"
+  },
+  {
+    "_id": "6b0ffb2719312df443f7d50c",
+    "petitionNo": "P-2612-0023",
+    "dept": "production",
+    "routeTargets": [],
+    "sampleLabelNumbers": {
+      "qc": "P396",
+      "lab": "L193",
+      "year": 2569,
+      "groups": [
+        {
+          "key": "26S-CMZ12+PPN27-016|",
+          "qc": "P396",
+          "lab": "L193"
+        }
+      ]
+    },
+    "status": "inProgress",
+    "priority": 0,
+    "labRecheckCount": 0,
+    "labEditSession": null,
+    "conclusion": null,
+    "submittedBy": {
+      "employeeId": "11533",
+      "name": "นายณัฐวุฒิ แซ่ตั้ง",
+      "email": "nattawut.s@icpladda.com",
+      "department": "ผลิต 3",
+      "submittedAt": "2026-12-02T11:04:07.898Z"
+    },
+    "sampledBy": {
+      "employeeId": "3",
+      "name": "นายพีรเดช อรุณสันติโรจน์ (ไฟฟ์)"
+    },
+    "items": [
+      {
+        "seq": 1,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-016",
+        "lotNo": "26S-CMZ12+PPN27-016",
+        "productionDate": "2026-12-03",
+        "submissionNo": "P-2612-0023",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": false,
+        "sendToQc": true,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 12)(ตัวอย่างบน) | Item: RS-CMZ12-PPN27 | MF: MF26120062 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "100 CC",
+        "labelQuantities": [
+          "100 CC"
+        ],
+        "labelQuantitySides": [
+          "qc"
+        ],
+        "lineRef": "manual:MF26120062:1796209048217:0:0.6437124866395181",
+        "labelSampledDate": "2026-12-04",
+        "collectDate": "2026-12-04",
+        "itemNo": "RS-CMZ12-PPN27"
+      },
+      {
+        "seq": 2,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-016",
+        "lotNo": "26S-CMZ12+PPN27-016",
+        "productionDate": "2026-12-03",
+        "submissionNo": "P-2612-0023",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": true,
+        "sendToQc": false,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 12)(ตัวอย่างบน) | Item: RS-CMZ12-PPN27 | MF: MF26120062 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "500 CC",
+        "labelQuantities": [
+          "500 CC"
+        ],
+        "labelQuantitySides": [
+          "lab"
+        ],
+        "lineRef": "manual:MF26120062:1796209048217:1:0.5818693912124684",
+        "labelSampledDate": "2026-12-04",
+        "collectDate": "2026-12-04",
+        "itemNo": "RS-CMZ12-PPN27",
+        "sampleIdAt": "2026-12-04T03:43:42.693Z",
+        "sampleId": "3665"
+      },
+      {
+        "seq": 3,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-016",
+        "lotNo": "26S-CMZ12+PPN27-016",
+        "productionDate": "2026-12-03",
+        "submissionNo": "P-2612-0023",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": false,
+        "sendToQc": true,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 12)(ตัวอย่างล่าง) | Item: RS-CMZ12-PPN27 | MF: MF26120062 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "100 CC",
+        "labelQuantities": [
+          "100 CC"
+        ],
+        "labelQuantitySides": [
+          "qc"
+        ],
+        "lineRef": "manual:MF26120062:1796209048217:2:0.15278173640794457",
+        "labelSampledDate": "2026-12-04",
+        "collectDate": "2026-12-04",
+        "itemNo": "RS-CMZ12-PPN27"
+      },
+      {
+        "seq": 4,
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "batchNo": "26S-CMZ12+PPN27-016",
+        "lotNo": "26S-CMZ12+PPN27-016",
+        "productionDate": "2026-12-03",
+        "submissionNo": "P-2612-0023",
+        "packageUnit": "",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": true,
+        "sendToQc": false,
+        "note": "(ถังผสม 3,000 ลิตร)(ถังใหม่เบอร์ 12)(ตัวอย่างล่าง) | Item: RS-CMZ12-PPN27 | MF: MF26120062 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "500 CC",
+        "labelQuantities": [
+          "500 CC"
+        ],
+        "labelQuantitySides": [
+          "lab"
+        ],
+        "lineRef": "manual:MF26120062:1796209048217:3:0.8945450340716393",
+        "labelSampledDate": "2026-12-04",
+        "collectDate": "2026-12-04",
+        "itemNo": "RS-CMZ12-PPN27",
+        "sampleIdAt": "2026-12-04T03:43:42.693Z",
+        "sampleId": "3666"
+      }
+    ],
+    "cause": "",
+    "adminOnly": false,
+    "labExpected": {
+      "startedAt": "2026-12-04T04:07:29.135Z",
+      "at": "2026-12-04T08:11:29.135Z",
+      "minutes": 244.08,
+      "estimated": false,
+      "basis": [
+        {
+          "code": "LD-003",
+          "name": "GC 7890A",
+          "minutes": 244.08,
+          "source": "standard",
+          "standardTimeId": "6a4730325b8205185548b9af",
+          "estimatedSource": "GC8890 / CLOMAZONE 12%+ PROPANIL 27% W/V EC"
+        }
+      ]
+    },
+    "prodOrderNos": [
+      "MF26120062"
+    ],
+    "productionWorkflow": {
+      "requestNo": "SA26120211032774",
+      "requesterEmail": "nattawut.s@icpladda.com",
+      "lisPetitionNo": "P-2612-0023",
+      "petitionNo": "P-2612-0023",
+      "lisStatus": "analyzing",
+      "lisSent": true,
+      "sentAt": "2026-12-02T11:04:07.895Z",
+      "lastSyncAt": "2026-12-04T04:07:31.242Z",
+      "lastSyncKey": "analyzing||5473d8f74326"
+    },
+    "currentPhase": 1,
+    "phase2UnlockedAt": null,
+    "phase2DueAt": null,
+    "phase2TriggeredBy": null,
+    "revisionOf": null,
+    "approvedAt": null,
+    "rejectedAt": null,
+    "deletedAt": null,
+    "deletedBy": "",
+    "reviewHistory": [],
+    "substanceAssignments": [],
+    "assignedMachines": [
+      {
+        "machineId": "6a16590c7f6c6274325c6be3",
+        "code": "LD-003",
+        "name": "GC 7890A",
+        "location": "ห้องวิเคราะห์สาร",
+        "sampleName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "commonName": "CLOMAZONE 12%+PROPANIL 27%  W/V EC",
+        "standardTimeId": "6a4730325b8205185548b9af",
+        "estimatedMinutes": 244.08,
+        "estimatedSource": "GC8890 / CLOMAZONE 12%+ PROPANIL 27% W/V EC"
+      }
+    ],
+    "additionalSampleRequests": [],
+    "itemApprovals": [],
+    "createdAt": "2026-12-02T11:04:07.903Z",
+    "updatedAt": "2026-12-04T04:07:31.243Z",
+    "__v": 12,
+    "assignedTo": {
+      "employeeId": "11408",
+      "name": "นายนคร อ่อนคง",
+      "department": "Lab/วิเคราะห์",
+      "position": "หัวหน้าปฎิบัติการ",
+      "assignedAt": "2026-12-03T09:52:08.545Z",
+      "assignedBy": "นางสาวนุชจรินทร์ ดวงเนตร",
+      "acceptedAt": "2026-12-04T04:07:29.135Z",
+      "acceptedBy": "นายนคร อ่อนคง"
+    },
+    "deliveredBy": {
+      "employeeId": "3",
+      "name": "นายพีรเดช อรุณสันติโรจน์ (ไฟฟ์)"
+    },
+    "sampleSentAt": "2026-12-04T01:55:18.814Z",
+    "qcReceivedAt": "2026-12-04T02:02:07.387Z",
+    "qcReceivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์",
+    "receivedAt": "2026-12-04T02:02:07.387Z",
+    "receivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์",
+    "qcHandlers": [
+      {
+        "employeeId": "11634",
+        "email": "pattranit.r@icpladda.com",
+        "name": "นางสาวภัทรานิษฐ์ รักพงศ์"
+      }
+    ],
+    "labAgreementReview": {
+      "personnel": "able",
+      "personnelAbleReasons": [
+        "trained"
+      ],
+      "workload": "normal",
+      "subcontractor": "none",
+      "acceptable": true,
+      "reviewedBy": "นายนคร อ่อนคง",
+      "reviewedAt": "2026-12-04T02:24:02.425Z"
+    },
+    "labDailyRunNo": "04",
+    "labReceivedAt": "2026-12-04T02:24:02.537Z",
+    "labReceivedBy": "นายนคร อ่อนคง"
+  }
+]
