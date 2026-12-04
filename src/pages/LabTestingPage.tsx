@@ -569,7 +569,7 @@ export default function LabTestingPage() {
                   )}
                 </div>
                 {productionItemNote(it.note) && (
-                  <div className="text-xs text-muted-foreground mt-0.5">หมายเหตุ: {productionItemNote(it.note)}</div>
+                  <div className="text-xs text-orange-600 mt-0.5">หมายเหตุ: {productionItemNote(it.note)}</div>
                 )}
               </div>
             ))}
