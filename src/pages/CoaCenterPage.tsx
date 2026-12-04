@@ -527,9 +527,9 @@ function CoaNotificationAlert({
     <Alert data-testid="coa-notification-alert" className="border-border bg-card text-card-foreground shadow-sm [&>svg]:text-primary-500">
       <BellRing className="h-5 w-5" />
       <AlertTitle className="text-base font-semibold text-foreground">แจ้งเตือนเอกสาร COA</AlertTitle>
-      <AlertDescription>
+      <AlertDescription className="space-y-6">
         <p className="text-sm text-muted-foreground">ภาพรวมงานที่ต้องติดตามและเอกสารที่พร้อมใช้งาน</p>
-        <div data-testid="coa-notification-summary" className="mt-4 rounded-lg border bg-muted/30 p-3">
+        <div data-testid="coa-notification-summary" className="rounded-lg border bg-muted/30 p-4">
           <div className="mb-3 flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-primary" />
             <h3 className="text-sm font-semibold text-foreground">ภาพรวมสถานะ</h3>
@@ -557,20 +557,16 @@ function CoaNotificationAlert({
             })}
           </div>
         </div>
-        <div className="mt-5 flex items-center gap-2 border-b pb-2">
-          <AlertTriangle className="h-4 w-4 text-yellow-600" />
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">รายละเอียดที่ต้องตรวจสอบ</h3>
-            <p className="text-xs text-muted-foreground">เลือกดูรายการเพื่อดำเนินการต่อ หรือเทียบข้อมูลที่อาจซ้ำกัน</p>
-          </div>
-        </div>
         {(pendingApprovalDocs.length > 0 || correctionDocs.length > 0 || duplicateRequestDocs.length > 0) && (
-          <section data-testid="coa-action-required-section" className="mt-4 space-y-2">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground">งานที่ต้องดำเนินการ</h4>
+          <section data-testid="coa-action-required-section" className="rounded-lg border bg-muted/20 p-4">
+            <div className="mb-4 flex items-start gap-3 border-b pb-3">
+              <span className="rounded-md bg-yellow-500/10 p-2 text-yellow-600"><AlertTriangle className="h-4 w-4" /></span>
+              <div>
+              <h4 className="text-base font-semibold text-foreground">งานที่ต้องดำเนินการ</h4>
               <p className="text-xs text-muted-foreground">รายการที่ต้องเปิดตรวจ แก้ไข หรืออนุมัติต่อ</p>
+              </div>
             </div>
-            <div className="grid gap-3 xl:grid-cols-3">
+            <div className="grid items-stretch gap-4 lg:grid-cols-2 2xl:grid-cols-3">
           {pendingApprovalDocs.length > 0 && (
             <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -652,12 +648,15 @@ function CoaNotificationAlert({
           </section>
         )}
         {(duplicateCommonNameGroups.length > 0 || duplicateBatchProductionDateGroups.length > 0) && (
-          <section data-testid="coa-duplicate-check-section" className="mt-5 space-y-2 border-t pt-4">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground">ข้อมูลซ้ำที่ต้องตรวจสอบ</h4>
+          <section data-testid="coa-duplicate-check-section" className="rounded-lg border bg-muted/20 p-4">
+            <div className="mb-4 flex items-start gap-3 border-b pb-3">
+              <span className="rounded-md bg-yellow-500/10 p-2 text-yellow-600"><Layers3 className="h-4 w-4" /></span>
+              <div>
+              <h4 className="text-base font-semibold text-foreground">ข้อมูลซ้ำที่ต้องตรวจสอบ</h4>
               <p className="text-xs text-muted-foreground">แยกตรวจชื่อสามัญ และคู่ Batch กับวันที่ผลิตก่อนใช้งาน</p>
+              </div>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid items-stretch gap-4 lg:grid-cols-2">
           {duplicateCommonNameGroups.length > 0 && (
             <div className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
@@ -724,12 +723,15 @@ function CoaNotificationAlert({
           </section>
         )}
         {(approvedDocs.length > 0 || dailyRequestSummaries.length > 0) && (
-          <section data-testid="coa-overview-section" className="mt-5 space-y-2 border-t pt-4">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground">ภาพรวมเอกสาร</h4>
+          <section data-testid="coa-overview-section" className="rounded-lg border bg-muted/20 p-4">
+            <div className="mb-4 flex items-start gap-3 border-b pb-3">
+              <span className="rounded-md bg-primary/10 p-2 text-primary"><CheckCircle2 className="h-4 w-4" /></span>
+              <div>
+              <h4 className="text-base font-semibold text-foreground">ภาพรวมเอกสาร</h4>
               <p className="text-xs text-muted-foreground">สรุปเอกสารที่พร้อมใช้งาน และจำนวนคำขอรายวัน</p>
+              </div>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid items-stretch gap-4 lg:grid-cols-2">
           {approvedDocs.length > 0 && (
             <div data-testid="coa-approved-summary" className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
