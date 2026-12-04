@@ -277,7 +277,6 @@ function normalizeIsoDate(value) {
 
 function lotDate(lotNo) {
   const value = text(lotNo);
-  if (/^FG\d{6}(?:-|$)/i.test(value)) return '';
   const fgDate = value.match(/^(?:[A-Z]{2})?(\d{2})(\d{2})(\d{2})(?:-|$)/i);
   if (fgDate) {
     const year = 2000 + Number(fgDate[1]);

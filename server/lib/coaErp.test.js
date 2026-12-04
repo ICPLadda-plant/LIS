@@ -77,11 +77,11 @@ test('uses the attached dry-product COA form for every requested common-name suf
   }
 });
 
-test('LOT No. FGYYMMDD-NNN supplies only the COA batch without inventing a production date', () => {
+test('LOT No. FGYYMMDD-NNN supplies its encoded production date', () => {
   assert.deepEqual(lotSnapshot('FG260902-008'), {
     lotNo: 'FG260902-008',
     batchNo: 'FG260902-008',
-    productionDate: '',
+    productionDate: '2026-09-02',
   });
 });
 
@@ -639,7 +639,7 @@ test('LIS petition keeps the label production date instead of deriving it from L
   assert.equal(result.sample.productionDate, '2026-10-15');
 });
 
-test('FG request uses the production date from matching inventory Batch', () => {
+test('FG request uses the production date encoded in the matching inventory Batch', () => {
   const source = {
     selectedItemSeqs: [10000],
     sampleSnapshots: [{ sampleName: 'ไคร์ลอฟ', commonName: 'THIAMETHOXAM 25% WG' }],
@@ -659,7 +659,7 @@ test('FG request uses the production date from matching inventory Batch', () => 
 
   assert.equal(requestMatch.item.productionDate, '2026-10-19');
   assert.equal(result.sample.batchNo, 'FG261121-012');
-  assert.equal(result.sample.productionDate, '2026-10-20');
+  assert.equal(result.sample.productionDate, '2026-11-21');
 });
 
 test('ERP COA request keeps the requested Batch but uses inventory registering date', () => {

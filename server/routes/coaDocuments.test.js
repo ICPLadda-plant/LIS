@@ -586,7 +586,7 @@ test('ERP enrichment applies one confirmed label date to every requested Batch',
   ]);
 });
 
-test('ERP enrichment keeps the inventory date when production requests provide multiple Batches', () => {
+test('ERP enrichment keeps each production request Batch paired with its production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     CompanySource: 'ICPL', SaleOrderNo: 'SO26040060', Line: 10000, ItemNo: 'FC-NATE-15',
     TradeName: 'นาเต้', CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR',
@@ -607,9 +607,26 @@ test('ERP enrichment keeps the inventory date when production requests provide m
   }]);
 
   assert.deepEqual(enriched[0].sampleSnapshots.map((sample) => [sample.batchNo, sample.productionDate]), [
-    ['26S-ANF1.5+24D3.76-458', '2026-11-28'],
-    ['26S-ANF1.5+24D3.76-459', '2026-11-28'],
+    ['26S-ANF1.5+24D3.76-458', '2026-11-26'],
+    ['26S-ANF1.5+24D3.76-459', '2026-11-26'],
   ]);
+});
+
+test('ERP enrichment reads the production date encoded in an FG Lot instead of its registering date', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-FG-DATE', Line: 10000, ItemNo: 'FPH-CY25B-1X12',
+    TradeName: 'Cyperguard', CommonName: 'CYPERMETHRIN 25% EC', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [{
+      item_no: 'FPH-CY25B-1X12', lot_no: 'FG251105-009',
+      registering_date: '2026-11-20', stock_qty: 12,
+    }],
+    mfRows: [],
+  });
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, 'FG251105-009');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2025-11-05');
 });
 
 test('ERP enrichment keeps every Inventory Lot Description Batch and Product Date for one SO item', () => {
@@ -695,6 +712,23 @@ test('persisted ERP Batch rows stay stable when enrichment runs again', () => {
   }]);
 
   assert.deepEqual(enriched.sampleSnapshots, source.sampleSnapshots);
+});
+
+test('persisted ERP rows refresh stale dates from the exact Batch source', () => {
+  const source = {
+    status: 'requested', selectedItemSeqs: [10000, 20000], externalCoaRequest: { itemNo: 'ITEM-A' },
+    sampleSnapshots: [
+      { itemSeq: 10000, sampleId: 'ITEM-A', batchNo: 'FG251105-009', lotNo: 'FG251105-009', productionDate: '2026-11-20' },
+      { itemSeq: 20000, sampleId: 'ITEM-A', batchNo: '26S-FPN5-GMP-038', productionDate: '2026-12-02' },
+    ],
+  };
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {}, [{
+    items: [{ itemNo: 'ITEM-A', batchNo: '26S-FPN5-GMP-038', productionDate: '2026-11-03' }],
+  }]);
+
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
+    '2025-11-05', '2026-11-03',
+  ]);
 });
 
 test('ERP request list never shows an MF date without its Batch', () => {

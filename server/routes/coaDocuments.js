@@ -580,6 +580,21 @@ function externalCoaRowsToDocuments(payload) {
   });
 }
 
+function refreshPersistedBatchDate(sample, petitions) {
+  const batchNo = manualText(sample.batchNo || sample.lotNo);
+  if (!batchNo) return sample;
+  const itemNo = manualText(sample.sampleId).toUpperCase();
+  const encodedDate = lotSnapshot(sample.lotNo || batchNo).productionDate;
+  const petitionItem = (petitions || []).flatMap((petition) => petition.items || []).find((item) => (
+    manualText(item.batchNo || item.lotNo).toUpperCase() === batchNo.toUpperCase()
+    && (!itemNo || manualText(item.itemNo).toUpperCase() === itemNo)
+  ));
+  const productionDate = encodedDate
+    || normalizeIsoDate(petitionItem?.productionDate)
+    || sample.productionDate;
+  return productionDate === sample.productionDate ? sample : { ...sample, productionDate };
+}
+
 function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petitions = [], labRequests = []) {
   const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
   const mfRows = Array.isArray(references.mfRows) ? references.mfRows : [];
@@ -590,7 +605,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
     return {
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
-        if (sample.batchNo && sample.productionDate) return [sample];
+        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions)];
         const sampleSource = { ...source, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (
@@ -648,7 +663,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
             productionDate: batchNo
               ? inventoryBatch
                 ? batch.productionDate
-                : requestedInventoryDate || confirmedLabelDate || batch.productionDate || sample.productionDate
+                : confirmedLabelDate || batch.productionDate || sample.productionDate || requestedInventoryDate
               : undefined,
           };
         });
