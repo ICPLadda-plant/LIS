@@ -414,9 +414,16 @@ export default function LabTestingPage() {
     if (!editTarget || editSaving) return;
     setEditSaving(true);
     try {
-      await api.patch(`/petitions/${editTarget._id}/lab-sample-numbers`, {
-        sampleNumbers: Object.entries(editValues).map(([itemSeq, sampleId]) => ({ itemSeq: Number(itemSeq), sampleId: sampleId.trim() })),
-      });
+      const original = new Map(labItemsFor(editTarget).map((item) => [item.seq, item.sampleId?.trim() ?? '']));
+      const rows = Object.entries(editValues)
+        .map(([itemSeq, sampleId]) => ({ itemSeq: Number(itemSeq), sampleId: sampleId.trim() }))
+        // เจ้าหน้าที่ส่งเฉพาะรายการที่ยังไม่มีเลข (แก้เลขเดิมเป็นสิทธิ์หัวหน้า)
+        .filter((row) => isFullAccess || !original.get(row.itemSeq));
+      if (rows.some((row) => !row.sampleId)) {
+        toast.error('กรุณาเลือกเลขตัวอย่างให้ครบทุกรายการ');
+        return;
+      }
+      await api.patch(`/petitions/${editTarget._id}/lab-sample-numbers`, { sampleNumbers: rows });
       toast.success('แก้เลขที่ตัวอย่างแล้ว');
       setEditTarget(null);
       refresh();
@@ -427,8 +434,22 @@ export default function LabTestingPage() {
       setEditSaving(false);
     }
   }
-  const sampleNoEditButton = (p: SendDayPetition) =>
-    isFullAccess && labItemsFor(p).some((item) => item.sampleId?.trim()) ? (
+  // รับแล้วแต่ยังไม่มีเลขตัวอย่างครบ: ทุกคนที่รับงาน Lab ได้ต้องเลือกเลขให้ครบ (server ตรวจสิทธิ์อีกชั้น)
+  const missingSampleNo = (p: SendDayPetition) => labItemsFor(p).some((item) => !item.sampleId?.trim());
+  const sampleNoEditButton = (p: SendDayPetition) => {
+    const hasNo = labItemsFor(p).some((item) => item.sampleId?.trim());
+    if (canClaimRole && !p.adminOnly && !!labReceivedAt(p) && missingSampleNo(p)) {
+      return (
+        <button
+          type="button"
+          className="shrink-0 rounded border border-destructive px-1.5 text-xs font-medium text-destructive hover:bg-destructive/10"
+          onClick={(e) => { e.stopPropagation(); openSampleNoEdit(p); }}
+        >
+          เลือกเลขตัวอย่าง
+        </button>
+      );
+    }
+    return isFullAccess && hasNo ? (
       <button
         type="button"
         className="text-muted-foreground hover:text-primary shrink-0"
@@ -438,6 +459,7 @@ export default function LabTestingPage() {
         <Pencil className="h-3.5 w-3.5" />
       </button>
     ) : null;
+  };
 
   const petitionHeading = (p: SendDayPetition) => {
     const sampleNos = sampleNosFor(p);
@@ -664,7 +686,7 @@ export default function LabTestingPage() {
             {isCardLabSaved(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
           </Button>
           </div>
-        ) : (
+        ) : canReceiveAndClaim ? (
           <Button
             size="sm"
             variant="outline"
@@ -676,6 +698,9 @@ export default function LabTestingPage() {
           >
             รับตัวอย่าง
           </Button>
+        ) : (
+          // นอกช่วงมอบหมายอิสระ: หัวหน้า Lab เป็นคนรับตัวอย่างจากหน้ามอบหมายงาน
+          <span className="text-xs text-muted-foreground">รอหัวหน้ารับตัวอย่าง</span>
         )
     );
   }
@@ -700,7 +725,7 @@ export default function LabTestingPage() {
         />
 
         <LabScanAcceptModal
-          open={scanOpen}
+          open={scanOpen && canReceiveAndClaim}
           claimOnReceive
           initialCode={scanCode}
           pendingPetitions={awaitingReceive}
@@ -754,13 +779,14 @@ export default function LabTestingPage() {
         <Dialog open={!!editTarget} onOpenChange={(open) => { if (!open) setEditTarget(null); }}>
           <DialogContent>
             <DialogHeader>
-              <DialogTitle>แก้เลขที่ตัวอย่าง{editTarget ? ` — ${editTarget.petitionNo}` : ''}</DialogTitle>
+              <DialogTitle>{editTarget && missingSampleNo(editTarget) ? 'เลือกเลขตัวอย่าง' : 'แก้เลขที่ตัวอย่าง'}{editTarget ? ` — ${editTarget.petitionNo}` : ''}</DialogTitle>
             </DialogHeader>
             <div className="space-y-3">
               {editTarget && labItemsFor(editTarget).map((item) => (
                 <div key={item.seq} className="space-y-1">
                   <label className="text-sm text-muted-foreground">{displayDrugName(item.commonName) || `รายการ #${item.seq}`}</label>
                   <Input
+                    disabled={!isFullAccess && !!item.sampleId?.trim()}
                     value={editValues[item.seq] ?? ''}
                     onChange={(e) => setEditValues((v) => ({ ...v, [item.seq]: e.target.value }))}
                     placeholder="เช่น 3604"
