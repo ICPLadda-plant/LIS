@@ -38,6 +38,7 @@ const mocks = vi.hoisted(() => {
   };
 
   return {
+    freeAssign: { active: false, freeUntil: null, setBy: '' } as { active: boolean; freeUntil: string | null; setBy: string },
     assignedPetition,
     refresh: vi.fn(),
     getAbnormalFlags: vi.fn(async () => ({ 'petition-assigned-to-current-user': false })),
@@ -108,6 +109,7 @@ vi.mock('@/lib/api', () => ({
     getAbnormalFlags: mocks.getAbnormalFlags,
     getParameters: mocks.getParameters,
     getReturnedFlags: mocks.getReturnedFlags,
+    get: (url: string) => Promise.resolve({ data: { data: url === '/petitions/lab-free-assign' ? mocks.freeAssign : null } }),
   },
 }));
 
@@ -136,14 +138,31 @@ describe('LabTestingPage assignment visibility', () => {
     mocks.assignedPetition.labReceivedAt = undefined;
     mocks.assignedPetition.labReceivedBy = undefined;
 
+    mocks.freeAssign = { active: true, freeUntil: new Date(Date.now() + 3600_000).toISOString(), setBy: 'Head' };
+    try {
+      render(
+        <MemoryRouter>
+          <LabTestingPage />
+        </MemoryRouter>,
+      );
+      const buttons = await screen.findAllByRole('button', { name: 'รับตัวอย่าง' });
+      fireEvent.click(buttons[buttons.length - 1]);
+      expect(screen.getByText('หน้ารับตัวอย่าง P-LAB-ASSIGNED')).toBeInTheDocument();
+    } finally {
+      mocks.freeAssign = { active: false, freeUntil: null, setBy: '' };
+    }
+  });
+
+  it('hides receive buttons outside free-assign and shows waiting for head', async () => {
+    mocks.assignedPetition.labReceivedAt = undefined;
+    mocks.assignedPetition.labReceivedBy = undefined;
     render(
       <MemoryRouter>
         <LabTestingPage />
       </MemoryRouter>,
     );
-
-    fireEvent.click(await screen.findByRole('button', { name: 'รับตัวอย่าง' }));
-    expect(screen.getByText('หน้ารับตัวอย่าง P-LAB-ASSIGNED')).toBeInTheDocument();
+    expect(await screen.findByText('รอหัวหน้ารับตัวอย่าง')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'รับตัวอย่าง' })).not.toBeInTheDocument();
   });
 
   it('hides assigned Lab petitions without a matching Lab parameter', async () => {

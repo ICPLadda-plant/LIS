@@ -1706,6 +1706,15 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     }
     const actor = req.body?.actor || 'system';
     const side = req.body?.side === 'lab' ? 'lab' : 'qc';
+    // รับตัวอย่าง Lab (รอบปกติ): ต้อง login; คนที่ไม่ใช่หัวหน้ารับได้เฉพาะช่วงมอบหมายอิสระ
+    if (side === 'lab') {
+      const user = await currentUser(req);
+      if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+      if (!isLabAssignHead(user)) {
+        if (!canClaimLabWork(user)) return res.status(403).json({ error: { message: 'คุณไม่มีสิทธิ์รับตัวอย่างฝั่ง LAB' } });
+        if (!(await readLabFreeAssign()).active) return res.status(403).json({ error: { message: 'หัวหน้า Lab ยังไม่ได้เปิดมอบหมายอิสระ หรือหมดเวลาแล้ว' } });
+      }
+    }
     if (pendingAdditionalSamples(before, side).length) return res.status(409).json({ error: { message: 'กรุณาสแกน QR ใบนำส่งตัวอย่างเพิ่มของรอบนี้' } });
     if (before.additionalSampleRequests?.some(round => round.side === side)) return res.status(409).json({ error: { message: 'รับตัวอย่างเดิมแล้ว กรุณาใช้ QR รอบตัวอย่างเพิ่ม' } });
     if (side === 'qc' && !requiresQcTrack(before)) return badRequest(res, 'คำขอ R&D ไม่ต้องส่ง QC');

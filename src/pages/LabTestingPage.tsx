@@ -664,7 +664,7 @@ export default function LabTestingPage() {
             {isCardLabSaved(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
           </Button>
           </div>
-        ) : (
+        ) : canReceiveAndClaim ? (
           <Button
             size="sm"
             variant="outline"
@@ -676,6 +676,9 @@ export default function LabTestingPage() {
           >
             รับตัวอย่าง
           </Button>
+        ) : (
+          // นอกช่วงมอบหมายอิสระ: หัวหน้า Lab เป็นคนรับตัวอย่างจากหน้ามอบหมายงาน
+          <span className="text-xs text-muted-foreground">รอหัวหน้ารับตัวอย่าง</span>
         )
     );
   }
@@ -700,7 +703,7 @@ export default function LabTestingPage() {
         />
 
         <LabScanAcceptModal
-          open={scanOpen}
+          open={scanOpen && canReceiveAndClaim}
           claimOnReceive
           initialCode={scanCode}
           pendingPetitions={awaitingReceive}

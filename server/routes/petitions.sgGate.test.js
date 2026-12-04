@@ -4,6 +4,19 @@ const Petition = require('../models/Petition');
 const PetitionAuditLog = require('../models/PetitionAuditLog');
 const LabRequest = require('../models/LabRequest');
 const petitions = require('./petitions');
+const User = require('../models/User');
+const LabFreeAssign = require('../models/LabFreeAssign');
+
+const HEAD = { _id: 'u-head', email: 'head@lab.test', name: 'Head', roles: ['lab-head'], status: 'active' };
+let currentTestUser = HEAD;
+let freeUntil = null;
+test.beforeEach((context) => {
+  currentTestUser = HEAD;
+  freeUntil = null;
+  context.mock.method(User, 'findOne', () => ({ lean: async () => currentTestUser }));
+  context.mock.method(LabFreeAssign, 'findOne', () => ({ lean: async () => (freeUntil ? { key: 'lab', freeUntil, setBy: 'Head' } : null) }));
+});
+const req = (body) => ({ params: { id: 'P-2611-0002' }, body, get: (name) => (name === 'X-LIS-User' ? currentTestUser?.email || '' : undefined) });
 
 const waterItem = { seq: 1, sampleName: 'ไซเปอร์', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: '26S-CYP-001', sampleId: '3450', sendToLab: true, sendToQc: true };
 
@@ -16,7 +29,7 @@ async function receive(context, item, side, labRequests = [], body = {}) {
   context.mock.method(LabRequest, 'find', () => ({ lean: async () => labRequests }));
   const layer = petitions.stack.find((entry) => entry.route?.path === '/:id/receive' && entry.route.methods.patch);
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-  await layer.route.stack[0].handle({ params: { id: 'P-2611-0002' }, body: { actor: 'Tester', side, ...body } }, res);
+  await layer.route.stack[0].handle(req({ actor: 'Tester', side, ...body }), res);
   return { res, writes };
 }
 
@@ -83,7 +96,7 @@ test('Lab รับพร้อมส่งเลขตัวอย่างใ�
   context.mock.method(LabRequest, 'find', () => ({ lean: async () => reviewedPetition }));
   const layer = petitions.stack.find((entry) => entry.route?.path === '/:id/receive' && entry.route.methods.patch);
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-  await layer.route.stack[0].handle({ params: { id: 'P-2611-0002' }, body: { actor: 'Tester', side: 'lab', sampleNumbers: [{ itemSeq: 1, sampleId: '3999' }] } }, res);
+  await layer.route.stack[0].handle(req({ actor: 'Tester', side: 'lab', sampleNumbers: [{ itemSeq: 1, sampleId: '3999' }] }), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   assert.deepEqual(saved, ['3999']);
 });
@@ -91,4 +104,35 @@ test('Lab รับพร้อมส่งเลขตัวอย่างใ�
 test('QC รับได้โดยไม่ต้องมีเลขตัวอย่าง Lab', async (context) => {
   const { res } = await receive(context, { ...confirmedItem, sampleId: '' }, 'qc');
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+});
+
+const ANALYST = { _id: 'u-a', email: 'a@lab.test', name: 'นคร', employeeId: 'E1', roles: ['lab-analyze', 'lab-inventory', 'lab-approver'], status: 'active' };
+
+test('Lab รับตัวอย่างต้อง login', async (context) => {
+  currentTestUser = null;
+  const { res, writes } = await receive(context, confirmedItem, 'lab', reviewedPetition);
+  assert.equal(res.statusCode, 401);
+  assert.equal(writes.length, 0);
+});
+
+test('เจ้าหน้าที่ Lab รับตัวอย่างไม่ได้นอกช่วงมอบหมายอิสระ', async (context) => {
+  currentTestUser = ANALYST;
+  const { res, writes } = await receive(context, confirmedItem, 'lab', reviewedPetition);
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.error.message, 'หัวหน้า Lab ยังไม่ได้เปิดมอบหมายอิสระ หรือหมดเวลาแล้ว');
+  assert.equal(writes.length, 0);
+});
+
+test('เจ้าหน้าที่ Lab รับตัวอย่างได้ช่วงมอบหมายอิสระ (ผ่าน gate ไปถึงเช็กเลขตัวอย่าง)', async (context) => {
+  currentTestUser = ANALYST;
+  freeUntil = new Date(Date.now() + 3600_000);
+  const { res } = await receive(context, { ...confirmedItem, sampleId: '' }, 'lab', reviewedPetition);
+  assert.equal(res.statusCode, 409);
+  assert.equal(res.body.error.code, 'LAB_SAMPLE_NUMBER_REQUIRED');
+});
+
+test('ผู้ไม่มีสิทธิ์ Lab รับตัวอย่าง Lab ไม่ได้ และ QC รับได้ไม่ต้องเปิดมอบหมายอิสระ', async (context) => {
+  currentTestUser = { _id: 'u-q', email: 'q@qc.test', name: 'QC', roles: ['qc-staff'], status: 'active' };
+  const lab = await receive(context, confirmedItem, 'lab', reviewedPetition);
+  assert.equal(lab.res.statusCode, 403);
 });
