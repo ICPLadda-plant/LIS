@@ -37,6 +37,7 @@ const {
   isSgParameter,
   itemNeedsSgConfirmation,
   readSgReading,
+  sgPairedLabItems,
 } = require('../lib/sgConfirmation');
 const {
   computeAbnormalFlags,
@@ -758,7 +759,7 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
     if (['approved', 'rejected'].includes(petition.status)) return res.status(409).json({ error: 'คำขอนี้ปิดแล้ว' });
     const item = petition.items.find((it) => it.seq === itemSeq);
     if (!item) return res.status(404).json({ error: 'ไม่พบรายการตัวอย่างในคำขอนี้' });
-    if (!itemNeedsSgConfirmation(item)) return res.status(400).json({ error: 'ตัวอย่างนี้ไม่ต้องยืนยันค่า ถพ.' });
+    if (!itemNeedsSgConfirmation(item, petition.items)) return res.status(400).json({ error: 'ตัวอย่างนี้ไม่ต้องยืนยันค่า ถพ.' });
 
     const results = await QCTestResult.find({ petitionId, itemSeq }).lean();
     const parameterIds = results.map((r) => r.parameterId).filter((id) => mongoose.Types.ObjectId.isValid(String(id)));
@@ -774,10 +775,14 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
       ? { at: item.sgConfirmedAt, by: item.sgConfirmedBy, value: item.sgConfirmedValue, temperature: item.sgConfirmedTemperature }
       : null;
     const wasAwaiting = isLabAwaitingSgConfirmation(petition.toObject());
-    item.sgConfirmedAt = new Date();
-    item.sgConfirmedBy = actor;
-    item.sgConfirmedValue = reading.value;
-    item.sgConfirmedTemperature = reading.temperature;
+    const confirmedAt = new Date();
+    // รายการส่ง Lab อย่างเดียวที่เป็นตัวอย่างเดียวกัน ได้ค่าที่ยืนยันไปด้วย
+    for (const target of [item, ...sgPairedLabItems(item, petition.items)]) {
+      target.sgConfirmedAt = confirmedAt;
+      target.sgConfirmedBy = actor;
+      target.sgConfirmedValue = reading.value;
+      target.sgConfirmedTemperature = reading.temperature;
+    }
     petition.increment();
     await petition.save();
     const releasedToLab = wasAwaiting && !isLabAwaitingSgConfirmation(petition.toObject());

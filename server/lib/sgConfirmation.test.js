@@ -49,3 +49,14 @@ test('labSgPendingItems: ยาน้ำส่งทั้ง Lab+QC ที่�
   assert.deepEqual(labSgPendingItems(petition({ items: [waterItem, gr] }), [2]), []);
   assert.match(labSgPendingMessage([waterItem]), /^รอยืนยันค่า ถพ\.: CYPERMETHRIN 25% W\/V EC \(26S-CYP-001\)$/);
 });
+
+test('mirror: split QC-only/Lab-only items of the same water sample need confirmation', () => {
+  const { itemNeedsSgConfirmation, sgPairedLabItems, labSgPendingItems } = require('./sgConfirmation');
+  const qc = { ...waterItem, seq: 1, sendToLab: false, sendToQc: true };
+  const lab = { ...waterItem, seq: 2, sendToLab: true, sendToQc: false };
+  assert.equal(itemNeedsSgConfirmation(qc, [qc, lab]), true);
+  assert.equal(itemNeedsSgConfirmation(qc, [qc]), false);
+  assert.deepEqual(sgPairedLabItems(qc, [qc, lab]).map((i) => i.seq), [2]);
+  assert.deepEqual(labSgPendingItems(petition({ items: [qc, lab] }), [2]).map((i) => i.seq), [2]);
+  assert.equal(itemNeedsSgConfirmation(waterItem), true);
+});
