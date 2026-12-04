@@ -1,0 +1,41 @@
+name: PR Check
+on:
+  pull_request:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix server
+      - name: Lint (ยังไม่บังคับ — develop มี error ค้าง)
+        continue-on-error: true
+        run: npm run lint
+      - name: Frontend tests (ยังไม่บังคับ — มีเทสพังค้าง)
+        continue-on-error: true
+        run: npm test
+      - name: Server tests
+        run: npm test --prefix server
+      - name: Build (ไม่ deploy)
+        run: npx vite build
+
+  only-develop-to-main:
+    if: github.base_ref == 'main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: main รับเฉพาะ PR จาก develop
+        run: |
+          if [ "${{ github.head_ref }}" != "develop" ]; then
+            echo "PR เข้า main ต้องมาจาก develop เท่านั้น"; exit 1
+          fi
