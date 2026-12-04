@@ -1,4 +1,5 @@
-import { itemSampleLabelNumbers, itemSubmissionNoText } from '@/lib/petitionSampler';
+import { labSlipLabel } from '@/lib/petitionQueueVisibility';
+import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -674,6 +675,8 @@ export default function LabTestingDetailPage() {
   const routedPetition = (location.state as { petition?: Petition } | null)?.petition;
   // เปิดจากการ์ด/แถบสลับไปของใบนำส่งไหน (เช่น L154/69) ให้แสดงใบนั้น
   const routedLabLabel = (location.state as { labLabel?: string } | null)?.labLabel;
+  // การ์ดที่แยกตามกลุ่มหมายเหตุ (เลข L ร่วมกัน) ส่ง group key มาด้วย
+  const routedLabGroup = (location.state as { labGroup?: string } | null)?.labGroup;
   const currentPetition = fetchedPetition ?? (routedPetition?._id === id ? routedPetition : null);
   const petition = requestedPetition && requestedPetition._id === currentPetition?._id
     && Date.parse(requestedPetition.updatedAt) >= Date.parse(currentPetition.updatedAt)
@@ -1367,16 +1370,17 @@ export default function LabTestingDetailPage() {
   const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
 
   // บันทึกทีละใบนำส่ง: คำร้องที่มีหลายใบ (เช่น L03/69, L04/69) ปิดผลใบที่กรอกครบก่อนได้
-  const slipOf = (item: PetitionItem) => itemSubmissionNoText(petition, item, 'lab') || `รายการที่ ${item.seq}`;
+  // เลข L ร่วมกันแต่คนละชุดหมายเหตุ (บน/ล่าง) = คนละใบนำส่ง → บันทึก/ออกผลแยกกัน
+  const slipOf = (item: PetitionItem) => labSlipLabel(petition, item, itemSubmissionNoText(petition, item, 'lab')) || `รายการที่ ${item.seq}`;
   const savedSlips = new Set((petition.labCompletedSlips ?? []).map((s) => s.slip));
   const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
   // นับใบนำส่งจากทุกรายการที่ส่ง Lab (รวมใบที่ยังไม่รับ) — รับแล้วใบเดียวก็ยังต้องบันทึกรายใบ
   const multiSlip = new Set(routedLabBatchItems.map(slipOf)).size > 1;
   // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
   const defaultLabItem = visibleLabItems.find(canEditItem) ?? visibleLabItems[0];
-  const routedLabItem = routedLabLabel
+  const routedLabItem = (routedLabGroup ? visibleLabItems.find((it) => sampleLabelGroupKey(it) === routedLabGroup) : undefined) ?? (routedLabLabel
     ? visibleLabItems.find((it) => slipOf(it) === routedLabLabel || itemSampleLabelNumbers(petition, it, ['lab']).includes(routedLabLabel))
-    : undefined;
+    : undefined);
   const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? routedLabItem ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);

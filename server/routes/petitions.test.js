@@ -1181,6 +1181,37 @@ test('POST /:id/lab-slip-approve ออกผลเฉพาะใบนำส�
   }
 });
 
+test('lab-slip-complete/approve: เลข L เดียวกันแต่คนละชุด (บน/ล่าง) เป็นคนละใบ ไม่กระทบกัน', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, auditCreate: PetitionAuditLog.create };
+  const top = 'L179/69 (ตัวอย่างบน)';
+  const bottom = 'L179/69 (ตัวอย่างล่าง)';
+  const doc = {
+    _id: 'p1', petitionNo: 'P-1', status: 'inProgress', reviewHistory: [],
+    items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+    labCompletedSlips: [{ slip: top, itemSeqs: [1], completedAt: new Date(), completedBy: 'Analyst A' }],
+    markModified() {}, async save() { return this; },
+  };
+  PetitionAuditLog.create = async () => ({});
+  Petition.findById = async () => doc;
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const res = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'p1' }, body: { slip: bottom, itemSeqs: [2] }, headers });
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    });
+    assert.deepEqual(doc.labCompletedSlips.map((s) => [s.slip, s.itemSeqs]), [[top, [1]], [bottom, [2]]]);
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      const ok = await invoke('/:id/lab-slip-approve', 'post', { params: { id: 'p1' }, body: { slip: top }, headers });
+      assert.equal(ok.statusCode, 200, JSON.stringify(ok.body));
+    });
+    assert.ok(doc.labCompletedSlips.find((s) => s.slip === top).approvedAt);
+    assert.equal(doc.labCompletedSlips.find((s) => s.slip === bottom).approvedAt, undefined);
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.auditCreate;
+  }
+});
+
 test('POST /:id/lab-slip-approve งานที่หัวหน้า Lab ทดสอบ ต้องให้ Lab Approver ออกผล', async () => {
   const PetitionAuditLog = require('../models/PetitionAuditLog');
   const originals = { findById: Petition.findById, auditCreate: PetitionAuditLog.create };
