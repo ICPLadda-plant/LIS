@@ -41,7 +41,7 @@ const {
   validatePetitionSubmission,
 } = require('../lib/petitionSubmissionRules');
 const { canEditWholePetition } = require('../lib/productionPetitionEdit');
-const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups, sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, withSampleLabelGroups, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups, sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
 const { sendProductionCancel } = require('../lib/productionCallback');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
@@ -182,11 +182,11 @@ async function replaceProductionPetition(body, res) {
     return res.status(409).json({ error: { message: 'รับตัวอย่างแล้ว แก้ไขรายการไม่ได้' } });
   }
   const previous = petition.toObject().items || [];
-  const items = normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
+  const items = withSampleLabelGroups(normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
     .map((item, index) => {
       const old = previous[index];
       return old?.sampleId && Number(old.seq) === Number(item.seq) ? { ...item, sampleId: old.sampleId, sampleIdAt: old.sampleIdAt } : item;
-    });
+    }), petition.toObject());
   const update = { items, routeTargets: routeTargetsForSubmission(body, items) ?? [] };
   if (Array.isArray(body.prodOrderNos)) update.prodOrderNos = body.prodOrderNos;
   const sampleLabelNumbers = await assignMissingSampleLabelNumbers({ ...petition.toObject(), ...update });
@@ -1568,10 +1568,10 @@ router.post('/', async (req, res) => {
     }
     const petitionNo = adminOnly ? await nextAdminPetitionNo() : await nextPetitionNo();
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
-    const items = normalizePetitionItems(body.items, {
+    const items = withSampleLabelGroups(normalizePetitionItems(body.items, {
       department: body.submittedBy?.department,
       petitionNo,
-    });
+    }));
     const submittedBy = await resolveEmployeeActor(body.submittedBy);
     const deliveredBy = body.deliveredBy?.name ? await resolveEmployeeActor(body.deliveredBy) : body.deliveredBy;
     const sampledBy = normalizeSampledBy(body.sampledBy);
@@ -1729,7 +1729,7 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     if (side === 'lab') {
       const plan = planLabelReceipt(before, side, req.body || {});
       const receiving = labItems(before).filter((item) => !plan?.keys || plan.keys.includes(sampleLabelGroupKey(item)));
-      const provided = new Map((Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : []).map((row) => [Number(row?.itemSeq), String(row?.sampleId || '').trim()]));
+      const provided = new Map((Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : []).map((row) => [Number(row?.itemSeq), normalizeLabSampleNumber(row?.sampleId)]));
       if (receiving.some((item) => !provided.get(Number(item.seq)) && !String(item.sampleId || '').trim())) {
         return res.status(409).json({ error: { message: 'กรุณาเลือกเลขตัวอย่างให้ครบก่อนรับ', code: 'LAB_SAMPLE_NUMBER_REQUIRED' } });
       }
@@ -1836,6 +1836,13 @@ function labNotReceived(doc) {
 const LAB_SAMPLE_NUMBER_START = 3450;
 const ADMIN_SAMPLE_NUMBER_PREFIX = 'A';
 
+// ผู้ใช้มักพิมพ์ตามที่การ์ดแสดง (3701/69) หรือมีช่องว่าง — เก็บเฉพาะเลขตัวอย่าง
+function normalizeLabSampleNumber(value) {
+  const text = String(value || '').trim().replace(/\s+/g, '');
+  const match = text.match(/^(\d+)\/\d{2}$/);
+  return match ? match[1] : text.toUpperCase();
+}
+
 function isValidLabSampleNumber(sampleId, adminOnly) {
   if (adminOnly) return /^A[1-9]\d*$/.test(sampleId);
   return /^\d+$/.test(sampleId) && Number(sampleId) >= LAB_SAMPLE_NUMBER_START;
@@ -1848,7 +1855,7 @@ function labItems(doc) {
 async function setLabSampleNumbers(doc, mappings, { receiving = false } = {}) {
   // ตอนรับตัวอย่าง: ตัวอย่างอยู่ในมือ Lab แล้ว ไม่ต้องรอสถานะส่ง
   if (!receiving && !doc.sampleSentAt && !(doc.labelDeliveries ?? []).length) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
-  const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
+  const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), normalizeLabSampleNumber(row.sampleId)]));
   const items = labItems(doc);
   if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
   // รับทีละป้าย/ทีละวัน: ตรวจเฉพาะรายการที่ส่งเลขมาหรือมีเลขแล้ว รายการวันอื่นใส่ตอนรับรอบนั้น
@@ -1856,10 +1863,11 @@ async function setLabSampleNumbers(doc, mappings, { receiving = false } = {}) {
     .map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }))
     .filter(({ item, sampleId }) => bySeq.has(Number(item.seq)) || sampleId);
   if (!picked.length) throw new Error('กรุณาเลือกเลขตัวอย่าง');
-  if (picked.some(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly))) {
+  const invalid = picked.find(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly));
+  if (invalid) {
     throw new Error(doc.adminOnly
       ? 'กรุณาเลือกเลขตัวอย่าง Admin (A1, A2, ...) ให้ครบทุกตัวอย่าง'
-      : `กรุณาเลือกเลขตัวอย่างตั้งแต่ ${LAB_SAMPLE_NUMBER_START} ให้ครบทุกตัวอย่าง`);
+      : `เลขตัวอย่าง "${invalid.sampleId}" ไม่ถูกต้อง กรุณาเลือกเลขตัวอย่างตั้งแต่ ${LAB_SAMPLE_NUMBER_START} ให้ครบทุกตัวอย่าง`);
   }
   if (new Set(picked.map(({ sampleId }) => sampleId)).size !== picked.length) throw new Error('เลขตัวอย่างต้องไม่ซ้ำกัน');
   const duplicate = await Petition.findOne({ _id: { $ne: doc._id }, deletedAt: null, 'items.sampleId': { $in: picked.map(({ sampleId }) => sampleId) } }).lean();
@@ -1887,7 +1895,7 @@ router.patch('/:id/lab-sample-numbers', serializePetitionWrite(async (req, res) 
       }
       const existing = new Map(labItems(doc).map((item) => [Number(item.seq), String(item.sampleId || '').trim()]));
       const rows = Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : [];
-      if (rows.some((row) => { const old = existing.get(Number(row?.itemSeq)); return old && old !== String(row?.sampleId || '').trim(); })) {
+      if (rows.some((row) => { const old = existing.get(Number(row?.itemSeq)); return old && old !== normalizeLabSampleNumber(row?.sampleId); })) {
         return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
       }
     }
@@ -2643,10 +2651,10 @@ router.patch('/:id', serializePetitionWrite(async (req, res) => {
     delete updates.revisionNote;
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
     if (Array.isArray(updates.items)) {
-      updates.items = normalizePetitionItems(updates.items, {
+      updates.items = withSampleLabelGroups(normalizePetitionItems(updates.items, {
         department: updates.submittedBy?.department ?? before.submittedBy?.department,
         petitionNo: before.petitionNo,
-      });
+      }), before.toObject ? before.toObject() : before);
       const nextBody = { ...(before.toObject ? before.toObject() : before), ...updates };
       const submissionError = validatePetitionSubmission(nextBody);
       if (submissionError) return badRequest(res, submissionError);

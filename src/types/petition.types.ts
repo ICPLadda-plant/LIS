@@ -91,6 +91,8 @@ export interface PetitionItem {
   part?: string;
   /** รหัสบรรทัดจาก Production — รหัสต่างกัน = คนละตัวอย่าง */
   lineRef?: string;
+  /** ชุดตัวอย่างใน batch + ส่วนเดียวกันที่หมายเหตุต่างกัน (1, 2, ...) — คนละใบนำส่ง */
+  labelGroup?: string;
   labelSampledBy?: string;
   labelSampledDate?: string;
   collectDate?: string;

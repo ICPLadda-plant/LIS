@@ -12,6 +12,13 @@ export function nameWithSamplePart(name: string | null | undefined, part?: strin
   return p ? `${base} (${p})` : base;
 }
 
+// หมายเหตุจากฝ่ายผลิตของรายการ (ตัด "| Item: .. | MF: .. | Priority: .." ที่ LIS ต่อท้าย) — mirror server productionItemNote
+export function productionItemNote(note?: string | null): string {
+  const parts = String(note ?? '').split(' | ').map((part) => part.trim()).filter(Boolean);
+  while (parts.length && /^(Item|MF|Priority): /.test(parts[parts.length - 1])) parts.pop();
+  return parts.join(' | ');
+}
+
 export function sameSampleLine(a: { lineRef?: string }, b: { lineRef?: string }): boolean {
   return !(a.lineRef && b.lineRef && a.lineRef !== b.lineRef);
 }
