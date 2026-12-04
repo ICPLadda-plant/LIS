@@ -3,6 +3,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import type { SampleItem } from "@/components/lis/SampleColumn";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const MAX_VISIBLE = 6;
 
 export default function PendingQcSamplesCard({
@@ -54,7 +55,7 @@ export default function PendingQcSamplesCard({
                         <span className="font-semibold text-primary text-sm">{sample.id}</span>
                         <Badge variant="yellow-soft" className="shrink-0 text-[10px]">รอ QC</Badge>
                       </div>
-                      <p className="truncate text-xs text-foreground/80 mt-0.5">{sample.name}</p>
+                      <p className="truncate text-xs text-foreground/80 mt-0.5">{displayDrugName(sample.name)}</p>
                       <p className="text-[11px] text-muted-foreground mt-1">
                         {sample.receiver || "ไม่ระบุผู้วิเคราะห์"} · {sample.instrument || "ไม่ระบุเครื่องมือ"}
                       </p>

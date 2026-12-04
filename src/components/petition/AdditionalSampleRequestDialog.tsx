@@ -13,6 +13,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 interface Props {
   petition: Petition;
   side: AdditionalSampleRequest['side'];
@@ -109,7 +110,7 @@ export default function AdditionalSampleRequestDialog({ petition, side, items, o
                         else delete next[item.seq];
                         return next;
                       })} />
-                    <Label htmlFor={'sample-item-' + item.seq} className="flex-1 min-w-0">รายการที่ {item.seq}: {nameWithSamplePart(item.sampleName, item.part)}</Label>
+                    <Label htmlFor={'sample-item-' + item.seq} className="flex-1 min-w-0">รายการที่ {item.seq}: {nameWithSamplePart(displayDrugName(item.sampleName), item.part)}</Label>
                   </div>
                   {weights[item.seq]?.map((weight, index) => (
                     <div key={index} className="flex items-end gap-2">

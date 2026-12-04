@@ -27,6 +27,7 @@ import type { LabAgreementReview, LabRequest } from '@/types/labRequest.types';
 import { toast } from 'sonner';
 import { readPetitionLabelCodeFromImage } from '@/lib/aiApi';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const READER_ID = 'lab-accept-qr-reader';
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
 
@@ -519,7 +520,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                   <p className="text-sm font-semibold text-foreground">เลือกเลขตัวอย่าง Lab</p>
                   {sampleItems.map((item) => (
                     <label key={item.seq} className="grid gap-1.5 text-sm">
-                      <span className="font-medium">{nameWithSamplePart(item.sampleName, item.part)} · {item.batchNo || `รายการ ${item.seq}`}</span>
+                      <span className="font-medium">{displayDrugName(nameWithSamplePart(item.sampleName, item.part))} · {item.batchNo || `รายการ ${item.seq}`}</span>
                       <Input
                         placeholder="พิมพ์เลขตัวอย่าง"
                         value={sampleNumbers[item.seq] ?? ''}

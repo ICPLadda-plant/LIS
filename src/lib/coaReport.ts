@@ -1,9 +1,9 @@
 import type { CoaDocument, CoaResultSnapshot, CoaSampleSnapshot } from "@/types/coa.types";
-import { displayBatchNo } from '@/lib/batchDisplay';
 import { isAiContentTestItem, resolveAiToleranceCriteria } from "@/lib/aiToleranceCriteria";
 import { isGrWpSpCommonName } from "@/lib/coaFormulation";
 import { formatDate as formatDisplayDate } from "@/lib/dateTime";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export type CoaReportTemplateKind = "standard" | "grWpSp" | "liquid" | "bromadiolone0005" | "labTestReport";
 
 export type CoaReportSample = CoaSampleSnapshot & {
@@ -83,8 +83,8 @@ export function isLabTestReportCommonName(commonName?: string): boolean {
 }
 
 function productLabel(sample: CoaSampleSnapshot): string {
-  const tradeName = sample.sampleName?.trim();
-  const commonName = sample.commonName?.trim();
+  const tradeName = displayDrugName(sample.sampleName?.trim());
+  const commonName = displayDrugName(sample.commonName?.trim());
   if (tradeName && commonName) return `${tradeName} (${commonName})`;
   return tradeName || commonName || "-";
 }
@@ -103,7 +103,7 @@ function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): st
       .filter(Boolean))];
     return analysisBatchNo + " ครอบคลุม\nแบช " + covered.join(", ");
   }
-  return [sample.lotNo?.trim(), displayBatchNo(sample.batchNo?.trim(), sample.commonName || sample.sampleName)].filter(Boolean).join(" / ") || "-";
+  return [sample.lotNo?.trim(), sample.batchNo?.trim()].filter(Boolean).join(" / ") || "-";
 }
 
 function aiContentResult(rows: CoaResultSnapshot[]): string {

@@ -4,6 +4,7 @@ import { petitionStatusBadge } from "@/lib/statusBadge";
 import StatusStepBadge from "@/components/lis/StatusStepBadge";
 import { cn } from "@/lib/utils";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 interface SplitPetitionListProps {
   title: string;
   /** route ของหน้ารายละเอียด เช่น "/lab-testing" → ลิงก์ "/lab-testing/:id" */
@@ -37,7 +38,7 @@ export default function SplitPetitionList({ title, basePath, status, labPending 
                 )}
               >
                 <div className="whitespace-nowrap text-sm font-medium text-foreground">{p.petitionNo}</div>
-                <div className="truncate text-xs text-muted-foreground">{p.items?.[0]?.sampleName ?? "-"}</div>
+                <div className="truncate text-xs text-muted-foreground">{displayDrugName(p.items?.[0]?.sampleName ?? "-")}</div>
                 <StatusStepBadge className="mt-1" label={badge.label} variant={badge.variant} status={p.status} />
               </NavLink>
             </li>

@@ -63,6 +63,7 @@ import { buildSubstanceGroups } from '@/lib/labSubstanceGroups';
 import { itemAssignees } from '@/lib/substanceAssignment';
 import { matchesPerson, mergePersonOptions, personOptions } from '@/lib/personFilter';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
 const LAB_PAGE_SIZE = 50;
 
@@ -528,7 +529,7 @@ export default function LabTestingPage() {
       },
       // iPad แนวตั้ง: รวมใต้คอลัมน์คำร้อง
       metaText: (p) => {
-        const names = labItemsFor(p).map((it) => (it.batchNo ? `${it.commonName || '-'} (${it.batchNo})` : it.commonName || '-'));
+        const names = labItemsFor(p).map((it) => (it.batchNo ? `${displayDrugName(it.commonName || '-')} (${it.batchNo})` : it.commonName || '-'));
         return names.length ? names.join(', ') : null;
       },
       cell: (p) => {
@@ -537,7 +538,7 @@ export default function LabTestingPage() {
           <div className="space-y-1">
             {labItems.map((it) => (
               <div key={it.seq} className="flex items-center gap-1.5 flex-wrap">
-                <span>{it.commonName || '-'}</span>
+                <span>{displayDrugName(it.commonName || '-')}</span>
                 {it.batchNo && (
                   <Badge variant="blue-soft" className="font-normal text-[11px] px-1.5 py-0">
                     {it.batchNo}
@@ -758,7 +759,7 @@ export default function LabTestingPage() {
             <div className="space-y-3">
               {editTarget && labItemsFor(editTarget).map((item) => (
                 <div key={item.seq} className="space-y-1">
-                  <label className="text-sm text-muted-foreground">{item.commonName || `รายการ #${item.seq}`}</label>
+                  <label className="text-sm text-muted-foreground">{displayDrugName(item.commonName) || `รายการ #${item.seq}`}</label>
                   <Input
                     value={editValues[item.seq] ?? ''}
                     onChange={(e) => setEditValues((v) => ({ ...v, [item.seq]: e.target.value }))}
@@ -854,7 +855,7 @@ export default function LabTestingPage() {
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {labItemsFor(p).map((it) => (
                       <span key={it.seq} className="max-w-full truncate rounded bg-muted px-1.5 py-0.5 text-[10px] text-foreground">
-                        {nameWithSamplePart(it.commonName || it.sampleName, it.part)} #{it.seq}
+                        {displayDrugName(nameWithSamplePart(it.commonName || it.sampleName, it.part))} #{it.seq}
                       </span>
                     ))}
                   </div>

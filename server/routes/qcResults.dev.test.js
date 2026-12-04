@@ -16,7 +16,8 @@ async function saveAs(context, email, ip = '127.0.0.1', cookie, onAudit = () => 
   const value = options.value ?? 'แดง';
   context.mock.method(User, 'findOne', () => ({ lean: async () => null }));
   context.mock.method(Petition, 'findById', () => ({ lean: async () => ({
-    _id: petitionId, status: 'approved', petitionNo: 'P-1', items: [{ seq: 1 }],
+    _id: petitionId, status: options.status || 'approved', petitionNo: 'P-1', items: [{ seq: 1 }],
+    finalResultSets: options.finalResultSets,
   }) }));
   context.mock.method(Parameter, 'findById', () => ({ lean: async () => ({
     _id: parameterId, scope: 'qc', valueFields: [{ label: fieldLabel, type: 'text' }],
@@ -33,7 +34,7 @@ async function saveAs(context, email, ip = '127.0.0.1', cookie, onAudit = () => 
   const layer = qcResults.stack.find((entry) => entry.route?.path === '/' && entry.route.methods.put);
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
   await layer.route.stack[0].handle({
-    body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, parameterName: 'กายภาพ', fieldLabel, value, overrideReason: 'กรอกผลผิด' },
+    body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, parameterName: 'กายภาพ', fieldLabel, value, overrideReason: options.overrideReason ?? 'กรอกผลผิด' },
     headers: cookie ? { cookie } : {}, ip, get: (name) => name.toLowerCase() === 'x-lis-user' ? email : undefined,
   }, res);
   return res;
@@ -151,5 +152,48 @@ test('ปิดโหมด dev แล้ว header บทบาทจำลอ�
     assert.equal(response.statusCode, 403);
   } finally {
     if (previous !== undefined) process.env.ALLOW_DEV_STATUS = previous;
+  }
+});
+
+test('รายการในชุดใบนำส่งที่ออก Final Result แล้วถือว่าปิด แม้คำร้องยังไม่ approved', async (context) => {
+  const previous = process.env.ALLOW_DEV_STATUS;
+  process.env.ALLOW_DEV_STATUS = 'true';
+  const finalResultSets = [{ key: 'A|', itemSeqs: [1] }];
+  try {
+    const viewer = await saveAs(context, 'qc-dept-dept-123.dev@icpladda.com', '127.0.0.1', undefined, () => {}, { status: 'inProgress', finalResultSets });
+    assert.equal(viewer.statusCode, 403);
+    const noReason = await saveAs(context, 'admin-dept-dept-123.dev@icpladda.com', '127.0.0.1', undefined, () => {}, { status: 'inProgress', finalResultSets, overrideReason: '' });
+    assert.equal(noReason.statusCode, 400);
+    const head = await saveAs(context, 'admin-dept-dept-123.dev@icpladda.com', '127.0.0.1', undefined, () => {}, { status: 'inProgress', finalResultSets });
+    assert.equal(head.statusCode, 200, JSON.stringify(head.body));
+  } finally {
+    if (previous === undefined) delete process.env.ALLOW_DEV_STATUS;
+    else process.env.ALLOW_DEV_STATUS = previous;
+  }
+});
+
+test('PUT /entries ของรายการในชุดที่ออก Final แล้ว ต้องเป็น QC Head และมีเหตุผล', async (context) => {
+  const previous = process.env.ALLOW_DEV_STATUS;
+  process.env.ALLOW_DEV_STATUS = 'true';
+  context.mock.method(User, 'findOne', () => ({ lean: async () => null }));
+  context.mock.method(Petition, 'findById', () => ({ lean: async () => ({
+    _id: petitionId, status: 'inProgress', petitionNo: 'P-1', items: [{ seq: 1 }], finalResultSets: [{ key: 'A|', itemSeqs: [1] }],
+  }) }));
+  context.mock.method(Parameter, 'findById', () => ({ lean: async () => ({ _id: parameterId, scope: 'qc', multiEntry: true, valueFields: [{ label: 'สี', type: 'text' }] }) }));
+  const layer = qcResults.stack.find((entry) => entry.route?.path === '/entries' && entry.route.methods.put);
+  const call = async (email, overrideReason) => {
+    const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+    await layer.route.stack[0].handle({
+      body: { petitionId, itemSeq: 1, parameterId, entries: [{ สี: 'แดง' }], overrideReason },
+      headers: {}, ip: '127.0.0.1', get: (name) => name.toLowerCase() === 'x-lis-user' ? email : undefined,
+    }, res);
+    return res;
+  };
+  try {
+    assert.equal((await call('qc-dept-dept-123.dev@icpladda.com', 'x')).statusCode, 403);
+    assert.equal((await call('admin-dept-dept-123.dev@icpladda.com', '')).statusCode, 400);
+  } finally {
+    if (previous === undefined) delete process.env.ALLOW_DEV_STATUS;
+    else process.env.ALLOW_DEV_STATUS = previous;
   }
 });

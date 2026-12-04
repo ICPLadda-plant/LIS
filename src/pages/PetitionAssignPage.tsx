@@ -86,6 +86,7 @@ import {
 } from '@/lib/labSubstanceGroups';
 import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 interface EmployeeAssignee {
   id: number;
   employeeId: string;
@@ -749,7 +750,7 @@ function AssignBoard({
                   checked ? [...cur, g.groupKey] : cur.filter((k) => k !== g.groupKey)
                 ))}
               />
-              <span className="truncate">{g.substanceName || g.commonName || g.sampleName || '(ไม่มีชื่อ)'}</span>
+              <span className="truncate">{displayDrugName(g.substanceName || g.commonName || g.sampleName || '(ไม่มีชื่อ)')}</span>
               {sampleSeqLabel(g) && <span className="text-xs text-muted-foreground">#{sampleSeqLabel(g)}</span>}
             </label>
           ))}
@@ -1250,7 +1251,7 @@ function PetitionCard({
               title={group.substanceName || group.commonName || group.sampleName}
             >
               <span className="whitespace-normal break-words">
-                {group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
+                {displayDrugName(group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)')}
               </span>
               {(() => {
                 // กลุ่มที่ไม่มีวันที่ส่งของตัวเอง ใช้วันที่ส่งของคำร้องแทน ให้ทุกการ์ดแสดงวันที่ส่ง

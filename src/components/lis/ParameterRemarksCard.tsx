@@ -4,6 +4,7 @@ import type { ParameterItem } from "@/lib/api";
 import { formatDateTime } from "@/lib/dateTime";
 import type { Petition, QCTestResult } from "@/types/petition.types";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 interface ParameterRemarksCardProps {
   petition: Pick<Petition, "items">;
   results: QCTestResult[];
@@ -39,7 +40,7 @@ export default function ParameterRemarksCard({ petition, results, parameters }: 
               {rows.map(({ result, item }) => (
                 <tr key={`${result.itemSeq}-${result.parameterId}`} className="hover:bg-accent">
                   <td className="px-4 py-2 align-top">
-                    <div className="font-medium">{item?.sampleName || result.sampleName || `รายการที่ ${result.itemSeq}`}</div>
+                    <div className="font-medium">{displayDrugName(item?.sampleName || result.sampleName) || `รายการที่ ${result.itemSeq}`}</div>
                     {item?.batchNo && <div className="text-xs text-muted-foreground">Batch: {item.batchNo}</div>}
                   </td>
                   <td className="px-4 py-2 align-top">

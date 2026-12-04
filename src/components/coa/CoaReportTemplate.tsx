@@ -7,6 +7,7 @@ import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 import { useId, type ReactNode } from "react";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export const COA_REPORT_CSS = `
 .coa-root, .coa-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
 .coa-page { width: 210mm; min-height: 297mm; padding: 12mm; background: #fff; }
@@ -472,7 +473,7 @@ function StandardCoaPage({ page, index }: { page: CoaReportPage; index: number }
       {page.samples.map((sample) => (
         <table className="coa-table" key={sample.itemSeq}>
           <thead>
-            <tr><th colSpan={4}>Sample: {sample.sampleName || sample.commonName || `Sample ${sample.itemSeq}`} / Batch: {sample.batchNo || sample.lotNo || "-"}</th></tr>
+            <tr><th colSpan={4}>Sample: {displayDrugName(sample.sampleName || sample.commonName) || `Sample ${sample.itemSeq}`} / Batch: {sample.batchNo || sample.lotNo || "-"}</th></tr>
             <tr><th>Test item</th><th>Result</th><th>Criteria</th><th>Method</th></tr>
           </thead>
           <tbody>

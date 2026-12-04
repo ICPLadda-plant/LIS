@@ -23,6 +23,7 @@ import { ensureMicrosoftMailAccount, sendMicrosoftMailWithPdf } from "@/lib/micr
 import { useAuth } from "@/hooks/useAuth";
 import { normalizeRoles, primaryRole } from "@/lib/roles";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export default function CoaDetailPage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
@@ -196,7 +197,7 @@ export default function CoaDetailPage() {
           <h2 className="mb-3 font-semibold text-foreground">ตัวอย่างและผลทดสอบ</h2>
           {doc.sampleSnapshots.map((sample) => (
             <div key={sample.itemSeq} className="mb-4 rounded-md border bg-muted/50 p-3 last:mb-0">
-              <div className="font-medium text-foreground">{sample.sampleName || sample.commonName || `Sample ${sample.itemSeq}`}</div>
+              <div className="font-medium text-foreground">{displayDrugName(sample.sampleName || sample.commonName) || `Sample ${sample.itemSeq}`}</div>
               <div className="text-sm text-muted-foreground">{sample.batchNo || sample.lotNo || "-"}</div>
               <ul className="mt-2 list-disc pl-5 text-sm text-foreground">
                 {doc.resultSnapshots.filter((row) => row.itemSeq === sample.itemSeq).map((row, index) => {

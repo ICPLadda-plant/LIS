@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { LabReportPage } from "@/lib/labReport";
 import { PBZ_DIL_SAMPLE, PBZ_DIL_STD, PBZ_STD_PCT, calculatePaclobutrazol, pbzFixed, pbzKey } from "@/lib/paclobutrazolFields";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export const PBZ_PRINT_FORM_CODE = "FM-QP-07-08-002-R01 (16/12/67) P1/1";
 
 /** ค่าที่กรอกในตาราง PACLOBUTRAZOL (แถว "PBZ ...") ของหน้ารายงาน */
@@ -51,7 +52,7 @@ export function PaclobutrazolPrintSheet({ page, values }: Props) {
   const densityRaw = (page.rows ?? []).find((row) => /density|ถ\.?\s*พ\.?/i.test(row.testItem))?.result?.trim();
   const density = num(densityRaw && densityRaw !== "-" ? densityRaw : undefined);
   const calc = calculatePaclobutrazol(values, density);
-  const sampleName = page.sample.name || "";
+  const sampleName = displayDrugName(page.sample.name) || "";
   const formula = /(\d+(?:\.\d+)?)\s*%\s*([A-Z]{2,3})\b/i.exec(sampleName);
   const common = sampleName.replace(/\s*\d+(?:\.\d+)?\s*%.*$/, "").trim() || sampleName;
   const v = (key: string, digits = 2) => fix(values[key], digits);

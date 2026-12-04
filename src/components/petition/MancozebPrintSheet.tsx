@@ -2,6 +2,7 @@ import type { LabReportPage } from "@/lib/labReport";
 import { MCZ_BLANK, MCZ_CONC, MCZ_FACTOR, calculateMancozeb, mczFixed, mczKey } from "@/lib/mancozebFields";
 import { PBZ_PRINT_FORM_CODE } from "./PaclobutrazolPrintSheet";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 /** ค่าที่กรอกในใบคำนวณ MANCOZEB (แถว "MCZ ...") ของหน้ารายงาน */
 export function mancozebValues(page: LabReportPage): Record<string, string> | null {
   const out: Record<string, string> = {};
@@ -44,7 +45,7 @@ export function MancozebPrintSheet({ page, values }: { page: LabReportPage; valu
   const densityNum = densityRaw && densityRaw !== "-" ? Number(densityRaw) : NaN;
   const hasDensity = Number.isFinite(densityNum) && densityNum > 0;
   const calc = calculateMancozeb(values, hasDensity ? densityNum : null);
-  const sampleName = page.sample.name || "";
+  const sampleName = displayDrugName(page.sample.name) || "";
   const formula = /(\d+(?:\.\d+)?)\s*%\s*([A-Z]{2,3})\b/i.exec(sampleName);
   const common = sampleName.replace(/\s*\d+(?:\.\d+)?\s*%.*$/, "").trim() || sampleName;
   const sampleNo = page.sample.sampleNo || page.sample.submissionNo;

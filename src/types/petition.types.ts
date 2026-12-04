@@ -340,6 +340,8 @@ interface PetitionBase {
   rejectedAt?: string | null;
   /** อนุมัติ/ไม่อนุมัติรายรายการ (ต่อ item.seq ต่อฝั่ง) — ดู src/lib/itemApprovals.ts */
   itemApprovals?: PetitionItemApproval[];
+  /** ออก Final Result ทีละชุดใบนำส่ง (batch + ส่วน) — ชุดสุดท้ายปิดคำร้อง */
+  finalResultSets?: { key: string; labels: string[]; itemSeqs: number[]; at: string; by?: string; conclusion?: string }[];
   createdAt: string;
   updatedAt: string;
 }

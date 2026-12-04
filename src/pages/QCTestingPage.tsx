@@ -34,7 +34,7 @@ import { qcReceivedAt, qcReceivedBy, qcTrackStatusBadge, qcWorkReceived } from '
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
 import { isItemLabelPending, isLabelKeyDelivered, pendingSideLabels } from '@/lib/labelReceipt';
 import { requiresQcTrack } from '@/lib/petitionRouting';
-import { formatSendDayKey, isVisibleInQcTestingQueue, splitPetitionBySendDay, type SendDayPetition } from '@/lib/petitionQueueVisibility';
+import { formatSendDayKey, isVisibleInQcTestingQueue, splitPetitionByQcSlip, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
 import { prioritizeUrgentPetitions } from '@/lib/urgentPetition';
@@ -42,6 +42,7 @@ import UrgentBadge from '@/components/lis/UrgentBadge';
 import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
 import { matchesPerson, personOptions } from '@/lib/personFilter';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 type QcTab = 'pending' | 'done' | 'tomorrow';
 
 /** คีย์วันที่ตามเวลาเครื่อง (YYYY-MM-DD) ใช้เทียบกับวันที่ที่เลือก */
@@ -109,12 +110,12 @@ export default function QCTestingPage() {
     limit: 50,
   });
 
-  // คำร้องเดียวกันที่ส่งตัวอย่างคนละวันแยกเป็นคนละ card; ส่งวันเดียวกันรวม card เดียว
+  // 1 card = 1 ใบนำส่ง P (batch + ส่วน); คำร้องเก่าที่ไม่มีเลขกลุ่มแยกตามวันที่ส่งแบบเดิม
   const visiblePetitions: SendDayPetition[] = [
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
     ...(data?.items ?? []),
     ...(staleReceivedData?.items ?? []),
-  ].filter(isVisibleInQcTestingQueue).flatMap(splitPetitionBySendDay)
+  ].filter(isVisibleInQcTestingQueue).flatMap(splitPetitionByQcSlip)
     // รับทีละป้าย: card แสดงเฉพาะตัวอย่างที่ QC รับแล้ว ป้ายที่ยังไม่ส่ง/ยังไม่รับไม่ขึ้นเป็นงาน
     .map((card) => (card.qcReceivedAt ? card : { ...card, items: (card.items ?? []).filter((item) => !isItemLabelPending(card, item, 'qc')) }))
     .filter((card) => (card.items ?? []).length > 0);
@@ -193,6 +194,9 @@ export default function QCTestingPage() {
         return (
           <>
             <div className="flex items-center gap-1.5">
+              {p.qcSlipLabel ? (
+                <Badge variant="primary-soft" className="whitespace-nowrap font-semibold">ใบนำส่ง {p.qcSlipLabel}</Badge>
+              ) : null}
               <span className="whitespace-nowrap font-semibold text-primary-500">{p.petitionNo}</span>
               <UrgentBadge petition={p} />
               {returnedMap[p._id] && (
@@ -229,7 +233,7 @@ export default function QCTestingPage() {
           <div className="space-y-1">
             {items.map((it) => (
               <div key={it.seq} className="flex items-center gap-1.5 flex-wrap">
-                <span>{it.commonName || '-'}</span>
+                <span>{displayDrugName(it.commonName || '-')}</span>
                 {it.batchNo && (
                   <Badge variant="blue-soft" className="font-normal text-[11px] px-1.5 py-0">
                     {it.batchNo}
@@ -292,7 +296,7 @@ export default function QCTestingPage() {
             className="w-full"
             onClick={(e) => {
               e.stopPropagation();
-              navigate(`/qc-testing/${p._id}`);
+              navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
             }}
           >
             {p.qcCompletedAt ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
@@ -306,7 +310,7 @@ export default function QCTestingPage() {
             size="sm"
             onClick={(e) => {
               e.stopPropagation();
-              navigate(`/qc-testing/${p._id}`);
+              navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
             }}
             >
             {p.qcCompletedAt ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
@@ -411,11 +415,11 @@ export default function QCTestingPage() {
       <ResponsiveDataTable
         columns={columns}
         data={tabPetitions}
-        rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}`}
+        rowKey={(p) => `${p._id}:${p.qcSlipKey ?? p.sendDayKey ?? ''}`}
         isLoading={loading || staleReceivedLoading}
         rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
         onRowClick={(p) => {
-          if (qcWorkReceived(p)) navigate(`/qc-testing/${p._id}`);
+          if (qcWorkReceived(p)) navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
         }}
         emptyTitle={tab === 'done' ? 'ไม่มีคำร้องที่ตรวจเสร็จแล้ว' : tab === 'tomorrow' ? 'ไม่มีรายการที่จะมาพรุ่งนี้' : 'ไม่มีคำร้องที่รอตรวจ'}
       />

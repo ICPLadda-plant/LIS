@@ -31,6 +31,7 @@ import { buildMfGapMedicineRows, type MfGapMedicineRow } from "@/lib/mfGapMedici
 import { MF_CURRENT_API_URL, MF_HISTORICAL_API_URL } from "@/lib/mfItemDates";
 import { formatDate as formatDisplayDate } from "@/lib/dateTime";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 type MedicineKindFilter = "all" | "rm" | "fg";
 
 async function fetchOptionalJson(url: string): Promise<unknown> {
@@ -169,7 +170,7 @@ export default function MfGapMedicinesPage() {
                     <TableRow key={`${item.itemNo}-${item.mfBefore}-${item.mfLasted}`}>
                       <TableCell className="font-medium">{item.itemNo || "-"}</TableCell>
                       <TableCell>{item.itemName || "-"}</TableCell>
-                      <TableCell className="text-sm text-muted-foreground">{item.commonName || "-"}</TableCell>
+                      <TableCell className="text-sm text-muted-foreground">{displayDrugName(item.commonName) || "-"}</TableCell>
                       <TableCell>
                         <Badge variant="outline">{itemKind(item.itemNo) || item.category || "-"}</Badge>
                       </TableCell>

@@ -1,5 +1,4 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
-import { displayBatchNo } from '@/lib/batchDisplay';
 import { fillSystemPage, refitBoxes } from '@/lib/systemFormSlots';
 import FitToBox from '@/components/petition/FitToBox';
 import { ICP_LADDA_LOGO_URL } from '@/lib/branding';
@@ -12,6 +11,7 @@ import { resolveSpecificGravity, type SgParameter } from '@/lib/formSpecificGrav
 import { expandItemsBySampleQuantity } from '@/lib/petitionPrintItems';
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from '@/lib/printConfig';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 function buddhistShort(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
@@ -562,8 +562,8 @@ function PageTwo({ lr, petition, printRows, sheetNo, sheetCount, qcResults, sgPa
             {printRows.length > 0 ? printRows.map(({ item, rowSeq, copyIndex }) => (
               <tr key={`${item.seq}-${copyIndex}`}>
                 <td className="pr-center">{rowSeq}</td>
-                <td>{item.commonName || item.sampleName}</td>
-                <td>{displayBatchNo(item.batchNo, item.commonName || item.sampleName)}</td>
+                <td>{displayDrugName(item.commonName || item.sampleName)}</td>
+                <td>{item.batchNo}</td>
                 <td className="pr-center">{buddhistShort(item.productionDate)}</td>
                 <td>{serviceRequestSubmissionNo(petition, item)}</td>
                 {/* ค่า ถพ. ใช้เฉพาะค่าที่ QC เลือก/กรอกไว้ — ไม่ดึงค่าจากเครื่องมาเติมเอง */}

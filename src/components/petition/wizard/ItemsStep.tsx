@@ -33,6 +33,7 @@ import {
 } from '@/lib/petitionRouting';
 import SubmitterPicker, { type SubmitterValues } from './SubmitterPicker';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export interface ItemRowValues {
   seq: number;
   // รหัส Master Item (RO-0123) ของแถวที่เลือก — ขับ "หมวดหมู่ย่อย (prefix code)" +
@@ -653,7 +654,7 @@ function MasterItemPicker({
                 ].filter(Boolean).join(' ');
                 return (
                   <CommandItem
-                    key={`${option.itemNo}-${option.sampleName}-${option.commonName}-${option.packageUnit}`}
+                    key={`${option.itemNo}-${displayDrugName(option.sampleName)}-${displayDrugName(option.commonName)}-${option.packageUnit}`}
                     value={commandValue}
                     onSelect={() => pick(option)}
                   >
@@ -664,7 +665,7 @@ function MasterItemPicker({
                       )}
                     />
                     <span className="min-w-0">
-                      <span className="block truncate">{option.sampleName}</span>
+                      <span className="block truncate">{displayDrugName(option.sampleName)}</span>
                       <span className="block truncate text-xs text-grey-500">
                         {[option.commonName, option.packageUnit].filter(Boolean).join(' · ') || option.itemNo}
                       </span>
@@ -761,7 +762,7 @@ function ManualActiveIngredientMasterPicker({
                 ].filter(Boolean).join(' ');
                 return (
                   <CommandItem
-                    key={`${option.itemNo}-${option.sampleName}-${option.commonName}-${option.packageUnit}`}
+                    key={`${option.itemNo}-${displayDrugName(option.sampleName)}-${displayDrugName(option.commonName)}-${option.packageUnit}`}
                     value={commandValue}
                     onSelect={() => pick(option)}
                   >
@@ -772,7 +773,7 @@ function ManualActiveIngredientMasterPicker({
                       )}
                     />
                     <span className="min-w-0">
-                      <span className="block truncate">{option.sampleName}</span>
+                      <span className="block truncate">{displayDrugName(option.sampleName)}</span>
                       <span className="block truncate text-xs text-grey-500">
                         {[option.commonName, option.packageUnit].filter(Boolean).join(' · ') || option.itemNo}
                       </span>
