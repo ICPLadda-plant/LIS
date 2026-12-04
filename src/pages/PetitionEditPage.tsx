@@ -123,6 +123,7 @@ export default function PetitionEditPage() {
       labelQuantitySides: it.labelQuantitySides,
       part: it.part,
       lineRef: it.lineRef,
+      labelGroup: it.labelGroup,
       note: it.note ?? '',
     }));
     setItems(mappedItems);

@@ -41,7 +41,7 @@ const {
   validatePetitionSubmission,
 } = require('../lib/petitionSubmissionRules');
 const { canEditWholePetition } = require('../lib/productionPetitionEdit');
-const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups, sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, withSampleLabelGroups, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups, sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
 const { sendProductionCancel } = require('../lib/productionCallback');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
@@ -182,11 +182,11 @@ async function replaceProductionPetition(body, res) {
     return res.status(409).json({ error: { message: 'รับตัวอย่างแล้ว แก้ไขรายการไม่ได้' } });
   }
   const previous = petition.toObject().items || [];
-  const items = normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
+  const items = withSampleLabelGroups(normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
     .map((item, index) => {
       const old = previous[index];
       return old?.sampleId && Number(old.seq) === Number(item.seq) ? { ...item, sampleId: old.sampleId, sampleIdAt: old.sampleIdAt } : item;
-    });
+    }), petition.toObject());
   const update = { items, routeTargets: routeTargetsForSubmission(body, items) ?? [] };
   if (Array.isArray(body.prodOrderNos)) update.prodOrderNos = body.prodOrderNos;
   const sampleLabelNumbers = await assignMissingSampleLabelNumbers({ ...petition.toObject(), ...update });
@@ -1568,10 +1568,10 @@ router.post('/', async (req, res) => {
     }
     const petitionNo = adminOnly ? await nextAdminPetitionNo() : await nextPetitionNo();
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
-    const items = normalizePetitionItems(body.items, {
+    const items = withSampleLabelGroups(normalizePetitionItems(body.items, {
       department: body.submittedBy?.department,
       petitionNo,
-    });
+    }));
     const submittedBy = await resolveEmployeeActor(body.submittedBy);
     const deliveredBy = body.deliveredBy?.name ? await resolveEmployeeActor(body.deliveredBy) : body.deliveredBy;
     const sampledBy = normalizeSampledBy(body.sampledBy);
@@ -2651,10 +2651,10 @@ router.patch('/:id', serializePetitionWrite(async (req, res) => {
     delete updates.revisionNote;
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
     if (Array.isArray(updates.items)) {
-      updates.items = normalizePetitionItems(updates.items, {
+      updates.items = withSampleLabelGroups(normalizePetitionItems(updates.items, {
         department: updates.submittedBy?.department ?? before.submittedBy?.department,
         petitionNo: before.petitionNo,
-      });
+      }), before.toObject ? before.toObject() : before);
       const nextBody = { ...(before.toObject ? before.toObject() : before), ...updates };
       const submissionError = validatePetitionSubmission(nextBody);
       if (submissionError) return badRequest(res, submissionError);
