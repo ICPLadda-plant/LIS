@@ -82,4 +82,22 @@ describe('splitPetitionBySendDayAndLabLabel', () => {
     const cards = splitPetitionBySendDayAndLabLabel(p);
     expect(cards.map((c) => [c.labLabelKey, c.labGroupKey, c.items.map((i) => i.seq)])).toEqual([['L181/69', undefined, [1]], ['L182/69', undefined, [2]]]);
   });
-});
+  it('labSlipLabel: เลข L ร่วมกัน คนละชุด → คนละใบนำส่ง (บันทึก/ออกผลแยก); เลข L ไม่ซ้ำ → เลขเดิม', async () => {
+    const { labSlipLabel } = await import('@/lib/petitionQueueVisibility');
+    const shared = {
+      _id: 'p', items: [
+        { seq: 1, batchNo: 'B-1', labelGroup: '1', note: 'ตัวอย่างบน', sendToLab: true },
+        { seq: 2, batchNo: 'B-1', labelGroup: '2', note: 'ตัวอย่างล่าง', sendToLab: true },
+      ],
+      sampleLabelNumbers: { year: 2569, lab: 'L179', groups: [{ key: 'B-1||#1', lab: 'L179' }, { key: 'B-1||#2', lab: 'L179' }] },
+    } as unknown as Petition;
+    const a = labSlipLabel(shared, shared.items[0]);
+    const b = labSlipLabel(shared, shared.items[1]);
+    expect(a).not.toBe(b);
+    expect(a.startsWith('L179/69 (')).toBe(true);
+    const distinct = { ...shared, sampleLabelNumbers: { year: 2569, lab: 'L181', groups: [{ key: 'B-1||#1', lab: 'L181' }, { key: 'B-1||#2', lab: 'L182' }] } } as unknown as Petition;
+    expect([labSlipLabel(distinct, distinct.items[0]), labSlipLabel(distinct, distinct.items[1])]).toEqual(['L181/69', 'L182/69']);
+    // เลขที่ผู้ใช้กรอกเอง (submissionNo) ไม่ถูกต่อท้าย
+    expect(labSlipLabel(shared, shared.items[0], 'S-001')).toBe('S-001');
+  });
+});

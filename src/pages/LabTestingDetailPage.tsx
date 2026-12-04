@@ -1,3 +1,4 @@
+import { labSlipLabel } from '@/lib/petitionQueueVisibility';
 import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
@@ -1367,7 +1368,8 @@ export default function LabTestingDetailPage() {
   const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
 
   // บันทึกทีละใบนำส่ง: คำร้องที่มีหลายใบ (เช่น L03/69, L04/69) ปิดผลใบที่กรอกครบก่อนได้
-  const slipOf = (item: PetitionItem) => itemSubmissionNoText(petition, item, 'lab') || `รายการที่ ${item.seq}`;
+  // เลข L ร่วมกันแต่คนละชุดหมายเหตุ (บน/ล่าง) = คนละใบนำส่ง → บันทึก/ออกผลแยกกัน
+  const slipOf = (item: PetitionItem) => labSlipLabel(petition, item, itemSubmissionNoText(petition, item, 'lab')) || `รายการที่ ${item.seq}`;
   const savedSlips = new Set((petition.labCompletedSlips ?? []).map((s) => s.slip));
   const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
   // นับใบนำส่งจากทุกรายการที่ส่ง Lab (รวมใบที่ยังไม่รับ) — รับแล้วใบเดียวก็ยังต้องบันทึกรายใบ
