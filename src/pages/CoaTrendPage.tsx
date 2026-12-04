@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import { buildCoaRequestTrend, formatCoaTrendPercent } from "@/lib/coaTrend";
 import type { CoaDocument } from "@/types/coa.types";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 function documentYear(doc: CoaDocument) {
   if (doc.coaYear) return doc.coaYear;
   const year = new Date(doc.createdAt || "").getFullYear();
@@ -83,7 +84,7 @@ export default function CoaTrendPage() {
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
                           <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary-50 px-1.5 text-xs text-primary-600">{index + 1}</span>
-                          <span className="truncate">{entry.commonName}</span>
+                          <span className="truncate">{displayDrugName(entry.commonName)}</span>
                         </div>
                         <div className="mt-1 flex flex-wrap gap-2 text-xs text-muted-foreground">
                           <span>Label %AI {formatCoaTrendPercent(entry.labelAiPercent)}</span>
@@ -93,7 +94,7 @@ export default function CoaTrendPage() {
                       </div>
                       <div className="min-w-0">
                         <div className="mb-1.5 flex items-center justify-between text-xs md:hidden"><span className="text-muted-foreground">ความถี่</span><span className="font-semibold text-primary">{entry.requestCount} ครั้ง</span></div>
-                        <div role="progressbar" aria-label={`${entry.commonName} ขอ ${entry.requestCount} ครั้ง`} aria-valuemin={0} aria-valuemax={max} aria-valuenow={entry.requestCount} className="relative h-8 overflow-hidden rounded-md bg-muted">
+                        <div role="progressbar" aria-label={`${displayDrugName(entry.commonName)} ขอ ${entry.requestCount} ครั้ง`} aria-valuemin={0} aria-valuemax={max} aria-valuenow={entry.requestCount} className="relative h-8 overflow-hidden rounded-md bg-muted">
                           <div className="flex h-full min-w-10 items-center justify-end rounded-md bg-primary-500 px-2 text-xs font-bold text-primary-foreground" style={{ width: `${(entry.requestCount / max) * 100}%` }}>{entry.requestCount} ครั้ง</div>
                         </div>
                       </div>
@@ -105,7 +106,7 @@ export default function CoaTrendPage() {
               {top && (
                 <div className="rounded-lg border border-primary-100 bg-primary-50 p-4 text-sm text-primary-700">
                   <div className="font-semibold">ยาที่ถูกขอมากที่สุด</div>
-                  <div className="mt-2 text-lg font-bold">{top.commonName}</div>
+                  <div className="mt-2 text-lg font-bold">{displayDrugName(top.commonName)}</div>
                   <dl className="mt-4 space-y-2">
                     <div className="flex justify-between gap-3"><dt className="text-primary-600">ความถี่ที่ขอ</dt><dd className="font-semibold">{top.requestCount} ครั้ง</dd></div>
                     <div className="flex justify-between gap-3"><dt className="text-primary-600">%AI ฉลาก</dt><dd className="font-semibold">{formatCoaTrendPercent(top.labelAiPercent)}</dd></div>

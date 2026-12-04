@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { identityHeaders } from '@/lib/api';
+import { identityHeaders, REALTIME_CLIENT_ID } from '@/lib/api';
+import { useDataChanged } from '@/lib/realtime';
 import type {
   Petition,
   PetitionAuditLogEntry,
@@ -24,7 +25,7 @@ async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     cache: 'no-store',
     ...options,
-    headers: { 'Content-Type': 'application/json', ...identityHeaders(), ...options?.headers },
+    headers: { 'Content-Type': 'application/json', ...identityHeaders(), 'X-LIS-Client': REALTIME_CLIENT_ID, ...options?.headers },
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({ error: { message: res.statusText } }));
@@ -46,6 +47,8 @@ function usePetitionAutoRefresh(
   refresh: () => void,
   { refetchOnFocus = true, pollMs = DEFAULT_PETITION_POLL_MS }: PetitionRefreshOptions = {},
 ) {
+  // realtime: มีคนแก้คำร้อง/รับตัวอย่าง/ผล → โหลดใหม่ทันที (polling ด้านล่างเป็น fallback)
+  useDataChanged(refresh, ['petitions', 'qc-results', 'lab-requests', 'approvals', 'sample-receipts', 'physical-results']);
   useEffect(() => {
     if (!refetchOnFocus || typeof window === 'undefined' || typeof document === 'undefined') return;
     const onFocus = () => refresh();
@@ -149,6 +152,10 @@ interface PetitionListParams {
   adminOnly?: boolean;
   /** เฉพาะ Admin: รายการที่ถูกยกเลิก */
   cancelled?: boolean;
+  /** ตัวกรอง "คน" ฝั่ง server: ชื่อผู้รับผิดชอบ (assignedTo.name) หรือ PERSON_NONE = ยังไม่มีผู้รับ */
+  assignee?: string;
+  /** ขอรายชื่อผู้รับผิดชอบทั้งชุด (ก่อนกรองคน) สำหรับ dropdown */
+  includeAssignees?: boolean;
 }
 interface PetitionListResponse {
   items: Petition[];
@@ -159,6 +166,8 @@ interface PetitionListResponse {
   statusCounts?: Partial<Record<Petition['status'], number>>;
   /** สายผลิตที่มีคำร้องในระบบ (ส่งมาเมื่อขอ submitterGroup=production) */
   submitterDepartments?: string[];
+  /** รายชื่อผู้รับผิดชอบทั้งชุดที่ผู้ใช้เห็นได้ (ส่งมาเมื่อขอ includeAssignees) */
+  assignees?: { names: string[]; hasNone: boolean };
 }
 
 export function usePetitionList(params: PetitionListParams, options: PetitionRefreshOptions = {}) {
@@ -190,6 +199,8 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     if (params.submitterDepartment) sp.set('submitterDepartment', params.submitterDepartment);
     if (params.adminOnly) sp.set('adminOnly', 'true');
     if (params.cancelled) sp.set('cancelled', 'true');
+    if (params.assignee) sp.set('assignee', params.assignee);
+    if (params.includeAssignees) sp.set('includeAssignees', 'true');
     return sp.toString();
   })();
 
@@ -245,6 +256,7 @@ export function usePetitionAuditLogList(params: PetitionAuditLogListParams, poll
   const [reloadKey, setReloadKey] = useState(0);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  useDataChanged(refresh, ['petitions']);
 
   const queryString = (() => {
     const sp = new URLSearchParams();
@@ -392,6 +404,8 @@ export function useLabRequestsByPetition(petitionId: string | undefined) {
   const [reloadKey, setReloadKey] = useState(0);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  useDataChanged(refresh, ['lab-requests', 'petitions']);
+  const loadedFor = useRef<string | undefined>();
 
   useEffect(() => {
     if (!petitionId) {
@@ -399,7 +413,9 @@ export function useLabRequestsByPetition(petitionId: string | undefined) {
       return;
     }
     let alive = true;
-    setLoading(true);
+    // โหลดซ้ำ (realtime) ไม่โชว์ spinner ใหม่
+    if (loadedFor.current !== petitionId) setLoading(true);
+    loadedFor.current = petitionId;
     setError(null);
     apiFetch<LabRequestListResponse>(`/lab-requests?petitionId=${encodeURIComponent(petitionId)}&limit=100`)
       .then((res) => {
@@ -428,15 +444,18 @@ export function usePetitionAuditLog(id: string | undefined, pollMs = 5000) {
   const [reloadKey, setReloadKey] = useState(0);
 
   const refresh = useCallback(() => setReloadKey((k) => k + 1), []);
+  useDataChanged(refresh, ['petitions']);
+  const loadedFor = useRef<string | undefined>();
 
-  // โหลดครั้งแรก / เมื่อ id หรือ refresh เปลี่ยน — โชว์ spinner
+  // โหลดครั้งแรก / เมื่อ id เปลี่ยน — โชว์ spinner (โหลดซ้ำจาก realtime ไม่โชว์)
   useEffect(() => {
     if (!id) {
       setLoading(false);
       return;
     }
     let alive = true;
-    setLoading(true);
+    if (loadedFor.current !== id) setLoading(true);
+    loadedFor.current = id;
     setError(null);
     apiFetch<{ items: PetitionAuditLogEntry[] }>(`/petitions/${id}/audit-logs`)
       .then((res) => {

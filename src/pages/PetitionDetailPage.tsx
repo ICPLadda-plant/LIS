@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useRealtimeTick } from '@/lib/realtime';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -195,6 +196,7 @@ export default function PetitionDetailPage({ mode = 'petition' }: PetitionDetail
   const [sgParam, setSgParam] = useState<SgParameter | null>(null);
   const [requestValues, setRequestValues] = useState<Record<string, unknown>>({});
 
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (!data?._id) return;
     let cancelled = false;
@@ -225,7 +227,7 @@ export default function PetitionDetailPage({ mode = 'petition' }: PetitionDetail
       }
     })();
     return () => { cancelled = true; };
-  }, [data?._id]);
+  }, [data?._id, realtimeTick]);
 
   const assistantGroups = useMemo(
     () => data ? buildApprovalGroups(data, parameters, qcResults, groupMembership) : [],

@@ -3,6 +3,7 @@ import type { AdditionalSampleRequest, Petition } from '@/types/petition.types';
 import { A4_PRINT_FONT_FAMILY } from '@/lib/printConfig';
 import { formatDateTime } from '@/lib/dateTime';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export default function AdditionalSamplePrintTemplate({ petition, request }: {
   petition: Petition;
   request: AdditionalSampleRequest;
@@ -47,7 +48,7 @@ export default function AdditionalSamplePrintTemplate({ petition, request }: {
               const item = petition.items.find((entry) => entry.seq === selected.itemSeq);
               return <tr key={selected.itemSeq}>
                 <td>{index + 1}</td>
-                <td><p>{item?.sampleName || `รายการ ${selected.itemSeq}`}</p>{item?.commonName && item.commonName !== item.sampleName && <p>{item.commonName}</p>}</td>
+                <td><p>{item?.sampleName || `รายการ ${selected.itemSeq}`}</p>{item?.commonName && item.commonName !== item.sampleName && <p>{displayDrugName(item.commonName)}</p>}</td>
                 <td>{item?.batchNo || item?.lotNo || '-'}</td>
                 <td>{selected.quantity}</td>
               </tr>;

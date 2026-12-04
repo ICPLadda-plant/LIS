@@ -12,6 +12,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { normalizeRoles, primaryRole } from "@/lib/roles";
 import type { CoaDocument, EligibleCoaPetition } from "@/types/coa.types";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 type ManualSample = NonNullable<CoaDocument["sampleSnapshots"]>[number];
 type ManualResult = NonNullable<CoaDocument["resultSnapshots"]>[number];
 type Customer = NonNullable<CoaDocument["customerSnapshot"]>;
@@ -170,8 +171,8 @@ export default function CoaManualRequestDialog({
                       <label key={item.seq} className="flex items-start gap-3 border-b p-3 text-sm last:border-b-0 hover:bg-accent">
                         <input type="checkbox" checked={selectedSeqs.includes(item.seq)} disabled={create.isPending} onChange={() => toggleItem(item)} className="mt-1 h-4 w-4 rounded border-input" />
                         <span>
-                          <span className="block font-medium">{item.sampleName || item.commonName || ("Sample " + item.seq)}</span>
-                          <span className="block text-xs text-muted-foreground">{item.commonName || "ยังไม่ระบุชื่อสามัญ"}</span>
+                          <span className="block font-medium">{displayDrugName(item.sampleName || item.commonName) || ("Sample " + item.seq)}</span>
+                          <span className="block text-xs text-muted-foreground">{displayDrugName(item.commonName) || "ยังไม่ระบุชื่อสามัญ"}</span>
                         </span>
                       </label>
                     ))}

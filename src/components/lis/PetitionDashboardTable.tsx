@@ -13,6 +13,7 @@ import PetitionStatusTimeline from "@/components/lis/PetitionStatusTimeline";
 import StatusStepBadge from "@/components/lis/StatusStepBadge";
 import type { Petition, StatusBadgeVariant } from "@/types/petition.types";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const STATUS_BAR_CLASS: Record<StatusBadgeVariant, string> = {
   "primary": "bg-primary-500",
   "primary-soft": "bg-primary-400",
@@ -160,7 +161,7 @@ export default function PetitionDashboardTable({
                         <div className="flex items-center gap-2 min-w-0">
                           <span className="text-sm font-medium tabular-nums shrink-0">{petition.items.length}</span>
                           <span className="truncate text-sm text-muted-foreground max-w-[200px]">
-                            {firstItem?.sampleName ?? "-"}
+                            {displayDrugName(firstItem?.sampleName ?? "-")}
                           </span>
                           {extraCount > 0 ? (
                             <Badge variant="gray-soft" className="shrink-0">+{extraCount}</Badge>

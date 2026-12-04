@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useRealtimeTick } from '@/lib/realtime';
 import { useNavigate } from "react-router-dom";
 import AppLayout from "@/components/lis/AppLayout";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ import { normalizeRoles } from "@/lib/roles";
 import { isApproverOnly, isLabHeadTested } from "@/lib/labApprover";
 import { formatLabSampleNo, itemSampleLabelNumbers, labLabelNumbersForItems } from "@/lib/petitionSampler";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export const labApprovalItems = (petition: Petition) => {
   const items = (petition.items ?? []).filter((item) => shouldSendItemToLab(item));
   const approved = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
@@ -91,6 +93,7 @@ const LabApproval = () => {
     getAiStatus().then((s) => setOllamaAvailable(s.available));
   }, []);
 
+  const realtimeTick = useRealtimeTick(['qc-results', 'petitions', 'approvals', 'physical-results']);
   useEffect(() => {
     if (petitions.length === 0) {
       setAbnormalMap({});
@@ -107,7 +110,7 @@ const LabApproval = () => {
       .catch(() => { if (alive) setReturnedMap({}); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [petitions.map((p) => p._id).join(",")]);
+  }, [petitions.map((p) => p._id).join(","), realtimeTick]);
 
   const petitionColumns: DataTableColumn<Petition>[] = [
     {
@@ -164,7 +167,7 @@ const LabApproval = () => {
         <div className="space-y-2">
           {labApprovalItems(p).map((item) => (
             <div key={item.seq}>
-              <div className="font-medium text-foreground">{item.sampleName || item.commonName || "-"}</div>
+              <div className="font-medium text-foreground">{displayDrugName(item.sampleName || item.commonName || "-")}</div>
               <div className="text-xs text-muted-foreground">Batch: {item.batchNo || "-"}</div>
             </div>
           ))}

@@ -6,6 +6,10 @@ const { requiresQcTrack } = require('./petitionSubmissionRules');
 const { itemRequiresSide, itemSideStatus, findItemApproval } = require('./itemApprovals');
 const { isSgParameter, readSgReading } = require('./sgConfirmation');
 const { aiFromQcResults } = require('./coaErp');
+const { sideLabelGroups, sampleLabelGroupKey } = require('./sampleLabelNumber');
+
+// ส่วนตัวอย่าง (บน/กลาง/ล่าง) — '' = ทั่วไป/รวม
+const partOf = (item) => String(item?.part ?? '').trim();
 
 const DEFAULT_URL = 'https://app-plant.icpladda.com/production-react/api/lis_result_callback.php';
 const LIS_BASE = 'https://app-plant.icpladda.com/LIS';
@@ -33,7 +37,8 @@ function deriveProductionStatus(p) {
   const labDone = !hasLabTrack(p) || !!p.labCompletedAt || (!!p.labApprovedAt && !recheckPending);
   if (p.status === 'success' || (qcDone && labDone && (p.qcCompletedAt || p.labCompletedAt))) return 'pre_result';
   if (p.status === 'inProgress' || (!recheckPending && p.firstResultAt)) return 'analyzing';
-  if (p.qcReceivedAt || p.labReceivedAt) return 'received';
+  // รับทีละใบนำส่ง: รับใบแรกถือว่ารับตัวอย่างแล้ว (ตรงกับหน้า LIS)
+  if (p.qcReceivedAt || p.labReceivedAt || (p.labelReceipts?.length ?? 0) > 0) return 'received';
   return 'sent';
 }
 
@@ -65,13 +70,14 @@ function batchResults(petition, qcResults = [], sgParameterIds = null) {
   const groups = new Map();
   for (const item of petition?.items || []) {
     const batchNo = String(item.batchNo || '').trim();
-    const key = batchNo || `#${item.seq}`;
-    if (!groups.has(key)) groups.set(key, { batchNo, items: [] });
+    // สารเดียว batch เดียวกันแต่คนละส่วน = คนละใบนำส่ง แยกผลกัน
+    const key = batchNo ? sampleLabelGroupKey(item) : `#${item.seq}`;
+    if (!groups.has(key)) groups.set(key, { batchNo, part: partOf(item), items: [] });
     groups.get(key).items.push(item);
   }
   const resultsFor = (seq) => (qcResults || []).filter((r) => Number(r.itemSeq) === Number(seq));
   const isSgResult = (r) => (sgParameterIds ? sgParameterIds.has(String(r.parameterId)) : true);
-  return [...groups.values()].map(({ batchNo, items }) => {
+  return [...groups.values()].map(({ batchNo, part, items }) => {
     const qcItems = items.filter((item) => itemRequiresSide(petition, item, 'qc'));
     const labItems = items.filter((item) => itemRequiresSide(petition, item, 'lab'));
     const qcStatuses = qcItems.map((item) => itemSideStatus(petition, item, 'qc'));
@@ -99,9 +105,23 @@ function batchResults(petition, qcResults = [], sgParameterIds = null) {
     }
     return {
       batch_no: batchNo,
+      part,
       item_seqs: items.map((item) => item.seq),
       sg, sg_temp: sgTemp, physical, ai, ai_status: aiStatus,
     };
+  });
+}
+
+// ใบนำส่งแต่ละใบ (ต่อกลุ่ม batch + ส่วน) ให้ Production แสดง เช่น { qc: 'P361/69', lab: 'L177/69' }
+// ใช้กลุ่มเดียวกับการส่ง/รับทีละใบ (sideLabelGroups); คำขอที่ยังไม่ออกเลข = []
+function deliveryLabels(petition) {
+  const qc = new Map(sideLabelGroups(petition, 'qc').map((g) => [g.key, g.label]));
+  const lab = new Map(sideLabelGroups(petition, 'lab').map((g) => [g.key, g.label]));
+  const keys = [...new Set([...qc.keys(), ...lab.keys()])];
+  return keys.map((key) => {
+    const batches = [...new Set((petition.items || []).filter((item) => sampleLabelGroupKey(item) === key).map((item) => String(item.batchNo || '').trim()).filter(Boolean))];
+    const groupItem = (petition.items || []).find((item) => sampleLabelGroupKey(item) === key);
+    return { key, batch_no: batches.join(', ') || null, part: partOf(groupItem), qc: qc.get(key) || null, lab: lab.get(key) || null };
   });
 }
 
@@ -118,6 +138,7 @@ function buildCallbackBody(petition, qcResults = [], sgParameterIds = null) {
     result_url: `${LIS_BASE}/petitions/${encodeURIComponent(petition.petitionNo)}`,
     more_sample: moreSampleInfo(petition),
     batch_results: batchResults(petition, qcResults, sgParameterIds),
+    delivery_labels: deliveryLabels(petition),
   };
 }
 
@@ -211,6 +232,7 @@ function notifyProductionBatches(petition) {
 module.exports = {
   deriveProductionStatus,
   batchResults,
+  deliveryLabels,
   buildCallbackBody,
   buildCancelCallbackBody,
   sendProductionStatus,

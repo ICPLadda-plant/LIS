@@ -75,6 +75,36 @@ vi.mock("@/hooks/usePetition", () => ({
           createdAt: "2026-08-05T00:00:00.000Z",
           updatedAt: "2026-08-05T00:00:00.000Z",
         },
+        {
+          // 2 ชุดใบนำส่ง: P417+L207 (L ออกผลแล้ว, P ยังไม่บันทึก) และ P418+L208 (ยังไม่มีผล)
+          _id: "p4",
+          petitionNo: "P-2608-0004",
+          dept: "rm",
+          status: "inProgress",
+          routeTargets: ["qc", "lab"],
+          submittedBy: { name: "ผู้ยื่น D" },
+          sampleLabelNumbers: { year: 2569, groups: [{ key: "A|", qc: "P417", lab: "L207" }, { key: "B|", qc: "P418", lab: "L208" }] },
+          labCompletedSlips: [{ slip: "L207/69", itemSeqs: [1], completedAt: "2026-08-04T01:00:00.000Z", approvedAt: "2026-08-04T02:00:00.000Z" }],
+          items: [
+            { seq: 1, batchNo: "A", sampleName: "ตัวอย่าง D1", sendToQc: true, sendToLab: true, labelSampledDate: "2026-08-04" },
+            { seq: 2, batchNo: "B", sampleName: "ตัวอย่าง D2", sendToQc: true, sendToLab: true, labelSampledDate: "2026-08-01" },
+          ],
+          createdAt: "2026-08-01T00:00:00.000Z",
+          updatedAt: "2026-08-05T00:00:00.000Z",
+        },
+        {
+          _id: "p5",
+          petitionNo: "P-2608-0005",
+          dept: "rm",
+          priority: 1,
+          status: "inProgress",
+          routeTargets: ["qc"],
+          submittedBy: { name: "ผู้ยื่น E" },
+          qcCompletedAt: "2026-08-06T01:00:00.000Z",
+          items: [{ seq: 1, sampleName: "ตัวอย่างด่วน", sendToQc: true, labelSampledDate: "2026-08-06" }],
+          createdAt: "2026-08-06T00:00:00.000Z",
+          updatedAt: "2026-08-06T00:00:00.000Z",
+        },
       ],
     },
     loading: false,
@@ -85,7 +115,13 @@ vi.mock("@/lib/api", () => ({
   api: {
     getAbnormalFlags: vi.fn(async () => ({})),
     getReturnedFlags: vi.fn(async () => ({})),
+    getParameters: vi.fn(async () => []),
+    getQCResultsByPetitions: vi.fn(async () => []),
   },
+}));
+
+vi.mock("@/hooks/useItemGroupMembership", () => ({
+  useItemGroupMembership: () => new Map(),
 }));
 
 vi.mock("@/lib/aiApi", () => ({
@@ -120,21 +156,40 @@ describe("QCApproval", () => {
 
     const row = screen.getByRole("row", { name: /P-2608-0001/ });
     expect(within(row).queryByRole("button", { name: "อนุมัติ" })).not.toBeInTheDocument();
-    expect(within(row).getByText("รออนุมัติ")).toBeInTheDocument();
     expect(within(row).getByText("รอผล Lab")).toBeInTheDocument();
 
     fireEvent.click(within(row).getByRole("button", { name: "ดูรายละเอียด" }));
-    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p1?tab=qc"));
+    await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p1?tab=qc&set="));
   });
 
-  it("tells the QC head who already passed the physical results", () => {
+  it("removes the submitter column", () => {
+    renderPage();
+    expect(screen.queryByRole("columnheader", { name: "ผู้นำส่ง" })).not.toBeInTheDocument();
+    expect(screen.queryByText("ผู้ยื่น A")).not.toBeInTheDocument();
+  });
+
+  it("shows one row per delivery-slip set and lets the L part be approved before P", () => {
     renderPage();
 
-    const row = screen.getByRole("row", { name: /P-2608-0002/ });
-    expect(within(row).getByText("กายภาพผ่าน")).toBeInTheDocument();
-    expect(within(row).getByText(/โดย QC Approver A/)).toBeInTheDocument();
-    fireEvent.click(within(row).getByRole("button", { name: "ดูรายละเอียด" }));
-    expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p2?tab=lab");
+    const setA = screen.getByRole("row", { name: /P417\/69, L207\/69/ });
+    expect(within(setA).getByText("P-2608-0004")).toBeInTheDocument();
+    fireEvent.click(within(setA).getByRole("button", { name: "ดูรายละเอียด" }));
+    expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p4?tab=lab&set=A%7C");
+    // ชุด P418/L208 ยังไม่มีผลทั้งสองฝั่ง → อยู่แท็บรอผล
+    expect(screen.queryByRole("row", { name: /P418\/69, L208\/69/ })).not.toBeInTheDocument();
+  });
+
+  it("sorts urgent rows to the top of the pending queue", () => {
+    renderPage();
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows[0].textContent).toContain("P-2608-0005");
+  });
+
+  it("filters rows by the delivery-slip send date", () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText("วันที่ส่งตั้งแต่"), { target: { value: "2026-08-05" } });
+    expect(screen.queryByRole("row", { name: /P417\/69/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("row", { name: /P-2608-0005/ })).toBeInTheDocument();
   });
 
   it("keeps Pre Result requests in the QC head queue until the Final Report is issued", () => {

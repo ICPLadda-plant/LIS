@@ -5,6 +5,7 @@ import type { Petition, PetitionItem, QCTestResult } from '@/types/petition.type
 import { formatDate } from '@/lib/dateTime';
 import { PrintMediaValue } from '@/components/lis/PrintMediaValue';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 type ReportKind = 'pre' | 'final';
 
 interface Props {
@@ -150,7 +151,7 @@ export default function ResultReportPrintTemplate({
                     </tr>
                     <tr>
                       <th>ชื่อตัวอย่าง</th>
-                      <td colSpan={3}>{item.commonName || item.sampleName}</td>
+                      <td colSpan={3}>{displayDrugName(item.commonName || item.sampleName)}</td>
                     </tr>
                     <tr>
                       <th>Batch/Lot</th>

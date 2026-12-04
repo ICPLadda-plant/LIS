@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { RotateCcw } from "lucide-react";
-import { aiSubstanceFromKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
+import { aiSubstanceFromKey, drugNameKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
 
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
 const CONTROL_LABELS_LIST = [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL];
@@ -22,11 +22,11 @@ type Props = {
   storageKey?: string;
 };
 
-type Slot = { any?: string; bySubstance: Record<string, string> };
+type Slot = { any?: string; bySubstance?: Record<string, string> };
 type Daily = Record<string, Slot>;
 
 // เทียบด้วยชื่อสารอย่างเดียว ไม่สน % / สูตร / สี เช่น "GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)" = "(BLUE)"
-export const drugKey = (name: string) => name.split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, "");
+export const drugKey = (name: string) => drugNameKey(name);
 const baseLabel = (key: string) => key.split("::", 1)[0];
 const suffix = (key: string) => (key.includes("::") ? "::" + key.split("::")[1] : "");
 const AUTO = { autoFilled: true };
@@ -38,9 +38,14 @@ const listeners = new Set<(v: number) => void>();
 // กดล้างค่าที่ก้อนหนึ่ง → ทุกก้อนในคำขอ/พารามิเตอร์เดียวกันหยุดเติมช่องนั้น (เทียบ storageKey ส่วนคำขอ)
 const clearedListeners = new Set<(storageKey: string, keys: string[]) => void>();
 const groupOf = (storageKey: string) => storageKey.split(":", 1)[0];
+// ค่าจากเซิร์ฟเวอร์ที่ทุกก้อนบนหน้าใช้ร่วมกัน: กดล้างค่าที่ก้อนหนึ่งต้องลบค่านั้นออกจากทุกก้อน
+// ไม่งั้นก้อนอื่นยังถือค่าเก่าไว้ แล้วพอพิมพ์ช่องไหน (version เปลี่ยน) จะเติมค่าเดิมกลับมา
+const serverListeners = new Set<(update: (current: Daily | null) => Daily | null) => void>();
+const updateServer = (update: (current: Daily | null) => Daily | null) => serverListeners.forEach((fn) => fn(update));
 function remember(label: string, substance: string, value: string, isArea: boolean) {
   if (local.day !== todayKey()) { local.day = todayKey(); local.slots = {}; }
   const slot = (local.slots[label] ??= { bySubstance: {} });
+  slot.bySubstance ??= {};
   // ใช้ค่าที่กรอกล่าสุด: ค่าใหม่ทับค่าเดิม
   let changed = false;
   if (!isArea && slot.any !== value) { slot.any = value; changed = true; }
@@ -48,7 +53,8 @@ function remember(label: string, substance: string, value: string, isArea: boole
   return changed;
 }
 
-// ช่องที่ผู้ใช้กดล้างค่าแล้ว จำไว้ในเครื่องเฉพาะวันนี้ เพื่อไม่ให้เติมค่าประจำวันกลับหลัง refresh/เข้าใหม่
+// ช่องที่ผู้ใช้กดล้างค่าแล้ว จำไว้ในเครื่องเฉพาะวันนี้ เพื่อไม่ให้เติมช่องเดิมของก้อนนี้กลับหลัง refresh
+// ส่วน "ค่าที่ถูกล้าง" บันทึกที่ server (POST /qc-results/daily-calibration/clear) → ก้อนอื่น/เครื่องอื่นไม่ได้ค่านั้นอีก
 const CLEARABLE_LABELS = [CORRELATION_LABEL, ...AREA_LABELS, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, CONTROL_SAMPLE_LABEL];
 const CLEARED_STORE = "lis.dailyPrefillCleared";
 function loadCleared(id: string): string[] {
@@ -66,7 +72,7 @@ function saveCleared(id: string, keys: string[]) {
   } catch { /* ignore */ }
 }
 
-/** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3 / Control: กรอกครั้งแรกของวันเอง ก้อนหรือสารอื่นดึงค่าที่กรอกแล้วมาเติมให้ */
+/** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3 / Control: กรอกครั้งแรกของวันเอง ก้อนหรือสารอื่นดึงค่าที่กรอกแล้ว (วันนี้ ยังไม่ถูกล้าง) มาเติมให้ */
 export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "", areaDerivedKeys = [], storageKey }: Props) {
   const [server, setServer] = useState<Daily | null>(null);
   const [version, setVersion] = useState(local.version);
@@ -79,6 +85,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
 
   useEffect(() => {
     listeners.add(setVersion);
+    serverListeners.add(setServer);
     const onCleared = (from: string, cleared: string[]) => {
       if (!storageKey || from === storageKey || groupOf(from) !== groupOf(storageKey)) return;
       cleared.forEach((key) => filledRef.current.add(key));
@@ -86,7 +93,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     };
     clearedListeners.add(onCleared);
     api.getDailyCalibration().catch(() => ({} as Daily)).then((d) => setServer(d ?? {}));
-    return () => { listeners.delete(setVersion); clearedListeners.delete(onCleared); };
+    return () => { listeners.delete(setVersion); serverListeners.delete(setServer); clearedListeners.delete(onCleared); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -122,6 +129,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       // ช่วง Control มาจากตารางเกณฑ์ตามชื่อยา
       const range = bound >= 0 ? controlRangeFor(aiSubstanceFromKey(key) || commonName) : undefined;
       if (range) value = String(range[bound]);
+      // สารที่ไม่มีในตารางเกณฑ์ → ปล่อยว่าง (ห้ามดึงค่าที่จำไว้ของสารอื่น/ก้อนอื่น)
+      else if (bound >= 0) return;
       else {
         const candidates = [drugKey(aiSubstanceFromKey(key)), isArea ? name : ""].filter(Boolean);
         // ช่องที่แยกตามสาร (key มี ::สาร) ใช้ค่าของสารนั้นเท่านั้น ห้ามใช้ค่ารวม (any) ที่อาจมาจากสารอื่น
@@ -155,6 +164,26 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   const clear = () => {
     // ล้างเฉพาะช่องที่กรอกเอง — Control ช่วงต่ำสุด/สูงสุด และเลขที่ Standard ห้ามลบ
     const keys = allKeys.filter((key) => CLEARABLE_LABELS.includes(baseLabel(key)));
+    // ค่าที่ถูกล้าง = ใช้ครั้งนั้นพอ: บันทึกที่ server ให้ทุกเครื่อง/ผู้ใช้ไม่ได้ค่านี้มาเติมอีก
+    const entries = keys.map((key) => ({ key, value: String(values[key] ?? "").trim() })).filter((e) => e.value);
+    const [petitionId, ...rest] = (storageKey ?? "").split(":");
+    if (entries.length) {
+      void api.clearDailyCalibration({ entries, commonName, petitionId: petitionId || undefined, itemSeq: Number(rest[0]) || undefined })
+        .then(() => api.getDailyCalibration()).then((d) => updateServer(() => d ?? {})).catch(() => {});
+    }
+    // ค่าเดียวกันที่โหลดไว้จาก server ห้ามเติมอีกระหว่างรอบันทึก (ทุกก้อนบนหน้า)
+    updateServer((current) => {
+      if (!current) return current;
+      const next: Daily = { ...current };
+      entries.forEach(({ key, value }) => {
+        const slot = next[baseLabel(key)];
+        if (!slot) return;
+        const copy: Slot = { ...slot, bySubstance: Object.fromEntries(Object.entries(slot.bySubstance ?? {}).filter(([, v]) => v !== value)) };
+        if (copy.any === value) delete copy.any;
+        next[baseLabel(key)] = copy;
+      });
+      return next;
+    });
     keys.forEach((key) => { filledRef.current.add(key); onChange(key, ""); });
     if (storageKey) saveCleared(storageKey, keys);
     // ลืมค่าที่จำไว้บนหน้า (ไม่ให้ดึงค่าเก่ากลับ) แล้วแจ้งก้อนอื่นในคำขอเดียวกันให้ไม่เติมช่องเหล่านี้ซ้ำ
@@ -162,7 +191,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       const slot = local.slots[baseLabel(key)];
       if (!slot) return;
       const sub = drugKey(aiSubstanceFromKey(key));
-      if (sub) delete slot.bySubstance[sub]; else { slot.bySubstance = {}; }
+      if (sub) delete slot.bySubstance?.[sub]; else { slot.bySubstance = {}; }
       delete slot.any;
     });
     if (storageKey) clearedListeners.forEach((fn) => fn(storageKey, keys));

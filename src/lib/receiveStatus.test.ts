@@ -5,6 +5,7 @@ import {
   labReceivedBy,
   qcReceivedAt,
   qcReceivedBy,
+  qcWorkReceived,
   labTrackStatusBadge,
   labAssignBoardStatusBadge,
   isLabRecheckPending,
@@ -299,5 +300,31 @@ describe('isLabWorkAccepted', () => {
   });
   it('กดเริ่มงานแล้วนับว่ารับงาน', () => {
     expect(isLabWorkAccepted({ assignedTo: { employeeId: 'E1', name: 'A', acceptedAt: '2026-11-28' } as never } as never)).toBe(true);
+  });
+});
+
+describe('qcWorkReceived (รับทีละใบนำส่ง)', () => {
+  const base = {
+    status: 'deliveringQC',
+    items: [
+      { seq: 1, sampleName: 'A', batchNo: 'B1', sendToQc: true, labelQuantitySides: ['qc'] },
+      { seq: 2, sampleName: 'B', batchNo: 'B2', sendToQc: true, labelQuantitySides: ['qc'] },
+    ],
+    sampleLabelNumbers: { year: 2026, groups: [{ key: 'B1|', qc: 'P001' }, { key: 'B2|', qc: 'P002' }] },
+  } as unknown as Petition;
+
+  it('ยังไม่รับป้ายไหน → false', () => {
+    expect(qcWorkReceived(base)).toBe(false);
+  });
+
+  it('รับป้าย QC ไปบางใบ → true แม้ยังไม่มี qcReceivedAt', () => {
+    const p = { ...base, labelReceipts: [{ key: 'B1|', side: 'qc', receivedAt: T1, receivedBy: 'QC' }] } as unknown as Petition;
+    expect(qcWorkReceived(p)).toBe(true);
+    expect(qcReceivedAt(p)).toBeNull();
+  });
+
+  it('รับเฉพาะป้าย Lab ไม่นับเป็น QC รับ', () => {
+    const p = { ...base, labelReceipts: [{ key: 'B1|', side: 'lab', receivedAt: T1, receivedBy: 'Lab' }] } as unknown as Petition;
+    expect(qcWorkReceived(p)).toBe(false);
   });
 });

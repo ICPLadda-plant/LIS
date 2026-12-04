@@ -18,6 +18,8 @@ function flattenLegacyDottedValues(values = {}) {
 }
 const mongoose = require('mongoose');
 const QCTestResult = require("../models/QCTestResult");
+const DailyCalibrationClear = require("../models/DailyCalibrationClear");
+const { AREA_LABELS, CLEARABLE_LABELS, drugKey, pickDailyCalibration } = require("../lib/dailyCalibration");
 const Parameter = require("../models/Parameter");
 const Petition = require("../models/Petition");
 const { scheduleOrUnlockPhase2 } = require("../lib/phaseAdvance");
@@ -118,6 +120,10 @@ function logSgEditAfterConfirm({ petition, parameter, itemSeq, fieldLabel, befor
 
 // GET /api/qc-results/testers?petitionIds=id1,id2,...
 // Returns a map of petitionId → unique tester names (from enteredBy/updatedBy)
+function isItemInFinalSet(petition, itemSeq) {
+  return (petition?.finalResultSets || []).some((set) => (set.itemSeqs || []).some((seq) => Number(seq) === Number(itemSeq)));
+}
+
 router.get("/testers", async (req, res) => {
   try {
     const raw = String(req.query.petitionIds || "").trim();
@@ -320,20 +326,15 @@ const isStaleCalib = (doc, label, dayStart) => {
   const at = stamp?.at ?? doc.enteredAt;
   return !at || new Date(at) < dayStart;
 };
-// ค่า r / Mid-level Standard / CCS Conc. ที่กรอกไว้แล้วในวันนี้ (เวลาไทย) — ครั้งแรกของวันต้องกรอกเอง
-// คืน { [label]: { any, bySubstance: { [สาร]: ค่า } } } โดยเลือกค่าล่าสุดของวัน
+// ค่าประจำวัน (r / Mid-level / CCS Conc. / Area Inj / Control Sample / เลขที่ Standard) ของ "วันนี้" (เวลาไทย) เท่านั้น
+// = ค่าล่าสุดที่คนกรอกวันนี้และยังไม่ถูกกดล้าง (server/lib/dailyCalibration.js) — ไม่มีค่าวันนี้ = ว่าง ให้กรอกเอง
+// คืน { [label]: { any, bySubstance: { [สาร]: ค่า } } }
 router.get("/daily-calibration", async (req, res) => {
   try {
-    const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
-    const CONTROL_LABELS = ["Control Sample", "Control ช่วงต่ำสุด", "Control ช่วงสูงสุด"];
-    const LABELS = ["ค่า Correlation coefficient ( r ) ที่ได้", "Mid-level Standard Conc. (mg/mL)", "CCS Conc. (mg/mL)", "เลขที่ Standard", ...AREA_LABELS, ...CONTROL_LABELS];
-    const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
-    const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
-    // ใช้ enteredAt หรือ calibStamps: ผล %AI ของ Lab มักไม่มี enteredAt แต่มี stamp ของค่าประจำวัน
-    // ผลเก่าที่แค่ถูกแก้ช่องอื่นวันนี้ (updatedAt) ต้องไม่ถูกนับเป็นค่าของวันนี้
-    // ใช้ค่าที่กรอกล่าสุด (ไม่จำกัดเฉพาะวันนี้): ดึงผลที่มีค่าประจำวันล่าสุด 300 รายการ
-    const docs = await QCTestResult.find({ $or: [{ "calibStamps.0": { $exists: true } }, { enteredAt: { $exists: true } }] })
-      .sort({ updatedAt: -1 }).select("values commonName petitionId itemSeq enteredAt updatedAt calibStamps").limit(300).lean();
+    const dayStart = bkkDayStart();
+    // ผลที่มีค่าประจำวันที่กรอกวันนี้ (stamp ของช่อง หรือผลเก่าที่ไม่มี stamp ใช้ enteredAt)
+    const docs = await QCTestResult.find({ $or: [{ "calibStamps.at": { $gte: dayStart } }, { enteredAt: { $gte: dayStart } }] })
+      .sort({ updatedAt: -1 }).select("values commonName petitionId itemSeq enteredAt updatedAt calibStamps").limit(500).lean();
     // ผลฝั่ง Lab มักไม่ได้บันทึก commonName → ดึงจากรายการในคำร้องแทน
     const missingIds = [...new Set(docs.filter((d) => !d.commonName && d.petitionId).map((d) => String(d.petitionId)))]
       .filter((id) => mongoose.Types.ObjectId.isValid(id));
@@ -342,33 +343,41 @@ router.get("/daily-calibration", async (req, res) => {
       const names = new Map(petitions.flatMap((p) => (p.items || []).map((i) => [`${p._id}:${i.seq}`, i.commonName])));
       for (const d of docs) if (!d.commonName) d.commonName = names.get(`${d.petitionId}:${d.itemSeq}`) || "";
     }
-    // ใช้ค่าล่าสุดของวัน: เรียงตามเวลาที่กรอกแต่ละช่อง แล้วให้ค่าหลังทับค่าก่อน
-    const entries = [];
-    for (const doc of docs) {
-      for (const [key, raw] of Object.entries(flattenLegacyDottedValues(doc.values) || {})) {
-        const value = String(raw ?? "").trim();
-        if (!value) continue;
-        const stamp = (doc.calibStamps || []).find((s) => s.label === key);
-        entries.push({ doc, key, value, at: new Date(stamp?.at ?? doc.enteredAt ?? doc.updatedAt ?? 0).getTime() });
+    for (const d of docs) d.values = flattenLegacyDottedValues(d.values) || {};
+    const clears = await DailyCalibrationClear.find({ clearedAt: { $gte: dayStart } }).lean();
+    res.json(pickDailyCalibration(docs, clears));
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/qc-results/daily-calibration/clear  { entries: [{ key, value }], commonName, petitionId, itemSeq }
+// บันทึกว่าค่าประจำวันที่กด "ล้างค่า" ใช้ครั้งนั้นพอ — ทุกเครื่อง/ผู้ใช้จะไม่ได้ค่านี้มาเติมอีก
+router.post("/daily-calibration/clear", async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    const entries = Array.isArray(req.body?.entries) ? req.body.entries.slice(0, 50) : [];
+    const commonName = String(req.body?.commonName || "");
+    const now = new Date();
+    const docs = [];
+    for (const entry of entries) {
+      const value = String(entry?.value ?? "").trim();
+      const key = String(entry?.key ?? "");
+      const [base, substance = ""] = key.split("::");
+      const label = CLEARABLE_LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
+      if (!label || !value) continue;
+      const isArea = AREA_LABELS.includes(label) || label === "Control Sample";
+      const sub = drugKey(substance.trim() || (isArea ? commonName : ""));
+      // ค่ารวม (r / Mid-level / CCS) ล้างทั้งค่ารวมและค่าของสาร (ถ้ามี) เพราะเติมได้ทั้งสองทาง
+      const subs = isArea ? [sub] : [...new Set(["", sub])];
+      for (const s of subs) {
+        if (isArea && !s) continue;
+        docs.push({ label, substance: s, value, clearedAt: now, clearedBy: user?.name || user?.email || "", petitionId: String(req.body?.petitionId || ""), itemSeq: Number(req.body?.itemSeq) || undefined });
       }
     }
-    entries.sort((a, b) => a.at - b.at);
-    const out = {};
-    {
-      for (const { doc, key, value } of entries) {
-        const [base, substance = ""] = key.split("::");
-        const label = LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
-        if (!label) continue;
-        const slot = (out[label] ??= { bySubstance: {} });
-        const isArea = AREA_LABELS.includes(label) || CONTROL_LABELS.includes(label) || label === "เลขที่ Standard";
-        // Area Inj ต่างกันตามสาร → ไม่มีค่า any ใช้ได้เฉพาะสาร/ชื่อสามัญเดียวกัน
-        if (!isArea) slot.any = value;
-        // เทียบชื่อสารอย่างเดียว (ตัด % / สูตร / สี) ให้ตรงกับหน้าเว็บ
-        const sub = (substance.trim() || (isArea ? String(doc.commonName ?? "") : "")).split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, "");
-        if (sub) slot.bySubstance[sub] = value;
-      }
-    }
-    res.json(out);
+    if (!docs.length) return res.status(400).json({ error: "ไม่มีค่าที่ล้างได้" });
+    await DailyCalibrationClear.insertMany(docs);
+    res.json({ cleared: docs.length });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -446,7 +455,8 @@ router.put("/", serializePetitionWrite(async (req, res) => {
     const roles = normalizeRoles(existingUser);
     // หัวหน้า Lab ที่เปิดแก้ไขผล Lab (labEditSession) แก้ได้แม้คำร้องปิดแล้ว — เหตุผล/log อยู่ที่ lab-result-action
     const labHeadEditing = paramForCheck?.scope === 'lab' && Boolean(petitionForEdit?.labEditSession) && (roles.includes('lab-head') || roles.includes('admin'));
-    const isClosed = ['approved', 'rejected'].includes(petitionForEdit?.status) && !labHeadEditing;
+    // ชุดใบนำส่งที่ออก Final Result แล้ว = ปิดเฉพาะรายการในชุดนั้น (แก้ได้เฉพาะ QC Head + เหตุผล เหมือนคำร้องที่ปิด)
+    const isClosed = (['approved', 'rejected'].includes(petitionForEdit?.status) || isItemInFinalSet(petitionForEdit, itemSeq)) && !labHeadEditing;
     if (isClosed) {
       if (!roles.includes('qc-head') && !roles.includes('admin')) {
         return res.status(403).json({ error: 'แก้ไขผลที่ปิดงานแล้วได้เฉพาะ QC Head' });
@@ -602,7 +612,8 @@ router.put("/entries", serializePetitionWrite(async (req, res) => {
     const entryUser = await currentUser(req);
     const entryRoles = normalizeRoles(entryUser);
     const labHeadEditing = parameter?.scope === 'lab' && Boolean(petitionForEdit?.labEditSession) && (entryRoles.includes('lab-head') || entryRoles.includes('admin'));
-    const isClosed = ['approved', 'rejected'].includes(petitionForEdit?.status) && !labHeadEditing;
+    // ชุดใบนำส่งที่ออก Final Result แล้ว = ปิดเฉพาะรายการในชุดนั้น (แก้ได้เฉพาะ QC Head + เหตุผล เหมือนคำร้องที่ปิด)
+    const isClosed = (['approved', 'rejected'].includes(petitionForEdit?.status) || isItemInFinalSet(petitionForEdit, itemSeq)) && !labHeadEditing;
     if (isClosed && (!entryRoles.includes('qc-head') && !entryRoles.includes('admin'))) return res.status(403).json({ error: 'แก้ไขผลที่ปิดงานแล้วได้เฉพาะ QC Head' });
     if (isClosed && !String(overrideReason || '').trim()) return res.status(400).json({ error: 'กรุณาระบุเหตุผลการแก้ไขผล' });
     const roundContext = await resultRoundContext(req, res, parameter);

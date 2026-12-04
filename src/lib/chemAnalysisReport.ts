@@ -6,6 +6,27 @@ import { mediaUrlsFromText } from "@/lib/mediaUrls";
 import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
 import { isSgValueKey } from "@/lib/densitySync";
 import { labReceivedAt } from "@/lib/receiveStatus";
+import { sampleLabelGroupKey } from "@/lib/petitionSampler";
+
+import { displayDrugName } from '@/lib/drugDisplayName';
+// วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
+// ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
+export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
+  const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
+  const times = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key) && d.sentAt).map((d) => d.sentAt as string).sort();
+  if (times[0]) return times[0];
+  // วันส่งตามแผนของรายการ (labelSampledDate) เลยวันที่ส่งของคำร้อง = ส่งรอบหลัง ไม่ใช่รอบแรก
+  // ponytail: ไม่มีเวลาส่งรายใบ จึงใช้เวลา Lab รับแทน ถ้าไม่มีใช้วันส่งตามแผน
+  const planned = items.map((item) => item.labelSampledDate?.slice(0, 10)).filter(Boolean).sort().at(-1);
+  if (petition.sampleSentAt && !(planned && planned > bangkokDay(petition.sampleSentAt))) return petition.sampleSentAt;
+  if (planned) {
+    const received = labReceivedAt(petition);
+    return received && bangkokDay(received) >= planned ? received : planned;
+  }
+  return petition.sampleSentAt ?? (petition.labelDeliveries ?? []).map((d) => d.sentAt).filter(Boolean).sort()[0];
+}
+
+const bangkokDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
 export const CHEM_REPORT_SAMPLES_PER_SHEET = 7;
@@ -174,7 +195,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       const sg = findRow(rows, SG_PATTERN);
       return {
         ai: ai.map((row) => aiValue(row.result)),
-        sg: formatSpecificGravity(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq)),
+        // ใบนี้มีหัวข้อ ถ.พ. อยู่แล้ว — ตัดหน่วย เช่น "0.966 g/cm³" เหลือ "0.966"
+        sg: formatSpecificGravity(aiValue(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq))),
         batchNo: clean(page.sample.batchNo),
         productionDate: clean(page.sample.productionDate),
         testRound: String(testRound(petition, item)),
@@ -196,10 +218,10 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       customer: {
         recipientName: clean(first.customer.name),
         department: clean(first.customer.department),
-        sampleName: unique(chunk.map(({ page }) => page.sample.name)).join(", "),
+        sampleName: unique(chunk.map(({ page }) => displayDrugName(page.sample.name))).join(", "),
         sampleCount: String(chunk.length),
         submissionNo: unique(chunk.map(({ page }) => page.sample.submissionNo)).join(", "),
-        sentDate: buddhistDate(petition.sampleSentAt),
+        sentDate: buddhistDate(sheetSentAt(petition, chunk.map(({ item }) => item))),
         sentTime: timeOf(labReceivedAt(petition)),
         importDate: petition.dept === "rm" ? buddhistDate(petition.receivedAt) : "",
         batchNo: petition.dept === "rm" ? unique(samples.map((sample) => sample.batchNo)).join(", ") : "",

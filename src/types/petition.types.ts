@@ -96,6 +96,7 @@ export interface PetitionItem {
   collectDate?: string;
   labelRemark?: string;
   sampleId?: string;
+  sampleIdAt?: string;
   // รหัสสินค้าจาก Master Item (item_no) ของแถวที่เลือก — คนละเรื่องกับ sampleId
   // ซึ่งเป็น key ของ Approval/PhysicalResult (ซ้ำกันข้าม item ไม่ได้). ใช้ขับ
   // "หมวดหมู่ย่อย (prefix code)" + "กลุ่ม Item" ของ parameter — ดู getItemSubCategory.
@@ -319,6 +320,7 @@ interface PetitionBase {
   } | null;
   /** มีค่าเมื่อผู้รับผิดชอบกด "แก้ไข" ผล Lab ที่บันทึกแล้วและยังไม่กดบันทึก/ยกเลิก */
   labEditSession?: { startedAt: string; startedBy?: string; reason: string } | null;
+  qcCompletedSlips?: { key: string; slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string }[];
   labCompletedSlips?: { slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string; approvedAt?: string; approvedBy?: string }[];
   labReturnNote?: string;
   qcReturnNote?: string;
@@ -338,6 +340,8 @@ interface PetitionBase {
   rejectedAt?: string | null;
   /** อนุมัติ/ไม่อนุมัติรายรายการ (ต่อ item.seq ต่อฝั่ง) — ดู src/lib/itemApprovals.ts */
   itemApprovals?: PetitionItemApproval[];
+  /** ออก Final Result ทีละชุดใบนำส่ง (batch + ส่วน) — ชุดสุดท้ายปิดคำร้อง */
+  finalResultSets?: { key: string; labels: string[]; itemSeqs: number[]; at: string; by?: string; conclusion?: string }[];
   createdAt: string;
   updatedAt: string;
 }

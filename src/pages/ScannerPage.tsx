@@ -21,6 +21,7 @@ import { additionalSampleWeights } from '@/lib/additionalSamples';
 import { deliveryLabels, parseLabelCode } from '@/lib/labelReceipt';
 import { sampleLabelGroupKey } from '@/lib/petitionSampler';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const READER_ID = 'icp-qr-reader';
 const ADDITIONAL_READER_ID = 'icp-additional-qr-reader';
 const QUEUE_READER_ID = 'icp-queue-qr-reader';
@@ -621,7 +622,7 @@ export default function ScannerPage() {
                         <div data-testid="scanner-delivery-label" className="text-xs text-grey-600">
                           <p className="font-semibold text-primary-600">ใบนำส่ง {queuedLabels?.join(', ')}</p>
                           {queuedPetition.items.filter((it) => queuedKeys.includes(sampleLabelGroupKey(it))).map((it) => (
-                            <p key={it.seq}>{it.sampleName}{it.batchNo ? ` · Lot: ${it.batchNo}` : ''}</p>
+                            <p key={it.seq}>{displayDrugName(it.sampleName)}{it.batchNo ? ` · Lot: ${it.batchNo}` : ''}</p>
                           ))}
                         </div>
                       )}
@@ -683,7 +684,7 @@ export default function ScannerPage() {
                   </p>
                   {petition.items.slice(0, 3).map((item, i) => (
                     <p key={i} className="text-xs text-black-500">
-                      {i + 1}. {item.sampleName}
+                      {i + 1}. {displayDrugName(item.sampleName)}
                       {item.batchNo && (
                         <span className="text-grey-400 ml-1">Lot: {item.batchNo}</span>
                       )}

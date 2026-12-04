@@ -63,6 +63,7 @@ import UrgentBadge from '@/components/lis/UrgentBadge';
 import PetitionBatchStatus from '@/components/lis/PetitionBatchStatus';
 import { findSgParameter, resolveSpecificGravity } from '@/lib/formSpecificGravity';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const PAGE_SIZE = 20;
 const NEW_PETITION_PATH = '/petitions/new';
 const FG_WAREHOUSE_DEPARTMENT = 'คลังสินค้า FG';
@@ -627,7 +628,7 @@ function SixMonthMedicineStockTab({ onQualitySubmissionCreated }: SixMonthMedici
                       </TableCell>
                     )}
                     <TableCell className="font-medium text-foreground">{item.itemNo || '-'}</TableCell>
-                    <TableCell>{item.commonName || '-'}</TableCell>
+                    <TableCell>{displayDrugName(item.commonName || '-')}</TableCell>
                     <TableCell>{item.lotNo || '-'}</TableCell>
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{formatSixMonthStockDate(item.registeringDate)}</TableCell>
                     <TableCell className="text-right"><Badge variant="outline">{item.ageMonths}</Badge></TableCell>
@@ -686,7 +687,7 @@ function FgQualityAlertsTab() {
                     <TableCell className="font-medium text-foreground">{petition.petitionNo || '-'}</TableCell>
                     <TableCell>{petition.submittedBy?.name || '-'}</TableCell>
                     <TableCell className="whitespace-nowrap text-xs text-muted-foreground">{formatSixMonthStockDate(petition.submittedBy?.submittedAt || petition.createdAt)}</TableCell>
-                    <TableCell>{firstItem?.sampleName || '-'}{petitionItemCountLabel(petition)}</TableCell>
+                    <TableCell>{displayDrugName(firstItem?.sampleName || '-')}{petitionItemCountLabel(petition)}</TableCell>
                     <TableCell className="text-xs text-muted-foreground">{petitionBatchLotLabel(petition)}</TableCell>
                     <TableCell><Badge variant="primary-soft">ส่งตรวจคุณภาพ</Badge></TableCell>
                   </TableRow>
@@ -929,7 +930,7 @@ export default function PetitionListPage({
     queryKey: ['petition-list-sg', listPetitionIds, sgParameter?.parameterId],
     enabled: Boolean(sgParameter && listPetitionIds),
     queryFn: () => api.getQCResultsByPetitions(listPetitionIds.split(','), sgParameter ? [sgParameter.parameterId] : []),
-    staleTime: 60 * 1000,
+    staleTime: 10 * 1000,
   });
   const specificGravityFor = useCallback(
     (petitionId: string) => (seq: number) =>

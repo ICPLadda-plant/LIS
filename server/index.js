@@ -64,6 +64,28 @@ app.use(apiGuard);
 // แจ้งเตือนระบบให้ admin เมื่อ API ตอบ 401 / 403 / 5xx (lib/systemAlerts)
 app.use(require('./lib/systemAlerts').systemAlertMiddleware);
 
+// Realtime (SSE): หน้าเว็บที่เปิดค้างได้รับแจ้งเมื่อมีคนแก้ข้อมูล แล้วโหลดใหม่เอง (lib/realtimeEvents)
+// EventSource ส่ง header ไม่ได้ → เชื่อมด้วย session cookie หรือ token ใช้ครั้งเดียว (POST /api/events/token ผ่าน auth เดิม)
+{
+  const { realtimeBroadcastMiddleware, createEventsHandler, createTokenHandler } = require('./lib/realtimeEvents');
+  const { currentUser } = require('./routes/additionalSamples');
+  // stream: session cookie เท่านั้น (ไม่รับ X-LIS-User / อีเมลใน URL)
+  const eventsHandler = createEventsHandler({
+    resolveSessionUser: async (req) => {
+      const sessionId = getLisSessionUserId(req);
+      if (!sessionId) return null;
+      const user = await User.findById(sessionId).select('_id email status').lean();
+      return user && user.status !== 'inactive' ? user : null;
+    },
+  });
+  const tokenHandler = createTokenHandler({ resolveUser: (req) => currentUser(req) });
+  app.post('/api/events/token', tokenHandler);
+  app.post('/LIS/api/events/token', tokenHandler);
+  app.get('/api/events', eventsHandler);
+  app.get('/LIS/api/events', eventsHandler);
+  app.use(realtimeBroadcastMiddleware);
+}
+
 // API Routes
 mountApi('/samples', require('./routes/samples'));
 mountApi('/auth', require('./routes/auth'));

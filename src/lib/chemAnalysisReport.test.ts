@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
 import type { LabReportPage } from "@/lib/labReport";
-import { buildChemAnalysisSheets, canPrintChemAnalysisReport } from "./chemAnalysisReport";
+import { buildChemAnalysisSheets, canPrintChemAnalysisReport, sheetSentAt } from "./chemAnalysisReport";
 
 function page(batchNo: string, ai: string): LabReportPage {
   return {
@@ -101,3 +101,20 @@ describe("buildChemAnalysisSheets", () => {
   });
 });
 
+
+describe("sheetSentAt", () => {
+  const items = [{ seq: 1, batchNo: "B1" }, { seq: 2, batchNo: "B2", part: "บน" }] as Petition["items"];
+  it("ใช้ sampleSentAt ถ้ามี", () => {
+    expect(sheetSentAt({ sampleSentAt: "2026-12-04T08:00:00", items } as Petition, items)).toBe("2026-12-04T08:00:00");
+  });
+  it("ส่งทีละใบนำส่งยังไม่ครบ: ใช้เวลาส่งใบของรายการในใบนี้", () => {
+    const p = { items, labelDeliveries: [{ key: "B2|บน", sentAt: "2026-12-04T09:00:00" }, { key: "B1|", sentAt: "2026-12-04T10:00:00" }] } as Petition;
+    expect(sheetSentAt(p, [items[0]])).toBe("2026-12-04T10:00:00");
+    expect(sheetSentAt(p, [items[1]])).toBe("2026-12-04T09:00:00");
+  });
+  it("รายการที่ส่งรอบหลัง (วันส่งตามแผนเลยวันส่งคำร้อง): ใช้เวลา Lab รับ", () => {
+    const later = [{ seq: 3, batchNo: "B3", labelSampledDate: "2026-12-03" }] as Petition["items"];
+    const p = { items: later, sampleSentAt: "2026-12-02T04:31:55Z", labReceivedAt: "2026-12-03T01:27:46Z" } as Petition;
+    expect(sheetSentAt(p, later)).toBe("2026-12-03T01:27:46Z");
+  });
+});

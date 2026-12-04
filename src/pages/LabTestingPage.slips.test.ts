@@ -31,4 +31,16 @@ describe('splitPetitionBySendDayAndLabLabel', () => {
     const cards = splitPetitionBySendDayAndLabLabel(p);
     expect(cards.map((c) => [c.labLabelKey, c.items.map((i) => i.seq)])).toEqual([['L167/69', [1]], ['L168/69', [2]]]);
   });
+  it('149 ส่งวันที่ 2, 150 ส่งวันที่ 3 → การ์ดวันที่ 3 จำ L175 ไว้ (กดแล้วไม่เด้งไป 149)', async () => {
+    const { splitPetitionBySendDayAndLabLabel } = await import('@/lib/petitionQueueVisibility');
+    const p = {
+      _id: 'p', items: [
+        { seq: 1, batchNo: 'B-149', labelSampledDate: '2026-12-02', sendToLab: true },
+        { seq: 3, batchNo: 'B-150', labelSampledDate: '2026-12-03', sendToLab: true },
+      ],
+      sampleLabelNumbers: { year: 2569, lab: 'L174', groups: [{ key: 'B-149|', lab: 'L174' }, { key: 'B-150|', lab: 'L175' }] },
+    } as unknown as Petition;
+    const cards = splitPetitionBySendDayAndLabLabel(p);
+    expect(cards.map((c) => [c.labLabelKey, c.items.map((i) => i.seq)])).toEqual([['L174/69', [1]], ['L175/69', [3]]]);
+  });
 });

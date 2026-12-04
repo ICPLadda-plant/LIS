@@ -131,6 +131,11 @@ function devDepartmentHeader() {
   return window.localStorage.getItem("dev_department")?.trim() || "";
 }
 
+/** id ของแท็บนี้ — server (lib/realtimeEvents) ไม่ส่ง event realtime ที่แท็บนี้เขียนเองกลับมา */
+export const REALTIME_CLIENT_ID = typeof crypto !== "undefined" && "randomUUID" in crypto
+  ? crypto.randomUUID()
+  : `c${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+
 export function identityHeaders(): Record<string, string> {
   const headers: Record<string, string> = currentUserEmail ? { "X-LIS-User": currentUserEmail } : {};
   const devDepartment = devDepartmentHeader();
@@ -156,7 +161,7 @@ async function fetchApi(path: string, options?: RequestInit): Promise<unknown> {
       res = await fetch(`${base}${path}`, {
         ...options,
         credentials: "include",
-        headers: { "Content-Type": "application/json", ...identityHeaders(), ...options?.headers },
+        headers: { "Content-Type": "application/json", ...identityHeaders(), "X-LIS-Client": REALTIME_CLIENT_ID, ...options?.headers },
       });
     } catch (err) {
       if (i === API_BASES.length - 1) reportApiError(0, path);
@@ -236,7 +241,7 @@ async function fetchBlob(path: string, options?: RequestInit): Promise<Blob> {
     const res = await fetch(`${base}${path}`, {
       ...options,
       credentials: "include",
-      headers: { "Content-Type": "application/json", ...identityHeaders(), ...options?.headers },
+      headers: { "Content-Type": "application/json", ...identityHeaders(), "X-LIS-Client": REALTIME_CLIENT_ID, ...options?.headers },
     });
     const contentType = res.headers.get("content-type") || "";
     if (res.ok && !contentType.includes("application/json")) {
@@ -965,6 +970,9 @@ export const api = {
   },
   getDailyCalibration: () =>
     request<Record<string, { any?: string; bySubstance?: Record<string, string> }>>("/qc-results/daily-calibration"),
+  /** บันทึกว่าค่าประจำวันที่กด "ล้างค่า" ใช้ครั้งนั้นพอ (ทุกเครื่อง/ผู้ใช้ไม่ได้ค่านี้มาเติมอีก) */
+  clearDailyCalibration: (body: { entries: { key: string; value: string }[]; commonName?: string; petitionId?: string; itemSeq?: number }) =>
+    request<{ cleared: number }>("/qc-results/daily-calibration/clear", { method: "POST", body: JSON.stringify(body) }),
   getReturnedFlags: (petitionIds: string[]) => {
     if (petitionIds.length === 0) return Promise.resolve({} as Record<string, boolean>);
     const qs = new URLSearchParams({ petitionIds: petitionIds.join(",") }).toString();
@@ -987,6 +995,11 @@ export const api = {
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/complete`, {
       method: "POST",
       body: JSON.stringify({ side, actor, redoExplanation }),
+    }),
+  completeQcSlip: (petitionId: string, key: string, actor: string) =>
+    request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/qc-slip-complete`, {
+      method: "POST",
+      body: JSON.stringify({ key, actor }),
     }),
   completeLabSlip: (petitionId: string, slip: string, itemSeqs: number[], actor: string) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-slip-complete`, {
@@ -1042,6 +1055,8 @@ export const api = {
       decision: "approve" | "reject";
       items: { seq: number; abnormal?: boolean }[];
       note?: string;
+      /** ชุดใบนำส่ง (batch|ส่วน) — ต้องระบุเมื่อคำร้องมีหลายชุด */
+      setKey?: string;
     },
   ) =>
     request<import("@/types/petition.types").Petition>(`/approvals/petitions/${petitionId}/items`, {
@@ -1049,9 +1064,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
   // ออก Final Report ของคำร้องที่ผ่านครบทุกรายการแล้ว (Pre Result) — เฉพาะหัวหน้า QC / admin
-  issueFinalReport: (petitionId: string) =>
+  issueFinalReport: (petitionId: string, setKey?: string) =>
     request<import("@/types/petition.types").Petition>(`/approvals/petitions/${petitionId}/final`, {
       method: "POST",
+      ...(setKey === undefined ? {} : { body: JSON.stringify({ setKey }) }),
     }),
   // Dev-only: raw-set petition.status via the gated backend dev endpoint
   // (bypasses business guards; companion fields are NOT touched).

@@ -2,6 +2,7 @@ import type { Petition } from "@/types/petition.types";
 import { hasLabTrack, requiresQcTrack } from "@/lib/petitionRouting";
 import { isUrgentPetition } from "@/lib/urgentPetition";
 import { isLabRole, isQcRole } from "@/lib/petitionVisibility";
+import { qcWorkReceived } from "@/lib/receiveStatus";
 
 export type UrgentReminderSide = "qc" | "lab";
 
@@ -31,7 +32,7 @@ export function pendingUrgentReminders(petitions: Petition[], sides: UrgentRemin
     if (!isUrgentPetition(petition)) continue;
     if (petition.status === "rejected" || petition.status === "approved") continue;
     if ((petition as { deletedAt?: unknown }).deletedAt) continue;
-    if (sides.includes("qc") && requiresQcTrack(petition) && petition.qcReceivedAt && !petition.qcCompletedAt) {
+    if (sides.includes("qc") && requiresQcTrack(petition) && qcWorkReceived(petition) && !petition.qcCompletedAt) {
       out.push({
         id: `urgent:${petition._id}:qc`,
         petitionId: petition._id,

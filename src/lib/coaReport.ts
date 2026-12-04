@@ -3,6 +3,7 @@ import { isAiContentTestItem, resolveAiToleranceCriteria } from "@/lib/aiToleran
 import { isGrWpSpCommonName } from "@/lib/coaFormulation";
 import { formatDate as formatDisplayDate } from "@/lib/dateTime";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export type CoaReportTemplateKind = "standard" | "grWpSp" | "liquid" | "bromadiolone0005" | "labTestReport";
 
 export type CoaReportSample = CoaSampleSnapshot & {
@@ -82,8 +83,8 @@ export function isLabTestReportCommonName(commonName?: string): boolean {
 }
 
 function productLabel(sample: CoaSampleSnapshot): string {
-  const tradeName = sample.sampleName?.trim();
-  const commonName = sample.commonName?.trim();
+  const tradeName = displayDrugName(sample.sampleName?.trim());
+  const commonName = displayDrugName(sample.commonName?.trim());
   if (tradeName && commonName) return `${tradeName} (${commonName})`;
   return tradeName || commonName || "-";
 }

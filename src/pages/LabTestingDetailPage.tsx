@@ -1,4 +1,5 @@
 import { itemSampleLabelNumbers, itemSubmissionNoText } from '@/lib/petitionSampler';
+import { nameWithSamplePart } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -79,6 +80,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { aiToleranceCriteriaForCommonName } from '@/lib/aiToleranceCriteria';
+import { displayDrugName } from '@/lib/drugDisplayName';
 import {
   Select,
   SelectContent,
@@ -171,7 +173,7 @@ function aiCriteriaRange(commonName?: string) {
 
 const toNum = (value: unknown) => (hasValue(value) && Number.isFinite(Number(value)) ? Number(value) : null);
 
-function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null }) {
+function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null }) {
   const value = (label: string) => values[substance ? `${label}::${substance}` : label];
   const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
   const ccs = calculateCcsFromValues(values, substance);
@@ -186,8 +188,12 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
     { step: 1, label: 'Standard', detail: 'r ≥ 0.995', ...check(complete([STANDARD_NO_LABEL, CORRELATION_LABEL]), r == null ? undefined : r >= 0.995) },
     { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(complete(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
     { step: 3, label: 'CCS', detail: ccs.difference != null ? `Diff ${ccs.difference.toFixed(2)}%` : '|Diff| ≤ 10%', ...check(ccs.result !== '', ccs.result === 'Pass') },
-    { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
-    { step: 5, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
+    // Control Sample ไม่บังคับกรอก: ว่าง = ข้ามขั้นนี้ (ไม่ค้าง "รอกรอก")
+    control[0] == null
+      ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined }
+      : { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
+    { step: 5, label: '% Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
+    { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
 
@@ -1117,10 +1123,12 @@ export default function LabTestingDetailPage() {
 
   // Keep routed Lab items visible even when their parameters are missing.
   // Hide samples whose Lab label has not been scanned in yet (partial receipt).
-  const allLabBatchItems = (isResearchAndDevelopmentPetition(petition)
+  const routedLabBatchItems = isResearchAndDevelopmentPetition(petition)
     ? (petition.items ?? [])
-    : (petition.items ?? []).filter((it) => shouldSendItemToLab(it)))
-    .filter((it) => !isItemLabelPending(petition, it, 'lab'));
+    : (petition.items ?? []).filter((it) => shouldSendItemToLab(it));
+  const allLabBatchItems = routedLabBatchItems.filter((it) => !isItemLabelPending(petition, it, 'lab'));
+  // มีป้าย Lab ที่ยังไม่สแกนรับ → ยังปิดผลทั้งคำร้องไม่ได้ (server /complete กันไว้) ให้บันทึกทีละใบนำส่งแทน
+  const hasPendingLabLabel = routedLabBatchItems.length > allLabBatchItems.length;
   const labItems = mergeQcLabDuplicateItems(petition, allLabBatchItems);
   const liveResultKeys = new Set([
     ...savedResults.map((result) => resultKey(result.itemSeq, result.parameterId)),
@@ -1345,7 +1353,7 @@ export default function LabTestingDetailPage() {
   };
 
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
-  const isComplete = hasAllLabOwnedParams && validate().length === 0;
+  const isComplete = hasAllLabOwnedParams && validate().length === 0 && !hasPendingLabLabel;
 
   const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
   const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
@@ -1360,7 +1368,8 @@ export default function LabTestingDetailPage() {
   const slipOf = (item: PetitionItem) => itemSubmissionNoText(petition, item, 'lab') || `รายการที่ ${item.seq}`;
   const savedSlips = new Set((petition.labCompletedSlips ?? []).map((s) => s.slip));
   const isSlipSaved = (item: PetitionItem) => !petition.labCompletedAt && savedSlips.has(slipOf(item));
-  const multiSlip = new Set(labItems.map(slipOf)).size > 1;
+  // นับใบนำส่งจากทุกรายการที่ส่ง Lab (รวมใบที่ยังไม่รับ) — รับแล้วใบเดียวก็ยังต้องบันทึกรายใบ
+  const multiSlip = new Set(routedLabBatchItems.map(slipOf)).size > 1;
   // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
   const defaultLabItem = visibleLabItems.find(canEditItem) ?? visibleLabItems[0];
   const routedLabItem = routedLabLabel
@@ -1711,7 +1720,7 @@ export default function LabTestingDetailPage() {
             <Card key={item.seq} className="overflow-hidden">
               <CardHeader className="bg-muted pb-3">
                 <CardTitle className="text-[28px] font-bold text-primary flex items-center gap-2 flex-wrap">
-                  <span>รายการที่ {item.seq}: {item.commonName || item.sampleName || '-'}</span>
+                  <span>รายการที่ {item.seq}: {displayDrugName(nameWithSamplePart(item.commonName || item.sampleName || '-', item.part))}</span>
                   {multiSlip && (
                     <Badge variant={isSlipSaved(item) ? 'green-soft' : 'gray-soft'} className="font-normal">
                       ใบนำส่ง {slipOf(item)}{isSlipSaved(item) ? ' · บันทึกผลแล้ว' : ''}
@@ -1730,6 +1739,11 @@ export default function LabTestingDetailPage() {
                   {item.part && (
                     <Badge variant="blue-soft" className="font-normal">
                       ส่วน: {item.part}
+                    </Badge>
+                  )}
+                  {itemSubmissionNoText(petition, item, 'lab') && (
+                    <Badge variant="blue-soft" className="font-normal text-[17px]">
+                      ใบนำส่ง: {itemSubmissionNoText(petition, item, 'lab')}
                     </Badge>
                   )}
                   {item.sampleId && (
@@ -2212,7 +2226,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                       </div>
                                     {(() => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam));
-                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} />;
+                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
                                     })()}
                                     </div>
                                   );
@@ -2283,7 +2297,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                   <div className="space-y-4">
                                     {aiSubstances.map((substance) => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key);
-                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} />;
+                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
                                     })}
                                   </div>
                                 </div>

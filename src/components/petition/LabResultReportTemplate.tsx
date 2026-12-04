@@ -5,6 +5,7 @@ import { isLabTestReportCommonName } from "@/lib/coaReport";
 import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 // "Density (T30°C)" พิมพ์อุณหภูมิเป็นตัวห้อยตามตัวอย่างใบรายงาน
 
 function TestItem({ text }: { text: string }) {
@@ -150,7 +151,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
                 </td>
                 <td className="lr-half">
                   <div className="lr-right lr-italic lr-small">ข้อมูลจากลูกค้า</div>
-                  <div>ชื่อตัวอย่าง : {page.sample.name}</div>
+                  <div>ชื่อตัวอย่าง : {displayDrugName(page.sample.name)}</div>
                   <div>แบชนัมเบอร์ : {page.sample.batchNo}</div>
                   <div>วันที่ผลิต/นำเข้า : {page.sample.productionDate}</div>
                   <div>เลขที่ใบนำส่ง : {page.sample.submissionNo}</div>
@@ -292,7 +293,7 @@ function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accr
             </td>
             <td className="lr-half">
               <div className="lr-right lr-italic lr-small">ข้อมูลจากลูกค้า</div>
-              <div>ชื่อตัวอย่าง : {page.sample.name}</div>
+              <div>ชื่อตัวอย่าง : {displayDrugName(page.sample.name)}</div>
               <div>แบชนัมเบอร์ : {page.sample.batchNo}</div>
               <div>วันที่ผลิต/นำเข้า : {page.sample.productionDate}</div>
               <div>เลขที่ใบนำส่ง : {page.sample.submissionNo}</div>

@@ -1,0 +1,213 @@
+import { useMemo, useState } from 'react';
+import { Eraser, Loader2, Printer } from 'lucide-react';
+import { toast } from 'sonner';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
+import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from '@/components/petition/ChemAnalysisReportTemplate';
+import { api, type ParameterItem } from '@/lib/api';
+import { fetchLabRequestsByPetition, usePetitionList } from '@/hooks/usePetition';
+import { buildLabResultReportPages } from '@/lib/labResultReport';
+import { buddhistDate } from '@/lib/labReport';
+import { buildChemAnalysisSheets, CHEM_REPORT_SAMPLES_PER_SHEET, type ChemReportSheet } from '@/lib/chemAnalysisReport';
+import { itemRequiresSide } from '@/lib/itemApprovals';
+import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
+import { labReceivedAt } from '@/lib/receiveStatus';
+import { bangkokDayKey, petitionSendDayKey, toDayKey } from '@/lib/petitionQueueVisibility';
+import type { Petition, PetitionItem } from '@/types/petition.types';
+
+import { displayDrugName } from '@/lib/drugDisplayName';
+const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
+// ยาตัวเดียวกัน % เดียวกัน = ชื่อยาตรงกันทุกตัวอักษร (ไม่สนช่องว่างซ้ำ/ตัวพิมพ์)
+const drugKey = (item: PetitionItem) => (item.commonName || item.sampleName || '').trim().replace(/\s+/g, ' ').toUpperCase();
+const joinUnique = (values: Array<string | undefined>) => [...new Set(values.flatMap((v) => (v ?? '').split(', ')).filter(Boolean))].join(', ');
+// "ผลิต 02" กับ "ผลิต 2" คือหน่วยงานเดียวกัน — เทียบโดยตัดเลข 0 นำหน้า
+const sameDept = (values: string[]) => [...new Map(values.filter(Boolean).map((v) => [v.replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ''), v.replace(/\b0+(\d)/g, '$1')])).values()].join(', ');
+// dd/mm/yyyy → yyyymmdd สำหรับหาวันส่งที่เก่าสุด
+const dateSortKey = (d: string) => d.split('/').reverse().join('');
+
+/** รวมใบละ 1 ตัวอย่าง (อาจมาจากหลายคำร้อง) เป็นใบละไม่เกิน CHEM_REPORT_SAMPLES_PER_SHEET ตัวอย่าง */
+function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
+  const merged: ChemReportSheet[] = [];
+  for (let start = 0; start < single.length; start += CHEM_REPORT_SAMPLES_PER_SHEET) {
+    const chunk = single.slice(start, start + CHEM_REPORT_SAMPLES_PER_SHEET);
+    const [first] = chunk;
+    const join = (get: (sheet: ChemReportSheet) => string | undefined) => joinUnique(chunk.map(get));
+    // วันที่ส่งตัวอย่าง = วันที่ตัวอย่างถูกส่งครั้งแรก (ใบที่ส่งเก่าสุด) พร้อมเวลาของใบนั้น
+    const earliestSent = chunk.filter((s) => s.customer.sentDate).sort((a, b) => dateSortKey(a.customer.sentDate).localeCompare(dateSortKey(b.customer.sentDate)))[0] ?? first;
+    merged.push({
+      runNo: join((s) => s.runNo),
+      customer: {
+        recipientName: join((s) => s.customer.recipientName),
+        department: sameDept(chunk.map((s) => s.customer.department)),
+        sampleName: first.customer.sampleName,
+        sampleCount: String(chunk.length),
+        submissionNo: join((s) => s.customer.submissionNo),
+        sentDate: earliestSent.customer.sentDate,
+        sentTime: earliestSent.customer.sentTime,
+        importDate: join((s) => s.customer.importDate),
+        batchNo: join((s) => s.customer.batchNo),
+        testRound: join((s) => s.customer.testRound),
+        importedFrom: join((s) => s.customer.importedFrom),
+      },
+      lab: {
+        sampleNo: join((s) => s.lab.sampleNo),
+        reportDate: first.lab.reportDate,
+        samples: chunk.flatMap((s) => s.lab.samples),
+        criteria: join((s) => s.lab.criteria),
+        analystName: join((s) => s.lab.analystName),
+        labHeadName: join((s) => s.lab.labHeadName),
+      },
+      qc: {
+        passBatches: join((s) => s.qc.passBatches),
+        failBatches: join((s) => s.qc.failBatches),
+        remark: joinUnique(chunk.map((s) => s.qc.remark)).replace(/, /g, ' / '),
+        qcHeadName: join((s) => s.qc.qcHeadName),
+        usableBatches: join((s) => s.qc.usableBatches),
+        unusableBatches: join((s) => s.qc.unusableBatches),
+        managerName: join((s) => s.qc.managerName),
+        managerDate: join((s) => s.qc.managerDate),
+      },
+    });
+  }
+  return merged;
+}
+
+// ตัวอย่างของวันนี้ = วันที่ส่งเป็นวันนี้ (ยังไม่มีเลขตัวอย่างก็ได้) หรือใส่เลขตัวอย่างวันนี้
+// ponytail: รายการเก่าที่ยังไม่มี sampleIdAt ใช้เวลารับป้าย Lab/เวลารับของคำร้องแทน
+function numberedOn(petition: Petition, item: PetitionItem, dayKey: string): boolean {
+  if ((toDayKey(item.labelSampledDate) ?? petitionSendDayKey(petition)) === dayKey) return true;
+  if (!item.sampleId) return false;
+  const receipt = petition.labelReceipts?.find((r) => r.side === 'lab' && r.key === sampleLabelGroupKey(item));
+  const at = item.sampleIdAt || receipt?.receivedAt || labReceivedAt(petition);
+  return Boolean(at) && bangkokDayKey(new Date(at as string)) === dayKey;
+}
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  petitions: Petition[];
+  parameters: ParameterItem[];
+  groupMembership: Map<string, string[]>;
+  todayKey: string;
+  adminOnly?: boolean;
+}
+
+/** พิมพ์ใบรายงานผลการวิเคราะห์ (F-CHM-01-01) ของตัวอย่างที่เข้าวันนี้ ไม่ต้องรอผลอนุมัติ — ช่องที่ยังไม่มีผลเว้นว่าง */
+export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey, adminOnly }: Props) {
+  // คำร้องที่ไปสถานะอื่นแล้ว (รออนุมัติ/อนุมัติแล้ว) ไม่อยู่ในคิว assign — ดึงล่าสุดทุกสถานะเพิ่ม
+  // ponytail: 100 ใบล่าสุดตามวันที่สร้าง พอสำหรับงานต่อวัน ถ้าเกินให้เพิ่ม filter วันที่ใส่เลขตัวอย่างฝั่ง server
+  const { data: recentData, loading: recentLoading } = usePetitionList({ page: 1, limit: 100, adminOnly });
+  // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
+  const rows = useMemo(() => [...new Map([...(recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
+    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && numberedOn(petition, item, todayKey)) }))
+    .filter((row) => row.items.length > 0), [petitions, recentData?.items, todayKey]);
+  const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(false);
+  const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
+
+  const selectedCount = rows.reduce((sum, row) => sum + row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).length, 0);
+  function clearAll() {
+    setUnchecked(new Set(rows.flatMap((row) => row.items.map((item) => itemKey(row.petition, item.seq)))));
+  }
+
+  function toggle(key: string) {
+    setUnchecked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }
+
+  async function preview() {
+    setLoading(true);
+    try {
+      const built = await Promise.all(rows.map(async ({ petition, items }) => {
+        const keep = (petition.items ?? []).map((item) => items.includes(item) && !unchecked.has(itemKey(petition, item.seq)));
+        if (!keep.some(Boolean)) return [];
+        const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
+        const pages = buildLabResultReportPages({ petition, labRequests, parameters, qcResults, groupMembership });
+        // สร้างทีละตัวอย่าง แล้วค่อยรวมข้ามคำร้อง เฉพาะยาเดียวกัน % เดียวกัน
+        return (petition.items ?? []).flatMap((item, index) => keep[index]
+          ? buildChemAnalysisSheets({ ...petition, items: [item] }, [pages[index]], qcResults).map((sheet) => ({ key: drugKey(item), sheet }))
+          : []);
+      }));
+      const byDrug = new Map<string, ChemReportSheet[]>();
+      built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
+      // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
+      const today = buddhistDate(new Date().toISOString());
+      // เรียงตามเลข Batch น้อยไปมาก (numeric: -9 ก่อน -10)
+      const byBatch = (a: ChemReportSheet, b: ChemReportSheet) => (a.lab.samples[0]?.batchNo ?? '').localeCompare(b.lab.samples[0]?.batchNo ?? '', undefined, { numeric: true });
+      setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(byBatch))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <>
+      <Dialog open={open && !sheets} onOpenChange={onOpenChange}>
+        <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>ใบรายงานผลการวิเคราะห์</DialogTitle>
+            <DialogDescription>เลือกยาที่ใส่เลขตัวอย่างวันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง</DialogDescription>
+          </DialogHeader>
+          {rows.length === 0 && recentLoading ? (
+            <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />กำลังโหลด...</p>
+          ) : rows.length === 0 ? (
+            <p className="text-sm text-muted-foreground">วันนี้ยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง</p>
+          ) : (
+            <div className="space-y-3">
+              {rows.map(({ petition, items }) => (
+                <div key={petition._id} className="rounded-lg border bg-card p-3">
+                  <p className="text-sm font-semibold text-foreground">{petition.petitionNo}</p>
+                  <div className="mt-2 space-y-2">
+                    {items.map((item) => {
+                      const key = itemKey(petition, item.seq);
+                      return (
+                        <label key={key} className="flex cursor-pointer items-start gap-2 text-sm">
+                          <Checkbox className="mt-0.5" checked={!unchecked.has(key)} onCheckedChange={() => toggle(key)} />
+                          <span className="min-w-0">
+                            <span className="font-medium text-foreground">{displayDrugName(item.commonName || item.sampleName || '-')}</span>
+                            <span className="block text-xs text-muted-foreground">
+                              เลขที่ {formatLabSampleNo(petition, item.sampleId)} · Batch {item.batchNo || '-'}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="flex justify-end gap-2">
+            <Button variant="outline" className="mr-auto gap-2 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={!selectedCount} onClick={clearAll}>
+              <Eraser className="h-4 w-4" />
+              ล้างการเลือกทั้งหมด
+            </Button>
+            <Button variant="outline" onClick={() => onOpenChange(false)}>ยกเลิก</Button>
+            <Button className="gap-2" disabled={!selectedCount || loading} onClick={preview}>
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Printer className="h-4 w-4" />}
+              ดูตัวอย่างก่อนพิมพ์ ({selectedCount})
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+      {sheets && (
+        <PrintPreviewDialog
+          open
+          onOpenChange={(next) => { if (!next) setSheets(null); }}
+          docType="coa"
+          title="ใบรายงานผลการวิเคราะห์"
+          css={CHEM_ANALYSIS_REPORT_CSS}
+        >
+          <ChemAnalysisReportTemplate sheets={sheets} />
+        </PrintPreviewDialog>
+      )}
+    </>
+  );
+}

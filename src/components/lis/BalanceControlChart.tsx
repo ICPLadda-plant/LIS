@@ -124,7 +124,10 @@ export default function BalanceControlChart({
   className,
 }: BalanceControlChartProps) {
   const palette = fixed ? PRINT_CHART_PALETTE : SCREEN_CHART_PALETTE;
-  const data: ChartDatum[] = series.filter((point) => point.value != null).map((point) => ({
+  // แกน X เตรียมวันทั้งเดือนไว้ก่อน แต่ตัดวันที่ผ่านไปแล้วและไม่มีบันทึก (ไม่ได้ทำงาน) ออก
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const data: ChartDatum[] = series.filter((point) => point.value != null || point.date >= today).map((point) => ({
     day: point.day,
     date: point.date,
     value: point.value,

@@ -58,7 +58,8 @@ export function isDensityLabel(label: string) {
   return DENSITY_LABEL.test(label.trim()) && !/__source$/i.test(label);
 }
 
-// เลือกค่า ถพ. ของสารนั้นก่อน ถ้าไม่มีใช้ค่า ถพ. รวมของตัวอย่าง; ไม่พบเลยคืน null
+// เลือกค่า ถพ. ของสารนั้นก่อน ถ้าไม่มีใช้ค่า ถพ. รวมของตัวอย่าง แล้วค่าที่ผูกกับสารอื่น
+// (ถพ. เป็นค่าของตัวอย่างทั้งขวด — ยาผสมเก่าที่บันทึกช่องเดียวผูกสารแรกต้องใช้กับทุกสาร); ไม่พบเลยคืน null
 export function findAiDensity(records: Record<string, unknown>[], substance = ''): number | null {
   const wanted = substance.trim().toLowerCase();
   let unscoped: number | null = null;
@@ -74,7 +75,7 @@ export function findAiDensity(records: Record<string, unknown>[], substance = ''
       else anyScoped ??= value;
     }
   }
-  return unscoped ?? (wanted ? null : anyScoped);
+  return unscoped ?? anyScoped;
 }
 
 // ใช้เฉพาะช่องของสารที่ระบุ ถ้าช่องไม่ได้แยกรายสารให้ใช้ช่องรวม
@@ -178,8 +179,21 @@ const CONTROL_RANGES: Record<string, [string, string]> = {
 };
 
 /** "ACETOCHLOR 50% EC" / "acetochlor" → ['49.51', '52.60'] */
+/**
+ * key ชื่อสารสำหรับจับคู่ค่าประจำวัน/ช่วง Control: ตัดความเข้มข้น (ตัวเลขที่ตามด้วย %) และสูตร/สีที่ตามหลังทิ้ง
+ * แต่คงตัวเลขที่เป็นส่วนหนึ่งของชื่อสาร เช่น "2,4-D-BUTYL 60% EC" → "24dbutyl", "GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)" → "glufosinateammonium"
+ * ไม่มี % → ตัดที่ตัวเลขแรกที่ตามหลังช่องว่าง (เช่น "CARTAP HCL 4 GR")
+ * mirror: server/lib/dailyCalibration.js drugKey
+ */
+export function drugNameKey(name: string): string {
+  const text = String(name ?? '');
+  const percent = text.search(/\d+(?:[.,]\d+)?\s*%/);
+  const head = percent >= 0 ? text.slice(0, percent) : text.split(/\s\d/, 1)[0];
+  return head.split('(', 1)[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+}
+
 export function controlRangeFor(name: string): [string, string] | undefined {
-  return CONTROL_RANGES[name.split(/\d/, 1)[0].toLowerCase().replace(/[^a-z]/g, '')];
+  return CONTROL_RANGES[drugNameKey(name)];
 }
 
 export function calculatedAiFieldKind(label: string): keyof AiCalculationResult | null {

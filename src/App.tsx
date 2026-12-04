@@ -14,6 +14,7 @@ import PetitionFlowWatcher from "@/components/lis/PetitionFlowWatcher";
 import PushEnablePrompt from "@/components/lis/PushEnablePrompt";
 import UrgentPetitionReminder from "@/components/lis/UrgentPetitionReminder";
 import AdminSystemWatcher from "@/components/lis/AdminSystemWatcher";
+import RealtimeSync from "@/components/RealtimeSync";
 import PrivateRoute from "@/components/PrivateRoute";
 import LabHeadRoute from "@/components/LabHeadRoute";
 import RoutePointerLockGuard from "@/components/RoutePointerLockGuard";
@@ -105,7 +106,8 @@ const queryClient = new QueryClient({
       // navigating back to a page doesn't refire a fetch the 10s poll just ran.
       staleTime: 10000,
       gcTime: 5 * 60 * 1000,
-      refetchOnWindowFocus: false,
+      // กลับมาที่แท็บ → โหลดข้อมูลใหม่ (realtime SSE แจ้งการเปลี่ยนแปลงระหว่างเปิดอยู่ ผ่าน RealtimeSync)
+      refetchOnWindowFocus: true,
     },
   },
 });
@@ -133,6 +135,7 @@ const App = () => (
             <PetitionFlowWatcher />
             <UrgentPetitionReminder />
             <AdminSystemWatcher />
+            <RealtimeSync />
             <SampleProvider>
               <StartupLoadingGate minimumDurationMs={1500}>
               <Suspense fallback={<RouteLoading />}>
