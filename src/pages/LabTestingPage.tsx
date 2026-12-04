@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRealtimeTick } from '@/lib/realtime';
-import { nameWithSamplePart } from '@/lib/samplePart';
+import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react';
@@ -48,7 +48,7 @@ import { isLabWorkAccepted, labReceivedAt, labReceivedBy, labTrackStatusBadge, l
 import { normalizeRoles } from '@/lib/roles';
 import { toneBadge } from '@/lib/statusBadge';
 import { assigneeNamesForUser } from '@/lib/assignment';
-import { hasPendingOwnAccept, isPetitionAssignee, isSecondaryAssignee } from '@/lib/substanceAssignment';
+import { hasPendingOwnAccept, hasUserCompletedAssignments, isPetitionAssignee, isSecondaryAssignee } from '@/lib/substanceAssignment';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 import { isLabAwaitingSgConfirmation } from '@/lib/sgConfirmation';
@@ -81,11 +81,13 @@ const cardAllIn = (petition: Petition, seqs: Set<number>) => {
   return items.length > 0 && items.every((item) => seqs.has(item.seq));
 };
 export const isCardLabSaved = (petition: Petition) => !!petition.labCompletedAt || cardAllIn(petition, slipSeqs(petition));
+export const isCardLabSavedForUser = (petition: Petition, user: Parameters<typeof hasUserCompletedAssignments>[1]) =>
+  isCardLabSaved(petition) || hasUserCompletedAssignments(petition, user);
 export const isCardLabApproved = (petition: Petition) => !!petition.labApprovedAt || cardAllIn(petition, slipSeqs(petition, true));
-const cardStatusBadge = (petition: Petition) => {
+const cardStatusBadge = (petition: Petition, saved = isCardLabSaved(petition)) => {
   if (!petition.labCompletedAt && !petition.labApprovedAt && petition.status !== 'approved' && petition.status !== 'rejected') {
     if (isCardLabApproved(petition)) return toneBadge('warning', 'Lab ออกผลแล้ว');
-    if (isCardLabSaved(petition)) return toneBadge('warning', 'เจ้าหน้าที่บันทึกผลแล้วรออนุมัติ');
+    if (saved) return toneBadge('warning', petition.labCompletedAt ? 'เจ้าหน้าที่บันทึกผลแล้วรออนุมัติ' : 'บันทึกสารที่รับผิดชอบแล้ว รอสารอื่น');
   }
   return labTrackStatusBadge(petition);
 };
@@ -277,15 +279,16 @@ export default function LabTestingPage() {
   const allPetitions = isFullAccess
     ? scopedPetitions.filter((p) => matchesPerson(p, person, assigneeName))
     : scopedPetitions;
-  const doneCount = allPetitions.filter((p) => isCardLabSaved(p)).length;
+  const savedForViewer = (p: Petition) => isFullAccess ? isCardLabSaved(p) : isCardLabSavedForUser(p, user);
+  const doneCount = allPetitions.filter(savedForViewer).length;
   const isLabHead = isFullAccess;
   const isMine = (p: Petition) => isPetitionAssignee(p, user);
-  const activePetitions = allPetitions.filter((p) => !isCardLabSaved(p));
+  const activePetitions = allPetitions.filter((p) => !savedForViewer(p));
   const mineCount = activePetitions.filter(isMine).length;
   const othersCount = activePetitions.length - mineCount;
   const petitions = allPetitions.filter((p) => {
-    if (tab === 'done') return isCardLabSaved(p);
-    if (isCardLabSaved(p)) return false;
+    if (tab === 'done') return savedForViewer(p);
+    if (savedForViewer(p)) return false;
     if (!isLabHead) return true;
     return tab === 'others' ? !isMine(p) : isMine(p);
   });
@@ -559,12 +562,17 @@ export default function LabTestingPage() {
         return labItems.length > 0 ? (
           <div className="space-y-1">
             {labItems.map((it) => (
-              <div key={it.seq} className="flex items-center gap-1.5 flex-wrap">
-                <span>{displayDrugName(it.commonName || '-')}</span>
-                {it.batchNo && (
-                  <Badge variant="blue-soft" className="font-normal text-[11px] px-1.5 py-0">
-                    {it.batchNo}
-                  </Badge>
+              <div key={it.seq}>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span>{displayDrugName(it.commonName || '-')}</span>
+                  {it.batchNo && (
+                    <Badge variant="blue-soft" className="font-normal text-[11px] px-1.5 py-0">
+                      {it.batchNo}
+                    </Badge>
+                  )}
+                </div>
+                {productionItemNote(it.note) && (
+                  <div className="text-xs text-orange-600 mt-0.5">หมายเหตุ: {productionItemNote(it.note)}</div>
                 )}
               </div>
             ))}
@@ -580,11 +588,11 @@ export default function LabTestingPage() {
       className: 'align-top',
       card: 'status',
       cardCell: (p) => {
-        const b = cardStatusBadge(p);
+        const b = cardStatusBadge(p, savedForViewer(p));
         return <StatusStepBadge label={b.label} variant={b.variant} status={p.status} />;
       },
       cell: (p) => {
-        const b = cardStatusBadge(p);
+        const b = cardStatusBadge(p, savedForViewer(p));
         return (
           <div className="space-y-1">
             <StatusStepBadge label={b.label} variant={b.variant} status={p.status} />
@@ -677,13 +685,13 @@ export default function LabTestingPage() {
             )}
           <Button
             size="sm"
-            variant={isCardLabSaved(p) ? 'secondary' : 'primary'}
+            variant={savedForViewer(p) ? 'secondary' : 'primary'}
             onClick={(e) => {
               e.stopPropagation();
               navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
             }}
           >
-            {isCardLabSaved(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
+            {savedForViewer(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
           </Button>
           </div>
         ) : canReceiveAndClaim ? (

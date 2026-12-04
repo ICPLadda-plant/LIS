@@ -60,7 +60,7 @@ function sortAssignQueue(petitions: Petition[]): Petition[] {
 const formatThaiDate = (iso: string) =>
   new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', day: '2-digit', month: '2-digit', year: 'numeric' })
     .format(new Date(iso));
-import { bangkokDayKey, formatSendDayKey, isSendDateReached, isVisibleInAssignQueue, petitionSendDayKey, withItemsDueBy } from '@/lib/petitionQueueVisibility';
+import { assignBoardPreviewDate, bangkokDayKey, formatSendDayKey, isSendDateReached, isVisibleInAssignQueue, petitionSendDayKey, withItemsDueBy } from '@/lib/petitionQueueVisibility';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DEV_MODE, synthesizeDevAssignees } from '@/config/dev';
 import { isAssignedTo } from '@/lib/assignment';
@@ -247,9 +247,8 @@ export default function PetitionAssignPage() {
   // เปลี่ยนวันแล้วให้งานที่ถึงวันส่งโผล่ขึ้นมาเอง (now อัปเดตทุก 30 วินาที)
   const todayKey = bangkokDayKey(now);
   const queuePetitions = useMemo(() => {
-    const today = new Date(`${todayKey}T12:00:00+07:00`);
-    // แสดงงานล่วงหน้าถึงพรุ่งนี้ เพื่อแยกเป็น tab วันนี้ / พรุ่งนี้ / ค้าง
-    const tomorrow = new Date(today.getTime() + 24 * 60 * 60 * 1000);
+    // วันเสาร์แสดงล่วงหน้าถึงวันจันทร์ เพราะเป็นวันส่งงานถัดไป
+    const tomorrow = assignBoardPreviewDate(todayKey);
     // งาน re-check ที่ยัง inProgress ซ้ำกับ inProgressData — กันการ์ดซ้ำด้วย _id
     const byId = new Map<string, Petition>();
     [

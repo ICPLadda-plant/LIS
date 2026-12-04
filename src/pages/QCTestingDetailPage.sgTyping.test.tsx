@@ -82,6 +82,21 @@ describe('QC ค่า ถพ. typing while autosave reloads', () => {
     expect(screen.getByPlaceholderText('กรอกค่า ถพ. 3 ตำแหน่ง')).toHaveValue(1.15);
   });
 
+  it('shows the ยืนยันค่า ถพ. panel on a QC-only water item whose Lab-only twin is a separate item', async () => {
+    const water = { sampleName: 'GLYPHOSATE', commonName: 'GLYPHOSATE IPA 48% SL', batchNo: '26S-GLY48-059' };
+    state.petition = { ...state.petition!, items: [{ seq: 1, ...water, sendToQc: true, sendToLab: false }, { seq: 2, ...water, sendToQc: false, sendToLab: true }] };
+    render(<QCTestingDetailPage />);
+    expect(await screen.findByTestId('sg-confirm-panel')).toBeInTheDocument();
+  });
+
+  it('shows the confirm button for a received QC-only water item without waiting for a Lab twin', async () => {
+    state.petition = { ...state.petition!, items: [{ seq: 1, sampleName: 'GLYPHOSATE', commonName: 'GLYPHOSATE IPA 48% SL', batchNo: '26S-GLY48-059', sendToQc: true, sendToLab: false }] };
+    state.parameters = [{ _id: 'sg', name: 'ค่า ถพ.', scope: 'qc', applyAll: true, multiEntry: true, valueFields: [{ label: 'ค่าถพ.', type: 'number' }, { label: 'อุณหภูมิ', type: 'number' }] }];
+    state.results = [{ petitionId: 'petition-1', itemSeq: 1, parameterId: 'sg', sampleRoundId: '', values: {}, entries: [{ 'ค่าถพ.': '1.156', 'อุณหภูมิ': '30' }] }];
+    render(<QCTestingDetailPage />);
+    expect(await screen.findByRole('button', { name: 'ยืนยันค่า ถพ.' })).toBeEnabled();
+  });
+
   it('waits on "เลือก" until the user picks, even when the machine has readings', async () => {
     state.results = [];
     machineDocs.docs = [

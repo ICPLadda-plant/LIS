@@ -18,7 +18,7 @@ interface SgConfirmPanelProps {
 }
 
 /**
- * ตัวอย่างกลุ่มน้ำที่ส่ง Lab: QC ต้องยืนยันค่า ถพ. + อุณหภูมิ ก่อน Lab จะรับงานได้
+ * ตัวอย่างกลุ่มน้ำ: QC ยืนยันค่า ถพ. + อุณหภูมิของใบนำส่งที่รับมา
  * ยืนยันแล้วยังแก้ค่าได้ (Lab เห็นค่าใหม่ทันที) และกดยืนยันค่าใหม่ซ้ำได้
  */
 export default function SgConfirmPanel({
@@ -48,7 +48,7 @@ export default function SgConfirmPanel({
         <span className="flex-1 text-sm text-muted-foreground">
           {confirmed
             ? `โดย ${confirmedBy || "-"} · ${formatDateTime(confirmedAt)}`
-            : "Lab จะรับตัวอย่างได้หลัง QC ยืนยันค่า ถพ."}
+            : "Lab กรอกผลได้ แต่ยังส่งผลหรือพิมพ์ใบคำนวณไม่ได้จนกว่า QC จะยืนยัน"}
         </span>
         <Button
           type="button"

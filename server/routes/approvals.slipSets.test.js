@@ -122,6 +122,18 @@ test('reject returns only that set: other slips stay saved/approved', async () =
   assert.equal(ok.statusCode, 200);
 });
 
+test('rejecting a Lab set preserves a sibling slip already saved without a current label mapping', async () => {
+  const now = new Date();
+  const doc = makeDoc({
+    labCompletedAt: now, labApprovedAt: now,
+    labCompletedSlips: [{ slip: 'L207/69', itemSeqs: [2], completedAt: now, approvedAt: now }],
+  });
+  doc.sampleLabelNumbers.groups.find((group) => group.key === 'A|').lab = undefined;
+  const res = await invoke('/petitions/:id/items', doc, { side: 'lab', decision: 'reject', setKey: 'B|', note: 'ค่าเกิน', items: [{ seq: 4 }] });
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(doc.labCompletedSlips.map((s) => [s.slip, [...s.itemSeqs], Boolean(s.approvedAt)]), [['L207/69', [2], true]]);
+});
+
 test('legacy petition without label groups is a single set (no setKey needed)', async () => {
   const doc = makeDoc({ sampleLabelNumbers: undefined, qcCompletedAt: new Date() });
   const res = await invoke('/petitions/:id/items', doc, { side: 'qc', decision: 'approve', items: [{ seq: 1 }, { seq: 3 }] });

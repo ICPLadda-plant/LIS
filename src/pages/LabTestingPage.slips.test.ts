@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Petition } from '@/types/petition.types';
-import { isCardLabApproved, isCardLabSaved } from './LabTestingPage';
+import { isCardLabApproved, isCardLabSaved, isCardLabSavedForUser } from './LabTestingPage';
 
 const card = (seq: number, slips: Petition['labCompletedSlips']) => ({
   _id: 'p', status: 'inProgress', items: [{ seq, sendToLab: true }], labCompletedSlips: slips,
@@ -15,6 +15,21 @@ describe('LabTestingPage การ์ดตามใบนำส่ง', () => {
   it('ออกผล L153 แล้ว → การ์ด L153 ออกจากหน้า Lab', () => {
     expect(isCardLabApproved(card(1, slips))).toBe(false);
     expect(isCardLabApproved(card(1, [{ ...slips[0], approvedAt: '2026-12-01' }]))).toBe(true);
+  });
+});
+
+describe('LabTestingPage การ์ดแยกผู้รับผิดชอบสาร', () => {
+  const petition = {
+    _id: 'split', status: 'inProgress', items: [{ seq: 1, sendToLab: true }],
+    substanceAssignments: [
+      { groupKey: 'sample||mix$$0', employeeId: 'E1', name: 'Cartap', completedAt: '2026-12-04' },
+      { groupKey: 'sample||mix$$1', employeeId: 'E2', name: 'Feno' },
+    ],
+  } as unknown as Petition;
+  it('คนส่ง Cartap เห็นแท็บเสร็จ ส่วนคนทำ Feno ยังเห็นแท็บดำเนินการ', () => {
+    expect(isCardLabSavedForUser(petition, { employeeId: 'E1' })).toBe(true);
+    expect(isCardLabSavedForUser(petition, { employeeId: 'E2' })).toBe(false);
+    expect(isCardLabSaved(petition)).toBe(false);
   });
 });
 

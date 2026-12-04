@@ -63,12 +63,35 @@ function shouldSendItemToLab(item) {
   return typeof item.sendToLab === 'boolean' ? item.sendToLab : defaultSendItemToLab(item);
 }
 
-function itemNeedsSgConfirmation(item) {
-  return Boolean(item) && isWaterFormulationItem(item) && shouldSendItemToLab(item) && shouldSendItemToQc(item);
+function sampleKey(item) {
+  const batch = String(item.batchNo ?? '').trim().toLowerCase();
+  return batch ? `${batch}|${String(item.commonName ?? item.sampleName ?? '').trim().toLowerCase()}` : '';
+}
+const groupOf = (item) => String(item.labelGroup ?? '').trim();
+const isQcOnly = (item) => shouldSendItemToQc(item) && !shouldSendItemToLab(item);
+const isLabOnly = (item) => !shouldSendItemToQc(item) && shouldSendItemToLab(item);
+
+// รายการ QC ที่ให้ค่า ถพ. แก่รายการส่ง Lab อย่างเดียว (mirror src sgSourceItem)
+function sgSourceItem(item, items) {
+  const key = sampleKey(item);
+  if (!key || !isLabOnly(item)) return undefined;
+  const candidates = items.filter((other) => other.seq !== item.seq && isQcOnly(other) && sampleKey(other) === key);
+  return candidates.find((other) => groupOf(item) && groupOf(other) === groupOf(item)) ?? candidates[0];
 }
 
-function itemAwaitingSgConfirmation(item) {
-  return itemNeedsSgConfirmation(item) && !item.sgConfirmedAt;
+function sgPairedLabItems(item, items) {
+  if (!isQcOnly(item)) return [];
+  return items.filter((other) => sgSourceItem(other, items) === item);
+}
+
+function itemNeedsSgConfirmation(item, items = []) {
+  if (!item || !isWaterFormulationItem(item)) return false;
+  if (shouldSendItemToQc(item)) return true;
+  return Boolean(sgSourceItem(item, items)) || sgPairedLabItems(item, items).length > 0;
+}
+
+function itemAwaitingSgConfirmation(item, items = []) {
+  return itemNeedsSgConfirmation(item, items) && !item.sgConfirmedAt;
 }
 
 function labTrackStarted(petition) {
@@ -84,14 +107,14 @@ function isLabAwaitingSgConfirmation(petition) {
   if (!petition || !Array.isArray(petition.items)) return false;
   if (isResearchAndDevelopmentDepartment(petition.submittedBy?.department) || !requiresQcTrack(petition)) return false;
   if (labTrackStarted(petition)) return false;
-  return petition.items.some((item) => itemAwaitingSgConfirmation(item));
+  return petition.items.some((item) => itemAwaitingSgConfirmation(item, petition.items));
 }
 
 // ตัวอย่างที่ยังรอ QC ยืนยันค่า ถพ. — Lab ส่งบันทึกผล/พิมพ์ใบคำนวณไม่ได้ (mirror src labSgPendingItems)
 function labSgPendingItems(petition, itemSeqs) {
   if (!petition || !Array.isArray(petition.items)) return [];
   if (isResearchAndDevelopmentDepartment(petition.submittedBy?.department) || !requiresQcTrack(petition)) return [];
-  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item));
+  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item, petition.items));
 }
 
 function labSgPendingMessage(items) {
@@ -137,6 +160,7 @@ module.exports = {
   isForcedWwReportingItem,
   itemNeedsSgConfirmation,
   itemAwaitingSgConfirmation,
+  sgPairedLabItems,
   isLabAwaitingSgConfirmation,
   labSgPendingItems,
   labSgPendingMessage,

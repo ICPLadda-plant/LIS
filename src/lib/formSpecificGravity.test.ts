@@ -145,3 +145,25 @@ describe('resolveSpecificGravityForItem', () => {
     )).toBe('1.066');
   });
 });
+
+describe('resolveSpecificGravityForItem with labelGroup split', () => {
+  const items = [
+    { seq: 1, commonName: 'Med', batchNo: 'B', sendToQc: true, labelGroup: '1' },
+    { seq: 2, commonName: 'Med', batchNo: 'B', sendToLab: true, labelGroup: '1' },
+    { seq: 3, commonName: 'Med', batchNo: 'B', sendToQc: true, labelGroup: '2' },
+    { seq: 4, commonName: 'Med', batchNo: 'B', sendToLab: true, labelGroup: '2' },
+  ];
+  const results = [
+    { itemSeq: 1, parameterId: 'sg1', values: { [SG_FIELD_LABEL]: 1.044 } },
+    { itemSeq: 3, parameterId: 'sg1', values: { [SG_FIELD_LABEL]: 1.045 } },
+  ];
+  const sg = { parameterId: 'sg1', fieldLabel: SG_FIELD_LABEL };
+  it('uses the QC sibling of the same labelGroup', () => {
+    expect(resolveSpecificGravityForItem(results as any, items as any, 2, sg)).toBe('1.044');
+    expect(resolveSpecificGravityForItem(results as any, items as any, 4, sg)).toBe('1.045');
+  });
+  it('falls back to the first batch sibling without labelGroup', () => {
+    const plain = items.map(({ labelGroup: _g, ...it }) => it);
+    expect(resolveSpecificGravityForItem(results as any, plain as any, 4, sg)).toBe('1.044');
+  });
+});
