@@ -26,11 +26,11 @@ describe("DailyCalibrationPrefill", () => {
   it("ล้างแล้วกรอกค่าใหม่ ก้อนถัดไปใช้ค่าล่าสุด", async () => {
     const keys = ["CCS Conc. (mg/mL)"];
     const k = "CCS Conc. (mg/mL)";
-    const a = render(<DailyCalibrationPrefill keys={keys} values={{ [k]: "1.1" }} onChange={vi.fn()} />);
+    const a = render(<DailyCalibrationPrefill keys={keys} values={{ [k]: "1.1" }} onChange={vi.fn()} commonName="ANILOFOS 30%" />);
     await new Promise((r) => setTimeout(r, 0));
-    a.rerender(<DailyCalibrationPrefill keys={keys} values={{ [k]: "2.2" }} onChange={vi.fn()} />);
+    a.rerender(<DailyCalibrationPrefill keys={keys} values={{ [k]: "2.2" }} onChange={vi.fn()} commonName="ANILOFOS 30%" />);
     const next = vi.fn();
-    render(<DailyCalibrationPrefill keys={keys} values={{}} onChange={next} />);
+    render(<DailyCalibrationPrefill keys={keys} values={{}} onChange={next} commonName="ANILOFOS 30%" />);
     await waitFor(() => expect(next).toHaveBeenCalledWith(k, "2.2", { autoFilled: true }));
   });
 

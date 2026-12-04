@@ -942,16 +942,16 @@ export default function LabTestingDetailPage() {
         && matchLabParametersForItem(petition, candidate, allParameters, groupMembership.get(itemGroupKey(candidate)) ?? [], densitySources)
           .some((candidateParam) => candidateParam._id === param._id),
       );
-      // กรอกจากตัวอย่างไหนก็ได้ แล้วเติมให้ตัวอย่างยาชื่อเดียวกันที่ยังว่าง หรือยังมีค่าเท่ากับค่าเดิมที่เคยเติมร่วมกัน
+      // กรอกจากตัวอย่างไหนก็ได้ แล้วเติมเฉพาะตัวอย่างยาชื่อเดียวกันที่ยังว่าง
+      // เมื่อมีค่าแล้ว การแก้ไขต้องเป็นอิสระรายตัวอย่าง
       const currentValues = phase === 2 ? valuesPhase2 : values;
-      const previousVal = currentValues[resultKey(item.seq, param._id!)]?.[fieldLabel];
       const isBlank = (v: unknown) => v == null || String(v).trim() === '';
       // ค่าที่หน้าเว็บเติมให้เอง (autoFilled) ไม่กระจายไปตัวอย่างอื่น — แต่ละก้อนเติมเอง และไม่ให้ทับช่องที่ผู้ใช้กดล้างค่าไว้
       const targets = isSharedDailyAiField(fieldLabel) && !options.autoFilled
         ? sameDrugItems.filter((candidate) => {
             if (candidate.seq === item.seq) return false;
             const existing = currentValues[resultKey(candidate.seq, param._id!)]?.[fieldLabel];
-            return isBlank(existing) || String(existing) === String(previousVal ?? '');
+            return isBlank(existing);
           })
         : [];
       const writes = [item, ...targets].map((target) => ({ item: target, key: resultKey(target.seq, param._id!) }));

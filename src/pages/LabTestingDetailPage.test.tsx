@@ -416,19 +416,19 @@ describe("LabTestingDetailPage", () => {
     ).toBeTruthy();
   });
 
-  it("updates shared Standard input on every keystroke for the same drug", async () => {
+  it("แก้ไข Standard ของแต่ละตัวอย่างชื่อยาเดียวกันแยกกัน", async () => {
     mockState.activeFixtures = {
       ...fixtures,
       petition: {
         ...fixtures.petition,
         items: [
           { ...fixtures.petition.items[0], sampleName: "BROMADIOLONE 0.005% W/W", commonName: "BROMADIOLONE 0.005% W/W", batchNo: "A1" },
-          { ...fixtures.petition.items[0], seq: 2, sampleName: "BROMADIOLONE 0.005% W/W", commonName: "BROMADIOLONE 0.005% W/W", batchNo: "A2" },
+          { ...fixtures.petition.items[0], seq: 2, sampleId: "sample-2", sampleName: "BROMADIOLONE 0.005% W/W", commonName: "BROMADIOLONE 0.005% W/W", batchNo: "A2" },
         ],
       },
       results: [
         { ...fixtures.results[0], values: { ...fixtures.results[0].values, "เลขที่ Standard": "" } },
-        { ...fixtures.results[0], itemSeq: 2, values: { ...fixtures.results[0].values, "เลขที่ Standard": "03" } },
+        { ...fixtures.results[0], itemSeq: 2, sampleId: "sample-2", values: { ...fixtures.results[0].values, "เลขที่ Standard": "03" } },
       ],
     };
 
@@ -442,7 +442,9 @@ describe("LabTestingDetailPage", () => {
     });
     fireEvent.change(inputs[0], { target: { value: "03458" } });
 
-    await waitFor(() => expect(inputs[1]).toHaveValue("03458"));
+    await waitFor(() => expect(inputs[0]).toHaveValue("03458"));
+    await waitFor(() => expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 1, fieldLabel: "เลขที่ Standard", value: "03458" })));
+    expect(mockSaveQCResult).not.toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2, fieldLabel: "เลขที่ Standard", value: "03458" }));
   });
 
   it("calculates CCS difference and shows Pass or No pass with status color", async () => {
