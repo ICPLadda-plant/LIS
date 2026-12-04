@@ -1027,8 +1027,27 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       if (doc.labReturnNote && !redoExplanation) {
         return badRequest(res, 'กรุณาอธิบายว่าทำใหม่อย่างไร (ถูกส่งกลับให้แก้)');
       }
-      doc.labCompletedAt = now;
-      doc.labCompletedBy = actor;
+      const assignments = doc.substanceAssignments || [];
+      if (assignments.length) {
+        const user = await currentUser(req);
+        const requested = [...new Set((req.body?.groupKeys || []).map((key) => String(key).trim()).filter(Boolean))];
+        const mine = assignments.filter((entry) =>
+          (user?.employeeId && entry.employeeId === user.employeeId) || (!user?.employeeId && user?.name && entry.name === user.name));
+        if (!requested.length || requested.some((key) => !mine.some((entry) => entry.groupKey === key))) {
+          return res.status(403).json({ error: { message: 'บันทึกได้เฉพาะสารที่รับผิดชอบ' } });
+        }
+        assignments.forEach((entry) => {
+          if (requested.includes(entry.groupKey)) { entry.completedAt = now; entry.completedBy = actor; }
+        });
+        doc.markModified('substanceAssignments');
+        if (assignments.every((entry) => entry.completedAt)) {
+          doc.labCompletedAt = now;
+          doc.labCompletedBy = actor;
+        }
+      } else {
+        doc.labCompletedAt = now;
+        doc.labCompletedBy = actor;
+      }
       if (doc.labReturnNote) { doc.labRedoExplanation = redoExplanation; doc.labReturnNote = undefined; }
     }
 

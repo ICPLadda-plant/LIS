@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupsForEmployee, hasPendingOwnAccept, isItemAssignee, itemAssignees, itemSubstanceKeysForAssignee, isInAssignPool, isPetitionAssignee, isSecondaryAssignee, unassignedGroups } from './substanceAssignment';
+import { assignmentGroupKeysForUser, groupsForEmployee, hasPendingOwnAccept, hasUserCompletedAssignments, isItemAssignee, itemAssignees, itemSubstanceKeysForAssignee, isInAssignPool, isPetitionAssignee, isSecondaryAssignee, unassignedGroups } from './substanceAssignment';
 
 const A = { groupKey: 'a' };
 const B = { groupKey: 'b' };
@@ -7,6 +7,17 @@ const groups = [A, B];
 const who = (employeeId: string) => ({ employeeId, name: employeeId });
 
 describe('substanceAssignment', () => {
+  it('ติดตามการส่งผลแยกตามผู้รับผิดชอบสาร', () => {
+    const petition = {
+      substanceAssignments: [
+        { groupKey: 'sample||mix$$0', employeeId: 'E1', name: 'A', completedAt: '2026-12-04T00:00:00.000Z' },
+        { groupKey: 'sample||mix$$1', employeeId: 'E2', name: 'B' },
+      ],
+    } as Petition;
+    expect(assignmentGroupKeysForUser(petition, who('E1'))).toEqual(['sample||mix$$0']);
+    expect(hasUserCompletedAssignments(petition, who('E1'))).toBe(true);
+    expect(hasUserCompletedAssignments(petition, who('E2'))).toBe(false);
+  });
   it('ผู้รับคนเดียวถือทุกสารและไม่เหลือในช่องรอ', () => {
     const p = { assignedTo: who('E1') };
     expect(groupsForEmployee(p, groups, 'E1')).toEqual(groups);

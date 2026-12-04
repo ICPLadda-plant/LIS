@@ -31,7 +31,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useArrivalFlash } from '@/hooks/useArrivalFlash';
 import { normalizeRoles } from '@/lib/roles';
 import { isAssignedTo } from '@/lib/assignment';
-import { isItemAssignee, isPetitionAssignee, itemAssignees, itemSubstanceKeysForAssignee } from '@/lib/substanceAssignment';
+import { assignmentGroupKeysForUser, isItemAssignee, isPetitionAssignee, itemAssignees, itemSubstanceKeysForAssignee } from '@/lib/substanceAssignment';
 import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStatus';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
@@ -1306,8 +1306,9 @@ export default function LabTestingDetailPage() {
   };
   const abnormalCount = countAbnormal();
 
+  const assignedLabItems = isFullAccess ? labItems : labItems.filter((item) => isItemAssignee(petition, item, user));
   // Validate the currently-active phase only — Phase 2 submit doesn't require Phase 1 re-edit.
-  const validate = (items: PetitionItem[] = labItems): string[] => {
+  const validate = (items: PetitionItem[] = assignedLabItems): string[] => {
     const missing: string[] = [];
     items.forEach((item) => {
       const phaseToCheck = effectivePhaseForItem(item);
@@ -1327,7 +1328,10 @@ export default function LabTestingDetailPage() {
             : [{ values: phaseValues[k] ?? {}, suffix: '' }];
         visibleFields(param, phaseToCheck, item).forEach((field) => {
           if (field.type === 'reference') return; // reference fields are auto-resolved
-          expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, isAiParameterFields(param.valueFields ?? [])).forEach((unit) => {
+          const assignedSubstanceKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+          expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, isAiParameterFields(param.valueFields ?? []))
+            .filter((unit) => assignedSubstanceKeys === null || !aiSubstanceFromKey(unit.key) || assignedSubstanceKeys.has(aiSubstanceFromKey(unit.key)))
+            .forEach((unit) => {
             valueObjs.forEach(({ values: itemValues, suffix }) => {
               const val = itemValues[unit.key];
               // field-level `multiple` — required means at least one non-empty element
@@ -1368,7 +1372,7 @@ export default function LabTestingDetailPage() {
   const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
   // มอบหมายแยกวันที่ส่ง/เลข L/สาร: กรอกและบันทึกได้เฉพาะรายการที่ตัวเองเป็นผู้รับ
   // แสดงเฉพาะรายการของตัวเอง; หัวหน้า/admin ที่ไม่ได้รับรายการไหนเลยเห็นทั้งหมด
-  const myLabItems = labItems.filter((item) => isItemAssignee(petition, item, user));
+  const myLabItems = assignedLabItems;
   const visibleLabItems = myLabItems.length > 0 ? myLabItems : labItems;
   const canEditItem = (item: PetitionItem) => isItemAssignee(petition, item, user) || (isFullAccess && myLabItems.length === 0);
   const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
@@ -1496,9 +1500,12 @@ export default function LabTestingDetailPage() {
         'lab',
         user?.name ?? 'system',
         redoExplanation.trim() || undefined,
+        assignmentGroupKeysForUser(petition, user),
       );
       toast.success(
-        updated.status === 'success'
+        !updated.labCompletedAt
+          ? 'บันทึกสารที่รับผิดชอบแล้ว — รอผู้ทดสอบสารอื่น'
+          : updated.status === 'success'
           ? 'บันทึกผล Lab เรียบร้อย — ส่งให้หัวหน้า QC ยืนยัน'
           : 'บันทึกผล Lab เรียบร้อย — รอหัวหน้า Lab ออกผล',
       );

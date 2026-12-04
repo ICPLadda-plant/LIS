@@ -1,4 +1,4 @@
-import type { Petition, PetitionAssignee, PetitionItem } from '@/types/petition.types';
+import type { Petition, PetitionAssignee, PetitionItem, PetitionSubstanceAssignment } from '@/types/petition.types';
 import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from '@/lib/labSubstanceGroups';
 import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
 import { isLabWorkAccepted } from '@/lib/receiveStatus';
@@ -59,6 +59,15 @@ export function isLabWorkPendingOnAssignBoard(
 export function isPetitionAssignee(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
   if (isAssignedTo(petition.assignedTo, user)) return true;
   return entries(petition).some((e: PetitionAssignee) => isAssignedTo(e, user));
+}
+
+export function assignmentGroupKeysForUser(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): string[] {
+  return entries(petition).filter((e: PetitionAssignee) => isAssignedTo(e, user)).map((e) => (e as PetitionSubstanceAssignment).groupKey);
+}
+
+export function hasUserCompletedAssignments(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
+  const mine = entries(petition).filter((e: PetitionAssignee) => isAssignedTo(e, user));
+  return mine.length > 0 && mine.every((e) => !!e.completedAt);
 }
 /** ผู้ใช้เป็นผู้รับรายสาร (ไม่ใช่ผู้รับหลัก) และยังไม่กดเริ่มงานของตัวเอง */
 export function hasPendingOwnAccept(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
