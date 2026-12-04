@@ -201,7 +201,7 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
     control[0] == null
       ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined }
       : { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
-    { step: 5, label: '% Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
+    { step: 5, label: '%RSD of sample', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
     { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
@@ -485,7 +485,7 @@ function TestField({
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-10">
         <label className="text-sm font-medium text-foreground">
-          {field.label}
+          {field.label === '% Sample %RSD' ? '%RSD of sample' : field.label}
           {field.unit && <span className="text-muted-foreground font-normal ml-1">({field.unit})</span>}
           {field.required && !readOnly && <span className="text-red-500 ml-1">*</span>}
         </label>
