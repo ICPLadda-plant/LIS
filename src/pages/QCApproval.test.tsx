@@ -133,6 +133,8 @@ vi.mock("@/hooks/useAccessibleTabs", () => ({
   useAccessibleTabs: () => ({ isVisible: (key: string) => !deniedTabs.has(key) }),
 }));
 
+const openWaitingTab = () => fireEvent.mouseDown(screen.getByRole("tab", { name: /รอผล Lab \/ QC/ }), { button: 0, ctrlKey: false });
+
 function renderPage() {
   return render(
     <MemoryRouter>
@@ -153,6 +155,8 @@ describe("QCApproval", () => {
 
   it("offers only a details button and shows that Lab results are still pending", async () => {
     renderPage();
+    // QC มีผลแล้วแต่ Lab ยังไม่มี → อยู่แท็บรอผล
+    openWaitingTab();
 
     const row = screen.getByRole("row", { name: /P-2608-0001/ });
     expect(within(row).queryByRole("button", { name: "อนุมัติ" })).not.toBeInTheDocument();
@@ -160,6 +164,16 @@ describe("QCApproval", () => {
 
     fireEvent.click(within(row).getByRole("button", { name: "ดูรายละเอียด" }));
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p1?tab=qc&set="));
+  });
+
+  it("shows the substance name and batch in the delivery-slip column, legacy rows included", () => {
+    renderPage();
+    openWaitingTab();
+    const setA = screen.getByRole("row", { name: /P417\/69, L207\/69/ });
+    expect(within(setA).getByText(/Batch: A$/)).toBeInTheDocument();
+    expect(within(setA).getByText(/^ชื่อสาร: /)).toBeInTheDocument();
+    const legacy = screen.getByRole("row", { name: /P-2608-0001/ });
+    expect(within(legacy).getByText(/^ชื่อสาร: /)).toBeInTheDocument();
   });
 
   it("removes the submitter column", () => {
@@ -170,13 +184,15 @@ describe("QCApproval", () => {
 
   it("shows one row per delivery-slip set and lets the L part be approved before P", () => {
     renderPage();
+    // L207 มีผลแล้วแต่ P417 ยังไม่มี → อยู่แท็บรอผล
+    openWaitingTab();
 
     const setA = screen.getByRole("row", { name: /P417\/69, L207\/69/ });
     expect(within(setA).getByText("P-2608-0004")).toBeInTheDocument();
     fireEvent.click(within(setA).getByRole("button", { name: "ดูรายละเอียด" }));
     expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p4?tab=lab&set=A%7C");
-    // ชุด P418/L208 ยังไม่มีผลทั้งสองฝั่ง → อยู่แท็บรอผล
-    expect(screen.queryByRole("row", { name: /P418\/69, L208\/69/ })).not.toBeInTheDocument();
+    // ชุด P418/L208 ยังไม่มีผลทั้งสองฝั่ง → อยู่แท็บรอผลเหมือนเดิม
+    expect(screen.getByRole("row", { name: /P418\/69, L208\/69/ })).toBeInTheDocument();
   });
 
   it("sorts urgent rows to the top of the pending queue", () => {

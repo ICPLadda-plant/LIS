@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+﻿import { describe, expect, it } from 'vitest';
 import type { ParameterItem } from '@/lib/api';
 import type { Petition, QCTestResult } from '@/types/petition.types';
 import { buildLabResultReportPages } from './labResultReport';
@@ -49,5 +49,20 @@ describe('lab report ถ.พ. for a batch split into a QC item and a Lab-only it
     });
     const sheet = buildChemAnalysisSheets({ ...petition, items: petition.items!.filter((it) => it.seq !== 1) } as Petition, pages)[0];
     expect(sheet.lab.samples[0]).toMatchObject({ batchNo: '26S-GFSAM-15SL-LO-111', sg: '' });
+  });
+});
+
+describe('lab report density with labelGroup split (same batch)', () => {
+  const sgLabel = (parameters[0] as any).valueFields[1].label;
+  const items = [1, 2, 3, 4].map((seq) => ({ seq, sampleName: name, commonName: name, batchNo: 'B-016', labelGroup: seq <= 2 ? '1' : '2', sendToQc: seq % 2 === 1, sendToLab: seq % 2 === 0, sampleId: seq % 2 === 0 ? String(3660 + seq) : undefined }));
+  const split = { ...petition, items } as unknown as Petition;
+  const qc = [
+    { petitionId: 'p1', itemSeq: 1, parameterId: 'sg', values: {}, entries: [{ [sgLabel]: 1.044 }] },
+    { petitionId: 'p1', itemSeq: 3, parameterId: 'sg', values: {}, entries: [{ [sgLabel]: 1.045 }] },
+  ] as unknown as QCTestResult[];
+  it('each Lab item gets the density of its own group', () => {
+    const pages = buildLabResultReportPages({ petition: split, labRequests: [], parameters, qcResults: qc, groupMembership: new Map() });
+    const sgs = buildChemAnalysisSheets(split, pages).flatMap((s) => s.lab.samples.map((x) => x.sg));
+    expect(sgs).toEqual(['1.044', '1.045']);
   });
 });

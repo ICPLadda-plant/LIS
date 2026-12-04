@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useRealtimeTick } from '@/lib/realtime';
-import { nameWithSamplePart } from '@/lib/samplePart';
+import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { FlaskConical, AlertTriangle, RotateCcw, QrCode, PackageOpen, ChevronLeft, ChevronRight, Trash2, Pencil } from 'lucide-react';
@@ -565,12 +565,17 @@ export default function LabTestingPage() {
         return labItems.length > 0 ? (
           <div className="space-y-1">
             {labItems.map((it) => (
-              <div key={it.seq} className="flex items-center gap-1.5 flex-wrap">
-                <span>{displayDrugName(it.commonName || '-')}</span>
-                {it.batchNo && (
-                  <Badge variant="blue-soft" className="font-normal text-[11px] px-1.5 py-0">
-                    {it.batchNo}
-                  </Badge>
+              <div key={it.seq}>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <span>{displayDrugName(it.commonName || '-')}</span>
+                  {it.batchNo && (
+                    <Badge variant="blue-soft" className="font-normal text-[11px] px-1.5 py-0">
+                      {it.batchNo}
+                    </Badge>
+                  )}
+                </div>
+                {productionItemNote(it.note) && (
+                  <div className="text-xs text-orange-600 mt-0.5">หมายเหตุ: {productionItemNote(it.note)}</div>
                 )}
               </div>
             ))}

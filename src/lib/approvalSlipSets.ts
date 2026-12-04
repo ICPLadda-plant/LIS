@@ -80,6 +80,17 @@ export function setSideKind(petition: Petition, set: ApprovalSlipSet, side: Appr
   return "waiting-result";
 }
 
+/**
+ * แท็บหน้าอนุมัติ: "pending" (รอตัดสิน) เมื่อทุกฝั่งที่ใบต้องมีส่งผลแล้ว (รวมผ่านครบรอ Final),
+ * "waiting" (รอผล Lab / QC) เมื่อยังมีฝั่งที่ยังไม่มีผลหรือถูกส่งกลับ
+ */
+export function setApprovalView(petition: Petition, set: ApprovalSlipSet): "pending" | "waiting" | "approved" | "none" {
+  const kinds = (["qc", "lab"] as ApprovalSide[]).map((side) => setSideKind(petition, set, side)).filter((kind) => kind !== "none");
+  if (!kinds.length) return "none";
+  if (kinds.some((kind) => kind === "waiting-result" || kind === "returned")) return "waiting";
+  return kinds.every((kind) => kind === "approved") ? "approved" : "pending";
+}
+
 /** วันที่ส่งใบนำส่งของชุด (เร็วสุดของรายการในชุด) — fallback วันที่ส่งคำร้อง */
 export function setSendDayKey(petition: Petition, set: ApprovalSlipSet): string | null {
   const days = setItems(petition, set).map((item) => toDayKey(item.labelSampledDate)).filter((day): day is string => Boolean(day)).sort();
