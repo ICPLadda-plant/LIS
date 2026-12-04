@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
 import type { ApprovalItemGroup, ApprovalFieldRow } from "@/lib/qcApprovalRows";
-import { approvalSlipSets, isItemSideReady, physicalSummary, qcAiSummary, setSideKind } from "./approvalSlipSets";
+import { approvalSlipSets, isItemSideReady, physicalSummary, qcAiSummary, setApprovalView, setSideKind } from "./approvalSlipSets";
 
 function row(over: Partial<ApprovalFieldRow>): ApprovalFieldRow {
   return { key: "k", label: "สี", value: "ใส", standardText: "", abnormal: false, note: "", phase: 1, ...over };
@@ -65,4 +65,17 @@ describe("column summaries", () => {
       "1.82 และ batch ปกติ · 2.10 และ batch เกินหรือน้อยกว่าเกณฑ์ 25% · 0.50 batch ผิดปกติ",
     );
   });
+});
+
+describe("setApprovalView (แท็บรอตัดสิน / รอผล)", () => {
+  const base = { _id: "p", petitionNo: "P-2", status: "inProgress", routeTargets: ["qc", "lab"], submittedBy: { name: "x", department: "x" } };
+  const both = { seq: 1, batchNo: "A", sampleName: "a", sendToQc: true, sendToLab: true };
+  const set = { key: "", labels: [], itemSeqs: [1] };
+  const qcDone = { qcCompletedSlips: [{ slip: "P1/69", itemSeqs: [1] }] };
+  const labDone = { labCompletedSlips: [{ slip: "L1/69", itemSeqs: [1], completedAt: "x", approvedAt: "y" }] };
+  const view = (over: object, item = both) => setApprovalView({ ...base, items: [item], ...over } as unknown as Petition, set);
+  it("QC + Lab มีผลครบ → รอตัดสิน", () => expect(view({ ...qcDone, ...labDone })).toBe("pending"));
+  it("QC มีผล Lab ยังไม่มี → รอผล", () => expect(view(qcDone)).toBe("waiting"));
+  it("Lab มีผล QC ยังไม่มี → รอผล", () => expect(view(labDone)).toBe("waiting"));
+  it("QC อย่างเดียวมีผล → รอตัดสิน", () => expect(view(qcDone, { ...both, sendToLab: false })).toBe("pending"));
 });

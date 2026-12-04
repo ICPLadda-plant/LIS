@@ -28,6 +28,7 @@ import {
   approvalSlipSets,
   isSetFinal,
   isSetFullyApproved,
+  setApprovalView,
   physicalSummary,
   qcAiSummary,
   setSendDayKey,
@@ -89,13 +90,14 @@ const QCApproval = () => {
   const datedRows = sortedRows.filter((row) =>
     (!dateFrom || (row.sendDay !== null && row.sendDay >= dateFrom)) &&
     (!dateTo || (row.sendDay !== null && row.sendDay <= dateTo)));
-  const isPendingRow = (row: SlipSetRow) =>
-    visibleSides.some((side) => setSideKind(row.petition, row.set, side) === "pending") ||
-    (canIssueFinal && isSetFullyApproved(row.petition, row.set));
+  const isPendingRow = (row: SlipSetRow) => {
+    const state = setApprovalView(row.petition, row.set);
+    // ผลครบทุกฝั่งแล้ว แต่ต้องมีฝั่งที่ผู้ใช้ตัดสินได้ (QC Approver ไม่เห็นใบที่ตัวเองผ่านแล้วรอ Lab ตัดสิน)
+    return (state === "pending" && visibleSides.some((side) => setSideKind(row.petition, row.set, side) === "pending")) ||
+      (canIssueFinal && state === "approved");
+  };
   const pendingRows = datedRows.filter(isPendingRow);
-  // ยังไม่มีเรื่องให้ตัดสิน เพราะฝั่งที่ผู้ใช้เห็นยังรอผล Lab / ผล QC (รวมที่ส่งกลับไปทดสอบใหม่)
-  const waitingRows = datedRows.filter((row) => !isPendingRow(row) &&
-    visibleSides.some((side) => ["waiting-result", "returned"].includes(setSideKind(row.petition, row.set, side))));
+  const waitingRows = datedRows.filter((row) => setApprovalView(row.petition, row.set) === "waiting");
   const shownRows = view === "pending" ? pendingRows : waitingRows;
   const detailPath = (row: SlipSetRow) => {
     const side = visibleSides.find((s) => setSideKind(row.petition, row.set, s) === "pending") ?? visibleSides[0] ?? "qc";
