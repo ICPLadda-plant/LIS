@@ -580,6 +580,34 @@ function externalCoaRowsToDocuments(payload) {
   });
 }
 
+const EXTERNAL_PRODUCTION_GROUP_SEPARATOR = '::production:';
+
+function baseExternalRequestId(value) {
+  return String(value || '').split(EXTERNAL_PRODUCTION_GROUP_SEPARATOR)[0];
+}
+
+function groupExternalCoaDocumentsByProductionDate(documents) {
+  return (documents || []).flatMap((doc) => {
+    const groups = new Map();
+    for (const sample of doc.sampleSnapshots || []) {
+      const productionDate = normalizeIsoDate(sample.productionDate) || '';
+      if (!groups.has(productionDate)) groups.set(productionDate, []);
+      groups.get(productionDate).push(sample);
+    }
+    if (groups.size <= 1) return [doc];
+    return [...groups.entries()].map(([productionDate, samples]) => ({
+      ...doc,
+      _id: `${doc._id}${EXTERNAL_PRODUCTION_GROUP_SEPARATOR}${productionDate || 'unknown'}`,
+      externalRequestId: doc._id,
+      selectedItemSeqs: [...new Set(samples.map((sample) => Number(sample.itemSeq)).filter(Number.isFinite))],
+      sampleSnapshots: samples,
+      trendSnapshots: (doc.trendSnapshots || []).filter((trend) => samples.some((sample) => (
+        Number(sample.itemSeq) === Number(trend.itemSeq)
+      ))),
+    }));
+  });
+}
+
 function refreshPersistedBatchDate(sample, petitions) {
   const batchNo = manualText(sample.batchNo || sample.lotNo);
   if (!batchNo) return sample;
@@ -652,11 +680,13 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           ))
           ? resolved.productionDate
           : '';
-        return batches.map((batch) => {
+        return batches.map((batch, batchIndex) => {
           const batchNo = batch.batchNo || sample.batchNo;
           const inventoryBatch = inventoryBatches.includes(batch);
           return {
             ...sample,
+            sourceItemSeq: Number(sample.sourceItemSeq || sample.itemSeq),
+            itemSeq: Number(sample.itemSeq) + batchIndex,
             commonName: resolved.commonName || sample.commonName,
             lotNo: batch.lotNo || sample.lotNo,
             batchNo,
@@ -1170,10 +1200,10 @@ router.get('/', async (req, res) => {
         status: { $nin: ['cancelled', 'superseded', 'rejected'] },
       }).sort({ updatedAt: -1 }).limit(500).lean()
       : [];
-    const externalRowsWithCurrentBatch = enrichExternalCoaDocumentsWithHistory(
+    const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(enrichExternalCoaDocumentsWithHistory(
       enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
       externalCoaHistory,
-    );
+    ));
     const enrichedExternalRows = await enrichExternalCoaDocumentsWithDensity(externalRowsWithCurrentBatch).catch((error) => {
       console.warn('[coa-documents] Density sync failed:', error.message);
       return externalRowsWithCurrentBatch;
@@ -1221,14 +1251,15 @@ router.post('/erp-manual', async (req, res) => {
   try {
     const actor = await actorFromRequest(req.body);
     const requests = await fetchExternalCoaDocuments();
-    const source = requests.find((row) => row._id === req.body.externalRequestId);
+    const source = requests.find((row) => row._id === baseExternalRequestId(req.body.externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
     const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
-        sourceType: 'erpManual', externalRequestId: source._id,
+        sourceType: 'erpManual', externalRequestId: req.body.externalRequestId,
         externalCoaRequest: source.externalCoaRequest,
-        petitionNoSnapshot: source.petitionNoSnapshot, selectedItemSeqs: source.selectedItemSeqs,
+        petitionNoSnapshot: source.petitionNoSnapshot,
+        selectedItemSeqs: snapshots.sampleSnapshots.map((sample) => Number(sample.itemSeq)),
         customerSnapshot: source.customerSnapshot, ...snapshots,
         remark: String(req.body.remark || '').slice(0, 3000), status: 'draft',
         createdBy: actor, updatedBy: actor,
@@ -1248,13 +1279,20 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
   try {
     const externalRequestId = decodeURIComponent(String(req.params.externalRequestId || ''));
     const requests = await fetchExternalCoaDocuments();
-    const source = requests.find((row) => row._id === externalRequestId);
+    const source = requests.find((row) => row._id === baseExternalRequestId(externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
 
     const requestedItemSeq = Number(req.query?.itemSeq);
-    const sourceSample = Number.isFinite(requestedItemSeq)
+    const rawSourceSample = Number.isFinite(requestedItemSeq)
       ? source.sampleSnapshots?.find((sample) => Number(sample.itemSeq) === requestedItemSeq) || source.sampleSnapshots?.[0] || {}
       : source.sampleSnapshots?.[0] || {};
+    const requestedBatchNo = manualText(req.query?.batchNo);
+    const requestedProductionDate = normalizeIsoDate(req.query?.productionDate);
+    const sourceSample = {
+      ...rawSourceSample,
+      ...(requestedBatchNo ? { batchNo: requestedBatchNo } : {}),
+      ...(requestedProductionDate ? { productionDate: requestedProductionDate } : {}),
+    };
     const sampleSource = {
       ...source,
       strictLotDescriptionDate: true,
@@ -1975,6 +2013,7 @@ module.exports.freezeSnapshots = freezeSnapshots;
 module.exports.actorFromRequest = actorFromRequest;
 module.exports.withCoaTransaction = withCoaTransaction;
 module.exports.externalCoaRowsToDocuments = externalCoaRowsToDocuments;
+module.exports.groupExternalCoaDocumentsByProductionDate = groupExternalCoaDocumentsByProductionDate;
 module.exports.enrichExternalCoaDocumentsWithErpLots = enrichExternalCoaDocumentsWithErpLots;
 module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaDocuments;
 module.exports.hasAvailableInventory = hasAvailableInventory;

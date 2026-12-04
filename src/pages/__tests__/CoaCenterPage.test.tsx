@@ -559,6 +559,48 @@ describe("CoaCenterPage", () => {
     expect(screen.getByLabelText("Lot No.")).toHaveValue("26S-PCB25-480-091069");
   });
 
+  it("creates and numbers complete ERP COAs by shipment date", async () => {
+    const request = (id: string, shipmentDate: string, batchNo: string) => ({
+      _id: id, coaNo: null, coaYear: 2026, revision: 0, status: "requested" as const,
+      petitionId: id, petitionNoSnapshot: id, selectedItemSeqs: [10000],
+      customerSnapshot: { name: "Customer" },
+      sampleSnapshots: [{
+        itemSeq: 10000, sampleName: "Trade", commonName: "PRODUCT 25% WG",
+        batchNo, productionDate: "2026-09-01",
+      }],
+      resultSnapshots: [], externalRequestId: id,
+      externalCoaRequest: { saleOrderNo: id, shipmentDate, hasInventory: true },
+    });
+    vi.mocked(api.getCoaDocuments).mockResolvedValueOnce({
+      items: [request("later", "2026-12-20", "B-2"), request("first", "2026-12-10", "B-1")],
+    });
+    vi.mocked(api.getErpCoaAutofill).mockImplementation(async (id) => ({
+      externalRequestId: id, source: {},
+      sample: { itemSeq: 10000, sampleName: "Trade", commonName: "PRODUCT 25% WG", batchNo: id, productionDate: "2026-09-01" },
+      results: [
+        { itemSeq: 10000, testItem: "Appearance", criteria: "White", result: "Conform" },
+        { itemSeq: 10000, testItem: "%AI content", criteria: "25% ± 1.30", result: "25%" },
+        { itemSeq: 10000, testItem: "Date of analysis", criteria: "-", result: "2026-12-01" },
+      ],
+      match: null, candidates: [], stockCandidates: [], mfCandidates: [],
+      form: { template: "grWpSp", aiCriteria: "25% ± 1.30", needsDensity: false }, warnings: [],
+      dataSources: { erp: true, stock: true, mf: true, lab: true, density: false },
+    }));
+    vi.mocked(api.createErpManualCoaDocument).mockImplementation(async (body) => ({
+      _id: `coa-${body.externalRequestId}`, sourceType: "erpManual", externalRequestId: body.externalRequestId,
+      status: "draft", revision: 0, petitionId: "", petitionNoSnapshot: body.externalRequestId,
+      selectedItemSeqs: [10000], sampleSnapshots: body.samples || [], resultSnapshots: body.results,
+    }));
+    vi.mocked(api.submitCoaDocument).mockImplementation(async (id) => ({ _id: id, status: "pendingApproval" } as never));
+    vi.mocked(api.approveCoaDocument).mockImplementation(async (id) => ({ _id: id, status: "approved", coaNo: id } as never));
+
+    renderPage();
+
+    await waitFor(() => expect(api.approveCoaDocument).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.map(([body]) => body.externalRequestId))
+      .toEqual(["first", "later"]);
+  });
+
   it("keeps the averaged AI visible when an older batch lookup finishes late", async () => {
     vi.mocked(api.getCoaDocuments).mockResolvedValueOnce({
       items: [{

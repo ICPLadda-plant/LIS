@@ -655,6 +655,8 @@ test('ERP enrichment keeps every Inventory Lot Description Batch and Product Dat
     itemNo: 'FG260709-002', tradeName: 'Seaweed Extract', commonName: 'PROTEIN HYDROLYSATE 40%',
     batchNo: '400S+002762', productionDate: '2026-09-01',
   }]);
+  assert.equal(new Set(enriched.sampleSnapshots.map((sample) => sample.itemSeq)).size, 2);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.sourceItemSeq), [10000, 10000]);
 });
 
 test('ERP enrichment uses the exact MF item formulation before pairing trade name with Batches', () => {
@@ -806,6 +808,26 @@ test('externalCoaRowsToDocuments groups different Batch lines for the same custo
   assert.equal(docs.length, 1);
   assert.deepEqual(docs[0].selectedItemSeqs, [10000, 20000]);
   assert.deepEqual(docs[0].sampleSnapshots.map((sample) => sample.batchNo), ['026', '029']);
+});
+
+test('ERP COA groups many Batches on one production date and splits one Batch across dates', () => {
+  const grouped = router.groupExternalCoaDocumentsByProductionDate([{
+    _id: 'external-coa-request-SO1-group',
+    selectedItemSeqs: [10000, 20000, 30000],
+    sampleSnapshots: [
+      { itemSeq: 10000, batchNo: '400S+002262', productionDate: '2025-08-26' },
+      { itemSeq: 20000, batchNo: '400S+002762', productionDate: '2025-08-26' },
+      { itemSeq: 30000, batchNo: '400S+002262', productionDate: '2026-09-01' },
+    ],
+    trendSnapshots: [],
+  }]);
+
+  assert.equal(grouped.length, 2);
+  assert.deepEqual(grouped.map((doc) => doc.sampleSnapshots.map((sample) => sample.batchNo)), [
+    ['400S+002262', '400S+002762'], ['400S+002262'],
+  ]);
+  assert.deepEqual(grouped.map((doc) => doc.sampleSnapshots[0].productionDate), ['2025-08-26', '2026-09-01']);
+  assert.ok(grouped.every((doc) => doc.externalRequestId === 'external-coa-request-SO1-group'));
 });
 
 test('attachDensityToExternalCoaDocuments adds averaged valid Density for the resolved Batch', () => {

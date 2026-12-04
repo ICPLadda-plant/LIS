@@ -302,31 +302,60 @@ function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
   documents: CoaDocument[]; actor: Record<string, unknown>; onCreated: (doc: CoaDocument) => void;
 }) {
   const attempted = useRef(new Set<string>());
-  const requests = documents.filter((doc) => isExternalCoaRequestDocument(doc) && doc.externalCoaRequest?.hasInventory === true);
+  const running = useRef(false);
+  const requests = documents
+    .filter((doc) => isExternalCoaRequestDocument(doc) && doc.externalCoaRequest?.hasInventory === true)
+    .sort((left, right) => {
+      const leftDate = Date.parse(left.externalCoaRequest?.shipmentDate || "");
+      const rightDate = Date.parse(right.externalCoaRequest?.shipmentDate || "");
+      if (Number.isFinite(leftDate) && Number.isFinite(rightDate) && leftDate !== rightDate) return leftDate - rightDate;
+      if (Number.isFinite(leftDate)) return -1;
+      if (Number.isFinite(rightDate)) return 1;
+      return left._id.localeCompare(right._id);
+    });
   const targets = requests.flatMap((request) => (request.sampleSnapshots || []).map((sample) => ({ request, sample })));
   const lookups = useQueries({
     queries: targets.map(({ request, sample }) => ({
-      queryKey: ["coa", "erp-autofill", request.externalRequestId || request._id, sample.itemSeq],
-      queryFn: () => api.getErpCoaAutofill(request.externalRequestId || request._id, sample.itemSeq),
+      queryKey: [
+        "coa", "erp-autofill", request.externalRequestId || request._id,
+        sample.sourceItemSeq || sample.itemSeq, sample.batchNo, sample.productionDate,
+      ],
+      queryFn: () => api.getErpCoaAutofill(
+        request.externalRequestId || request._id, sample.sourceItemSeq || sample.itemSeq, sample.batchNo, sample.productionDate,
+      ),
       retry: false,
     })),
   });
 
   useEffect(() => {
+    if (running.current) return;
     for (const request of requests) {
-      const id = request.externalRequestId || request._id;
+      const id = request._id;
       if (attempted.current.has(id)) continue;
-      const data = targets.flatMap((target, index) => target.request._id === request._id && lookups[index].data
-        ? [lookups[index].data as CoaErpAutofill] : []);
+      const data = targets.flatMap((target, index) => {
+        if (target.request._id !== request._id || !lookups[index].data) return [];
+        const lookup = lookups[index].data as CoaErpAutofill;
+        return [{
+          ...lookup,
+          sample: { ...lookup.sample, ...target.sample },
+          results: lookup.results.map((result) => ({ ...result, itemSeq: target.sample.itemSeq })),
+        }];
+      });
       if (data.length !== request.sampleSnapshots.length || !data.every(completeErpAutofill)) continue;
       attempted.current.add(id);
+      running.current = true;
       void api.createErpManualCoaDocument({
-        externalRequestId: id,
+        externalRequestId: request._id,
         samples: data.map((entry) => entry.sample),
         results: data.flatMap((entry) => entry.results),
         remark: "สร้างอัตโนมัติจากข้อมูล ERP, Stock และผลวิเคราะห์ LIS ที่ครบถ้วน",
         _user: actor,
-      }).then(onCreated).catch(() => attempted.current.delete(id));
+      }).then((created) => api.submitCoaDocument(created._id, { _user: actor }))
+        .then((submitted) => api.approveCoaDocument(submitted._id, { _user: actor }))
+        .then(onCreated)
+        .catch(() => attempted.current.delete(id))
+        .finally(() => { running.current = false; });
+      break;
     }
   }, [actor, lookups, onCreated, requests, targets]);
 

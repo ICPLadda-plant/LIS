@@ -38,6 +38,7 @@ export type CoaSourceResult = {
 
 export type CoaSampleSnapshot = {
   itemSeq: number;
+  sourceItemSeq?: number;
   sampleName?: string;
   commonName?: string;
   batchNo?: string;
