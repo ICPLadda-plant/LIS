@@ -1697,7 +1697,7 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
   try {
     const id = req.params.id;
     const q = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { petitionNo: id };
-    const before = await Petition.findOne(q).lean();
+    let before = await Petition.findOne(q).lean();
     if (!before) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (req.body?.additionalSampleId || req.body?.additionalSampleCode) return await changeAdditionalSampleState(req, res, before, 'receive');
     // บล็อกเฉพาะสถานะที่ปิดงานแล้ว — ฝั่งที่สอง (Lab/QC) ยังรับได้แม้ status เป็น pendingReview/inProgress
@@ -1715,6 +1715,24 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     if (side === 'lab') {
       const reviewError = await labAgreementReviewError(before);
       if (reviewError) return res.status(409).json({ error: { message: reviewError, code: 'LAB_AGREEMENT_REVIEW_REQUIRED' } });
+    }
+    // ทุกคนที่รับฝั่ง Lab ต้องมีเลขตัวอย่างครบทุกรายการที่กำลังรับ (ส่งมาพร้อม body ได้)
+    if (side === 'lab') {
+      const plan = planLabelReceipt(before, side, req.body || {});
+      const receiving = labItems(before).filter((item) => !plan?.keys || plan.keys.includes(sampleLabelGroupKey(item)));
+      const provided = new Map((Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : []).map((row) => [Number(row?.itemSeq), String(row?.sampleId || '').trim()]));
+      if (receiving.some((item) => !provided.get(Number(item.seq)) && !String(item.sampleId || '').trim())) {
+        return res.status(409).json({ error: { message: 'กรุณาเลือกเลขตัวอย่างให้ครบก่อนรับ', code: 'LAB_SAMPLE_NUMBER_REQUIRED' } });
+      }
+      // รับพร้อมเลข: บันทึกเฉพาะรายการที่ยังไม่มีเลข (แก้เลขเดิมต้องให้หัวหน้าทำผ่าน /lab-sample-numbers)
+      const fresh = receiving.filter((item) => provided.get(Number(item.seq)) && !String(item.sampleId || '').trim())
+        .map((item) => ({ itemSeq: item.seq, sampleId: provided.get(Number(item.seq)) }));
+      if (fresh.length && !plan?.error) {
+        const numbered = await Petition.findOne(q);
+        await setLabSampleNumbers(numbered, fresh, { receiving: true });
+        await numbered.save();
+        before = await Petition.findOne(q).lean();
+      }
     }
     const now = new Date();
     const sideLabel = side === 'lab' ? 'Lab' : 'QC';
@@ -1818,8 +1836,9 @@ function labItems(doc) {
   return (doc.items || []).filter((item) => shouldSendItemToLab(item));
 }
 
-async function setLabSampleNumbers(doc, mappings) {
-  if (!doc.sampleSentAt && !(doc.labelDeliveries ?? []).length) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
+async function setLabSampleNumbers(doc, mappings, { receiving = false } = {}) {
+  // ตอนรับตัวอย่าง: ตัวอย่างอยู่ในมือ Lab แล้ว ไม่ต้องรอสถานะส่ง
+  if (!receiving && !doc.sampleSentAt && !(doc.labelDeliveries ?? []).length) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
   const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
   const items = labItems(doc);
   if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
@@ -1847,9 +1866,22 @@ router.patch('/:id/lab-sample-numbers', serializePetitionWrite(async (req, res) 
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
-    if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
+    if (!canClaimLabWork(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (!isLabAssignHead(user)) {
+      if (doc.adminOnly) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+      // เจ้าหน้าที่ Lab: ตั้งเลขได้เฉพาะงานที่ตนรับ/ถูก assign (หรือยังไม่มีผู้รับ) และเฉพาะรายการที่ยังไม่มีเลข — แก้เลขเดิมเป็นสิทธิ์หัวหน้า
+      const holders = [doc.assignedTo, ...(doc.substanceAssignments || [])].filter((row) => row?.employeeId);
+      if (holders.length && !holders.some((row) => String(row.employeeId) === String(user.employeeId || ''))) {
+        return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
+      }
+      const existing = new Map(labItems(doc).map((item) => [Number(item.seq), String(item.sampleId || '').trim()]));
+      const rows = Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : [];
+      if (rows.some((row) => { const old = existing.get(Number(row?.itemSeq)); return old && old !== String(row?.sampleId || '').trim(); })) {
+        return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
+      }
+    }
     await setLabSampleNumbers(doc, req.body?.sampleNumbers);
     await doc.save();
     res.json(doc);

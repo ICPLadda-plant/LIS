@@ -163,6 +163,34 @@ test('PATCH /:id/lab-sample-numbers saves a sample number after the sample was s
   }
 });
 
+test('PATCH /:id/lab-sample-numbers lets lab-analyze set missing numbers on own work but not edit existing ones', async () => {
+  const originalFindOne = Petition.findOne;
+  const makeDoc = (sampleId, holder) => ({
+    _id: 'doc-1', status: 'sampleSent', sampleSentAt: new Date(),
+    assignedTo: holder, items: [{ seq: 1, sendToLab: true, sampleId }],
+    markModified() {}, async save() { throw new Error('stop-after-sample-number'); },
+  });
+  const analyst = { ...ANALYST, employeeId: 'E-ANALYST' };
+  try {
+    let doc = makeDoc('', { employeeId: 'E-ANALYST', name: 'Analyst' });
+    Petition.findOne = (query) => query?.['items.sampleId'] ? { lean: async () => null } : doc;
+    let res = await withLabUser(analyst, undefined, (headers) => invoke('/:id/lab-sample-numbers', 'patch', { params: { id: 'P-1' }, body: { sampleNumbers: [{ itemSeq: 1, sampleId: '3451' }] }, headers }));
+    assert.match(res.body.error.message, /stop-after-sample-number/);
+    assert.equal(doc.items[0].sampleId, '3451');
+
+    doc = makeDoc('3450', { employeeId: 'E-ANALYST', name: 'Analyst' });
+    res = await withLabUser(analyst, undefined, (headers) => invoke('/:id/lab-sample-numbers', 'patch', { params: { id: 'P-1' }, body: { sampleNumbers: [{ itemSeq: 1, sampleId: '3452' }] }, headers }));
+    assert.equal(res.statusCode, 403);
+    assert.equal(doc.items[0].sampleId, '3450');
+
+    doc = makeDoc('', { employeeId: 'E-OTHER', name: 'Other' });
+    res = await withLabUser(analyst, undefined, (headers) => invoke('/:id/lab-sample-numbers', 'patch', { params: { id: 'P-1' }, body: { sampleNumbers: [{ itemSeq: 1, sampleId: '3453' }] }, headers }));
+    assert.equal(res.statusCode, 403);
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('PATCH /:id/lab-sample-numbers rejects selection before the sample was sent', async () => {
   const originalFindOne = Petition.findOne;
   try {
