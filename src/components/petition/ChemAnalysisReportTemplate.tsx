@@ -7,10 +7,11 @@ import { A4_PRINT_FONT_FAMILY } from "@/lib/printConfig";
 import { displayDrugName } from '@/lib/drugDisplayName';
 export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-root, .ca-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: 14pt; line-height: 1.15; }
-/* เครื่องพิมพ์พิมพ์ชิดขอบไม่ได้ (~5mm) จึงเว้นขอบล่างให้บรรทัด Rev ไม่หลุด; สูง 296mm กันล้นไปหน้า 2 */
-.ca-page { width: 210mm; height: 296mm; padding: 6mm 16mm 9mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+/* ขอบบน/ล่าง และซ้าย/ขวาเท่ากัน ให้ใบสมดุลบน A4 (เกินขอบที่เครื่องพิมพ์พิมพ์ไม่ได้ ~5mm); สูง 296mm กันล้นไปหน้า 2 */
+.ca-page { width: 210mm; height: 296mm; padding: 10mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
 .ca-page + .ca-page { margin-top: 6mm; page-break-before: always; break-before: page; }
-.ca-head { display: grid; grid-template-columns: 35mm 1fr auto; align-items: center; min-height: 20mm; }
+/* margin-top:auto คู่กับ .ca-foot แบ่งที่ว่างเหลือบน/ล่างเท่ากัน เนื้อหาไม่กองอยู่ครึ่งบน */
+.ca-head { display: grid; grid-template-columns: 35mm 1fr auto; align-items: center; min-height: 20mm; margin-top: auto; }
 .ca-run { align-self: start; font-size: 16pt !important; font-weight: 700; }
 .ca-brand { text-align: left; }
 .ca-logo { display: block; width: 27mm; height: auto; margin: 0; }
