@@ -31,7 +31,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useArrivalFlash } from '@/hooks/useArrivalFlash';
 import { normalizeRoles } from '@/lib/roles';
 import { isAssignedTo } from '@/lib/assignment';
-import { isItemAssignee, isPetitionAssignee, itemAssignees } from '@/lib/substanceAssignment';
+import { isItemAssignee, isPetitionAssignee, itemAssignees, itemSubstanceKeysForAssignee } from '@/lib/substanceAssignment';
 import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStatus';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
@@ -1154,12 +1154,19 @@ export default function LabTestingDetailPage() {
       entries: entriesByKey[key] ?? saved?.entries,
     };
   });
+  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
   const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
   const calculationPages = buildLabCalculationPages(
     petition,
     buildLabReportPages(petition, [], calculationGroups),
     calculationGroups,
     (seq) => resolveSpecificGravity(liveResults, seq, findSgParameter(allParameters)) || resolveSpecificGravity(savedResults, seq, findSgParameter(allParameters)) || anySg(liveResults, seq) || anySg(savedResults, seq),
+    isFullAccess
+      ? undefined
+      : (seq) => {
+          const item = petition.items?.find((candidate) => candidate.seq === seq);
+          return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
+        },
   ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
   const hasLabOwnedParams = paramsLoaded && labItems.some((item) =>
     matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((param) => param.scope === 'lab'),
@@ -1358,7 +1365,6 @@ export default function LabTestingDetailPage() {
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
   const isComplete = hasAllLabOwnedParams && validate().length === 0 && !hasPendingLabLabel;
 
-  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
   const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
   // มอบหมายแยกวันที่ส่ง/เลข L/สาร: กรอกและบันทึกได้เฉพาะรายการที่ตัวเองเป็นผู้รับ
   // แสดงเฉพาะรายการของตัวเอง; หัวหน้า/admin ที่ไม่ได้รับรายการไหนเลยเห็นทั้งหมด
@@ -2106,7 +2112,10 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                 const units = expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, isAiParameter);
                                 return units.map((unit) => renderEditUnit(unit, srcValues, onUnitChange, saveInfoSrc, scalarExtras));
                               };
-                              const aiSubstances = isAiParameter ? aiSubstancesForItem(item.commonName) : [];
+                              const assignedSubstanceKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+                              const aiSubstances = isAiParameter
+                                ? aiSubstancesForItem(item.commonName).filter((substance) => assignedSubstanceKeys === null || assignedSubstanceKeys.has(substance.key))
+                                : [];
                               if (isAiParameter && isMancozebItem(item.commonName)) {
                                 // MANCOZEB: ใบคำนวณไทเทรต 0.1 N I2 แทนชุด Area Inj / % Sample
                                 const mczNext: Record<string, unknown> = { ...srcValues };

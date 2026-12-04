@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { groupsForEmployee, hasPendingOwnAccept, isItemAssignee, itemAssignees, isInAssignPool, isPetitionAssignee, isSecondaryAssignee, unassignedGroups } from './substanceAssignment';
+import { groupsForEmployee, hasPendingOwnAccept, isItemAssignee, itemAssignees, itemSubstanceKeysForAssignee, isInAssignPool, isPetitionAssignee, isSecondaryAssignee, unassignedGroups } from './substanceAssignment';
 
 const A = { groupKey: 'a' };
 const B = { groupKey: 'b' };
@@ -53,6 +53,44 @@ describe('substanceAssignment', () => {
     expect(isItemAssignee(p, { seq: 2 }, who('KED'))).toBe(false);
     expect(isItemAssignee(p, { seq: 1 }, who('KED'))).toBe(true);
     expect(isItemAssignee(p, { seq: 1 }, who('RAT'))).toBe(false);
+  });
+
+  it('คืนเฉพาะสารที่ผู้ใช้รับผิดชอบเมื่อแยก Cartap และ Feno คนละคน', () => {
+    const name = 'CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR';
+    const base = `${name.toLowerCase()}||${name.toLowerCase()}`;
+    const p = {
+      _id: 'p2', petitionNo: 'P2', status: 'inProgress', assignedTo: who('E1'),
+      items: [{ seq: 1, sampleName: name, commonName: name, sendToLab: true }],
+      substanceAssignments: [
+        { ...who('E1'), groupKey: `${base}$$0` },
+        { ...who('E2'), groupKey: `${base}$$1` },
+      ],
+    } as never;
+    expect([...itemSubstanceKeysForAssignee(p, p.items[0], who('E1'))!]).toEqual(['cartap']);
+    expect([...itemSubstanceKeysForAssignee(p, p.items[0], who('E2'))!]).toEqual(['fenobucarb']);
+  });
+
+  it('ไม่เปิดเผยสารเมื่อหา item หรือ index ที่มอบหมายไม่ถูกต้อง', () => {
+    const name = 'CARTAP 3% + FENOBUCARB 3% GR';
+    const base = `${name.toLowerCase()}||${name.toLowerCase()}`;
+    const p = {
+      assignedTo: who('E1'),
+      items: [{ seq: 1, sampleName: name, commonName: name, sendToLab: true }],
+      substanceAssignments: [{ ...who('E1'), groupKey: `${base}$$9` }],
+    } as never;
+    expect(itemSubstanceKeysForAssignee(p, { seq: 99, commonName: name }, who('E1'))).toEqual(new Set());
+    expect(itemSubstanceKeysForAssignee(p, p.items[0], who('E1'))).toEqual(new Set());
+  });
+
+  it('assignment แบบเดิมที่ไม่แยกสารยังถือทั้งรายการ', () => {
+    const name = 'CARTAP 3% + FENOBUCARB 3% GR';
+    const base = `${name.toLowerCase()}||${name.toLowerCase()}`;
+    const p = {
+      assignedTo: who('E1'),
+      items: [{ seq: 1, sampleName: name, commonName: name, sendToLab: true }],
+      substanceAssignments: [{ ...who('E1'), groupKey: base }],
+    } as never;
+    expect(itemSubstanceKeysForAssignee(p, p.items[0], who('E1'))).toBeNull();
   });
 });
 

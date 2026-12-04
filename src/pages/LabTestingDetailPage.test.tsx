@@ -319,6 +319,29 @@ describe("LabTestingDetailPage", () => {
     expect(within(within(emamectinSummary).getByText("Area Injection").closest("li")!).getByText(/^ครบ/)).toBeInTheDocument();
   });
 
+  it("แสดงเฉพาะชุดคำนวณของสารที่มอบหมายให้ผู้ใช้", async () => {
+    const name = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const base = `${name.toLowerCase()}||${name.toLowerCase()}`;
+    mockAuthRoles.roles = ["lab-analyze"];
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        items: [{ ...fixtures.petition.items[0], sampleName: name, commonName: name, sendToLab: true }],
+        substanceAssignments: [
+          { employeeId: "11650", name: "พรหมพิริยะ ทองรุ่งรัตนกุล", groupKey: `${base}$$0` },
+          { employeeId: "E2", name: "ผู้รับ Feno", groupKey: `${base}$$1` },
+        ],
+      },
+      results: [],
+    };
+    render(<LabTestingDetailPage />);
+
+    expect(await screen.findByRole("region", { name: /ชุด %AI สารที่ 1: CARTAP/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /FENOBUCARB/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "FENOBUCARB" })).not.toBeInTheDocument();
+  });
+
   it("shows the FG %AI parameter for a production petition without an item code", async () => {
     mockState.activeFixtures = {
       ...fixtures,
