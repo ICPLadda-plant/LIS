@@ -4,6 +4,7 @@ import type { ParameterItem } from '@/lib/api';
 import { buildApprovalGroups, type ApprovalItemGroup } from '@/lib/qcApprovalRows';
 import { buildLabReportPages, type LabReportPage } from '@/lib/labReport';
 import { shouldSendItemToQc } from '@/lib/petitionRouting';
+import { preferSameLabelGroup } from '@/lib/densitySibling';
 
 const PHYSICAL_PARAMETER_NAME = 'กายภาพ';
 // ค่า ถพ. (QC ที่แชร์ให้ Lab) ต้องเข้ารายงานเพื่อแสดง Density
@@ -24,7 +25,7 @@ function withSiblingDensity(petition: Petition, groups: ApprovalItemGroup[]): Ap
     const item = items.find((it) => it.seq === group.seq);
     if (!item || shouldSendItemToQc(item) || group.params.some((p) => isDensityGroup(p.parameterName))) return group;
     const key = sameSampleKey(item);
-    const source = key ? items.find((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key) : undefined;
+    const source = key ? preferSameLabelGroup(item, items.filter((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key), (other) => other)[0] : undefined;
     const density = source && groups.find((g) => g.seq === source.seq)?.params.filter((p) => isDensityGroup(p.parameterName));
     return density?.length ? { ...group, params: [...group.params, ...density] } : group;
   });

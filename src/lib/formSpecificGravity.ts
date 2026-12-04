@@ -1,4 +1,5 @@
 import type { ParameterItem } from '@/lib/api';
+import { preferSameLabelGroup } from './densitySibling';
 import type { PetitionItem, QCTestResult } from '@/types/petition.types';
 
 // Field label that QC enters the specific-gravity reading into, inside the
@@ -103,7 +104,8 @@ export function resolveSpecificGravityForItem(
   const sample = (target?.commonName || target?.sampleName || '').trim().toLowerCase();
   if (!batch || !sample) return '';
 
-  for (const item of items ?? []) {
+  const siblings = target ? preferSameLabelGroup(target, items ?? [], (item) => item) : (items ?? []);
+  for (const item of siblings) {
     if (item.seq === seq || item.batchNo.trim().toLowerCase() !== batch) continue;
     if ((item.commonName || item.sampleName || '').trim().toLowerCase() !== sample) continue;
     const sibling = resolveSpecificGravity(qcResults, item.seq, sgParam);
