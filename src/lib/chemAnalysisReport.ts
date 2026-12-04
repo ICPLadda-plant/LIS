@@ -9,6 +9,8 @@ import { labReceivedAt } from "@/lib/receiveStatus";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
+import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
+import { matchSubstanceKey } from "@/lib/substances";
 // วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
 // ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
@@ -136,6 +138,17 @@ function aiRows(rows: LabReportRow[], item: PetitionItem): LabReportRow[] {
   return single ? [single] : [];
 }
 
+function positionedAiValues(rows: LabReportRow[], item: PetitionItem): string[] {
+  const substances = aiSubstancesForItem(item.commonName);
+  if (!substances.length) return rows.map((row) => aiValue(row.result));
+  const values = Array<string>(substances.length).fill("");
+  rows.forEach((row) => {
+    const index = substances.findIndex((substance) => substance.key === matchSubstanceKey(row.testItem));
+    if (index >= 0) values[index] = aiValue(row.result);
+  });
+  return values.some(Boolean) ? values : rows.map((row) => aiValue(row.result));
+}
+
 // ทดสอบครั้งที่ = 1 + จำนวนครั้งที่ Lab ขอตัวอย่างเพิ่มสำหรับรายการนี้
 function testRound(petition: Petition, item: PetitionItem): number {
   const retests = (petition.additionalSampleRequests ?? []).filter((request) => (
@@ -194,7 +207,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       const ai = aiRows(rows, item);
       const sg = findRow(rows, SG_PATTERN);
       return {
-        ai: ai.map((row) => aiValue(row.result)),
+        ai: positionedAiValues(ai, item),
         // ใบนี้มีหัวข้อ ถ.พ. อยู่แล้ว — ตัดหน่วย เช่น "0.966 g/cm³" เหลือ "0.966"
         sg: formatSpecificGravity(aiValue(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq))),
         batchNo: clean(page.sample.batchNo),

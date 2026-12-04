@@ -269,6 +269,8 @@ const PetitionSchema = new mongoose.Schema(
         assignedAt: { type: Date, default: Date.now },
         assignedBy: String,
         acceptedAt: Date,
+        completedAt: Date,
+        completedBy: String,
       }, { _id: false })],
       default: [],
     },

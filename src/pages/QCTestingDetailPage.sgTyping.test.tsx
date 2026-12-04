@@ -82,6 +82,20 @@ describe('QC ค่า ถพ. typing while autosave reloads', () => {
     expect(screen.getByPlaceholderText('กรอกค่า ถพ. 3 ตำแหน่ง')).toHaveValue(1.15);
   });
 
+  it('shows the ยืนยันค่า ถพ. panel on a QC-only water item whose Lab-only twin is a separate item', async () => {
+    const water = { sampleName: 'GLYPHOSATE', commonName: 'GLYPHOSATE IPA 48% SL', batchNo: '26S-GLY48-059' };
+    state.petition = { ...state.petition!, items: [{ seq: 1, ...water, sendToQc: true, sendToLab: false }, { seq: 2, ...water, sendToQc: false, sendToLab: true }] };
+    render(<QCTestingDetailPage />);
+    expect(await screen.findByTestId('sg-confirm-panel')).toBeInTheDocument();
+  });
+
+  it('hides the panel when the QC-only water item has no Lab twin', async () => {
+    state.petition = { ...state.petition!, items: [{ seq: 1, sampleName: 'GLYPHOSATE', commonName: 'GLYPHOSATE IPA 48% SL', batchNo: '26S-GLY48-059', sendToQc: true, sendToLab: false }] };
+    render(<QCTestingDetailPage />);
+    await screen.findByPlaceholderText(/3/);
+    expect(screen.queryByTestId('sg-confirm-panel')).not.toBeInTheDocument();
+  });
+
   it('waits on "เลือก" until the user picks, even when the machine has readings', async () => {
     state.results = [];
     machineDocs.docs = [

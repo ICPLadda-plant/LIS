@@ -154,6 +154,8 @@ export interface PetitionAssignee {
   assignedBy?: string;
   acceptedAt?: string | null;
   acceptedBy?: string;
+  completedAt?: string | null;
+  completedBy?: string;
 }
 
 /** มอบหมายแยกตามสาร (groupKey) */

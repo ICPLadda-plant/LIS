@@ -1958,7 +1958,7 @@ export default function QCTestingDetailPage() {
                           phaseSaves[k],
                         )
                       )}
-                      {itemNeedsSgConfirmation(item) && (param.valueFields ?? []).some(
+                      {itemNeedsSgConfirmation(item, petition.items) && (param.valueFields ?? []).some(
                         (f) => f.label === SG_VALUE_LABEL || f.label.startsWith(`${SG_VALUE_LABEL} —`),
                       ) && (() => {
                         const formIndex = Number(values[k]?.[FORM_ENTRY_INDEX_KEY] ?? 0);
@@ -1977,7 +1977,7 @@ export default function QCTestingDetailPage() {
                             confirmedTemperature={item.sgConfirmedTemperature}
                             disabled={['approved', 'rejected'].includes(petition.status) || submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}
                             confirming={sgConfirmingSeq === item.seq}
-                            onConfirm={() => forSlipItems(item, param, (target) => { if (itemNeedsSgConfirmation(target)) void handleConfirmSg(petition, target); })}
+                            onConfirm={() => forSlipItems(item, param, (target) => { if (itemNeedsSgConfirmation(target, petition.items)) void handleConfirmSg(petition, target); })}
                           />
                         );
                       })()}

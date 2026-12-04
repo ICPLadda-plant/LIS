@@ -1,7 +1,8 @@
-import type { Petition, PetitionAssignee, PetitionItem } from '@/types/petition.types';
-import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance } from '@/lib/labSubstanceGroups';
+import type { Petition, PetitionAssignee, PetitionItem, PetitionSubstanceAssignment } from '@/types/petition.types';
+import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from '@/lib/labSubstanceGroups';
 import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
 import { isLabWorkAccepted } from '@/lib/receiveStatus';
+import { matchSubstanceKey, parseSubstances } from '@/lib/substances';
 
 // การมอบหมายแยกตามสาร: คำร้องเดียวให้หลายคนรับคนละสารได้
 // - ไม่มี substanceAssignments แต่มี assignedTo = ผู้รับงานคนเดียวถือทุกสาร
@@ -59,6 +60,15 @@ export function isPetitionAssignee(petition: PetitionAssignmentLike, user: Assig
   if (isAssignedTo(petition.assignedTo, user)) return true;
   return entries(petition).some((e: PetitionAssignee) => isAssignedTo(e, user));
 }
+
+export function assignmentGroupKeysForUser(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): string[] {
+  return entries(petition).filter((e: PetitionAssignee) => isAssignedTo(e, user)).map((e) => (e as PetitionSubstanceAssignment).groupKey);
+}
+
+export function hasUserCompletedAssignments(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
+  const mine = entries(petition).filter((e: PetitionAssignee) => isAssignedTo(e, user));
+  return mine.length > 0 && mine.every((e) => !!e.completedAt);
+}
 /** ผู้ใช้เป็นผู้รับรายสาร (ไม่ใช่ผู้รับหลัก) และยังไม่กดเริ่มงานของตัวเอง */
 export function hasPendingOwnAccept(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
   if (isAssignedTo(petition.assignedTo, user)) return false;
@@ -81,6 +91,30 @@ export function itemAssignees(petition: Petition, item: Pick<PetitionItem, 'seq'
   const exact = list.filter((e) => groupKeyWithoutSubstance(e.groupKey) === group.groupKey);
   const owners = exact.length ? exact : list.filter((e) => assignmentKeyCovers(groupKeyWithoutSubstance(e.groupKey), group.groupKey));
   return owners.filter((e, i) => owners.findIndex((o) => o.employeeId === e.employeeId) === i);
+}
+
+/** สารในตัวอย่างที่ผู้ใช้รับผิดชอบ; null = รับผิดชอบทั้งรายการ */
+export function itemSubstanceKeysForAssignee(
+  petition: Petition,
+  item: Pick<PetitionItem, 'seq' | 'commonName'>,
+  user: AssigneeRef | null | undefined,
+): Set<string> | null {
+  const list = entries(petition);
+  if (list.length === 0) return isAssignedTo(petition.assignedTo, user) ? null : new Set();
+  const group = buildSubstanceGroups(petition, new Map(), { labOnly: true }).find((g) => g.items.some((it) => it.seq === item.seq));
+  if (!group) return new Set();
+  const exact = list.filter((e) => groupKeyWithoutSubstance(e.groupKey) === group.groupKey);
+  const matching = exact.length ? exact : list.filter((e) => assignmentKeyCovers(e.groupKey, group.groupKey));
+  const mine = matching.filter((e) => isAssignedTo(e, user));
+  if (mine.length === 0) return new Set();
+  const indexes = mine.map((e) => substanceIndexOfGroupKey(e.groupKey));
+  if (indexes.some((index) => index === undefined)) return null;
+  const substances = parseSubstances(item.commonName ?? '');
+  const validIndexes = indexes.filter(
+    (index): index is number => typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < substances.length,
+  );
+  if (validIndexes.length !== indexes.length) return new Set();
+  return new Set(validIndexes.map((index) => matchSubstanceKey(substances[index])).filter(Boolean));
 }
 
 /** ผู้ใช้เป็นผู้รับงานของตัวอย่างรายการนี้ */

@@ -32,7 +32,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useArrivalFlash } from '@/hooks/useArrivalFlash';
 import { normalizeRoles } from '@/lib/roles';
 import { isAssignedTo } from '@/lib/assignment';
-import { isItemAssignee, isPetitionAssignee, itemAssignees } from '@/lib/substanceAssignment';
+import { assignmentGroupKeysForUser, isItemAssignee, isPetitionAssignee, itemAssignees, itemSubstanceKeysForAssignee } from '@/lib/substanceAssignment';
 import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStatus';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
@@ -890,7 +890,8 @@ export default function LabTestingDetailPage() {
   }, [id, loadResults, allParameters.length]);
 
   const pendingDensity = !!petition && !isResearchAndDevelopmentPetition(petition) &&
-    (petition.items ?? []).filter(shouldSendItemToLab).some((item) => {
+    // เช็กเฉพาะรายการที่แสดงบนหน้า — ใบนำส่งที่ยังไม่รับ (ยังไม่มีค่า ถพ.) ต้องไม่ล็อกใบที่รับแล้ว
+    (petition.items ?? []).filter((item) => shouldSendItemToLab(item) && !isItemLabelPending(petition, item, 'lab')).some((item) => {
       const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
       // ตัวอย่างที่ไม่มีพารามิเตอร์ ถพ. → Lab กรอกได้ทันที โดยใช้ ถพ. = 1.00
       // ยกเว้นยาน้ำ: ต้องใช้ค่า ถพ. จริงเสมอ ห้ามใช้ค่า default
@@ -1156,12 +1157,19 @@ export default function LabTestingDetailPage() {
       entries: entriesByKey[key] ?? saved?.entries,
     };
   });
+  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
   const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
   const calculationPages = buildLabCalculationPages(
     petition,
     buildLabReportPages(petition, [], calculationGroups),
     calculationGroups,
     (seq) => resolveSpecificGravity(liveResults, seq, findSgParameter(allParameters)) || resolveSpecificGravity(savedResults, seq, findSgParameter(allParameters)) || anySg(liveResults, seq) || anySg(savedResults, seq),
+    isFullAccess
+      ? undefined
+      : (seq) => {
+          const item = petition.items?.find((candidate) => candidate.seq === seq);
+          return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
+        },
   ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
   const hasLabOwnedParams = paramsLoaded && labItems.some((item) =>
     matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((param) => param.scope === 'lab'),
@@ -1301,8 +1309,9 @@ export default function LabTestingDetailPage() {
   };
   const abnormalCount = countAbnormal();
 
+  const assignedLabItems = isFullAccess ? labItems : labItems.filter((item) => isItemAssignee(petition, item, user));
   // Validate the currently-active phase only — Phase 2 submit doesn't require Phase 1 re-edit.
-  const validate = (items: PetitionItem[] = labItems): string[] => {
+  const validate = (items: PetitionItem[] = assignedLabItems): string[] => {
     const missing: string[] = [];
     items.forEach((item) => {
       const phaseToCheck = effectivePhaseForItem(item);
@@ -1322,7 +1331,10 @@ export default function LabTestingDetailPage() {
             : [{ values: phaseValues[k] ?? {}, suffix: '' }];
         visibleFields(param, phaseToCheck, item).forEach((field) => {
           if (field.type === 'reference') return; // reference fields are auto-resolved
-          expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, isAiParameterFields(param.valueFields ?? [])).forEach((unit) => {
+          const assignedSubstanceKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+          expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, isAiParameterFields(param.valueFields ?? []))
+            .filter((unit) => assignedSubstanceKeys === null || !aiSubstanceFromKey(unit.key) || assignedSubstanceKeys.has(aiSubstanceFromKey(unit.key)))
+            .forEach((unit) => {
             valueObjs.forEach(({ values: itemValues, suffix }) => {
               const val = itemValues[unit.key];
               // field-level `multiple` — required means at least one non-empty element
@@ -1360,11 +1372,10 @@ export default function LabTestingDetailPage() {
   // required ครบทุกช่องของ phase ปัจจุบัน → ปุ่มเปลี่ยนจาก "บันทึกแบบร่าง" เป็น "บันทึก" (ปิด track)
   const isComplete = hasAllLabOwnedParams && validate().length === 0 && !hasPendingLabLabel;
 
-  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
   const isAssigned = isFullAccess || isPetitionAssignee(petition, user);
   // มอบหมายแยกวันที่ส่ง/เลข L/สาร: กรอกและบันทึกได้เฉพาะรายการที่ตัวเองเป็นผู้รับ
   // แสดงเฉพาะรายการของตัวเอง; หัวหน้า/admin ที่ไม่ได้รับรายการไหนเลยเห็นทั้งหมด
-  const myLabItems = labItems.filter((item) => isItemAssignee(petition, item, user));
+  const myLabItems = assignedLabItems;
   const visibleLabItems = myLabItems.length > 0 ? myLabItems : labItems;
   const canEditItem = (item: PetitionItem) => isItemAssignee(petition, item, user) || (isFullAccess && myLabItems.length === 0);
   const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
@@ -1493,9 +1504,12 @@ export default function LabTestingDetailPage() {
         'lab',
         user?.name ?? 'system',
         redoExplanation.trim() || undefined,
+        assignmentGroupKeysForUser(petition, user),
       );
       toast.success(
-        updated.status === 'success'
+        !updated.labCompletedAt
+          ? 'บันทึกสารที่รับผิดชอบแล้ว — รอผู้ทดสอบสารอื่น'
+          : updated.status === 'success'
           ? 'บันทึกผล Lab เรียบร้อย — ส่งให้หัวหน้า QC ยืนยัน'
           : 'บันทึกผล Lab เรียบร้อย — รอหัวหน้า Lab ออกผล',
       );
@@ -2109,7 +2123,10 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                 const units = expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, isAiParameter);
                                 return units.map((unit) => renderEditUnit(unit, srcValues, onUnitChange, saveInfoSrc, scalarExtras));
                               };
-                              const aiSubstances = isAiParameter ? aiSubstancesForItem(item.commonName) : [];
+                              const assignedSubstanceKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+                              const aiSubstances = isAiParameter
+                                ? aiSubstancesForItem(item.commonName).filter((substance) => assignedSubstanceKeys === null || assignedSubstanceKeys.has(substance.key))
+                                : [];
                               if (isAiParameter && isMancozebItem(item.commonName)) {
                                 // MANCOZEB: ใบคำนวณไทเทรต 0.1 N I2 แทนชุด Area Inj / % Sample
                                 const mczNext: Record<string, unknown> = { ...srcValues };

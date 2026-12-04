@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Eraser, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
@@ -102,7 +103,9 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
   const rows = useMemo(() => [...new Map([...(recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
     .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && numberedOn(petition, item, todayKey)) }))
-    .filter((row) => row.items.length > 0), [petitions, recentData?.items, todayKey]);
+    .filter((row) => row.items.length > 0)
+    // เรียงตามเลขรันมุมขวาบน (01, 02, ...) — ยังไม่มีเลขไว้ท้ายสุด
+    .sort((a, b) => (Number(a.petition.labDailyRunNo) || Infinity) - (Number(b.petition.labDailyRunNo) || Infinity)), [petitions, recentData?.items, todayKey]);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
@@ -163,7 +166,10 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
             <div className="space-y-3">
               {rows.map(({ petition, items }) => (
                 <div key={petition._id} className="rounded-lg border bg-card p-3">
-                  <p className="text-sm font-semibold text-foreground">{petition.petitionNo}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-foreground">{petition.petitionNo}</p>
+                    <Badge variant="secondary">ลำดับ {petition.labDailyRunNo || '-'}</Badge>
+                  </div>
                   <div className="mt-2 space-y-2">
                     {items.map((item) => {
                       const key = itemKey(petition, item.seq);

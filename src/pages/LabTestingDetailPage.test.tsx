@@ -319,6 +319,29 @@ describe("LabTestingDetailPage", () => {
     expect(within(within(emamectinSummary).getByText("Area Injection").closest("li")!).getByText(/^ครบ/)).toBeInTheDocument();
   });
 
+  it("แสดงเฉพาะชุดคำนวณของสารที่มอบหมายให้ผู้ใช้", async () => {
+    const name = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const base = `${name.toLowerCase()}||${name.toLowerCase()}`;
+    mockAuthRoles.roles = ["lab-analyze"];
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        items: [{ ...fixtures.petition.items[0], sampleName: name, commonName: name, sendToLab: true }],
+        substanceAssignments: [
+          { employeeId: "11650", name: "พรหมพิริยะ ทองรุ่งรัตนกุล", groupKey: `${base}$$0` },
+          { employeeId: "E2", name: "ผู้รับ Feno", groupKey: `${base}$$1` },
+        ],
+      },
+      results: [],
+    };
+    render(<LabTestingDetailPage />);
+
+    expect(await screen.findByRole("region", { name: /ชุด %AI สารที่ 1: CARTAP/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /FENOBUCARB/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "FENOBUCARB" })).not.toBeInTheDocument();
+  });
+
   it("shows the FG %AI parameter for a production petition without an item code", async () => {
     mockState.activeFixtures = {
       ...fixtures,
@@ -555,6 +578,53 @@ describe("LabTestingDetailPage", () => {
 
     // 14.7557 × 1.060
     expect(await screen.findByDisplayValue("15.64")).toBeInTheDocument();
+  });
+
+  // ตามที่เกิดกับ P-2612-0034: batch 059 (L205) รับแล้ว QC บันทึก ถพ. แล้ว ส่วน batch 060 (L206) ยังไม่ส่ง/ยังไม่มี ถพ.
+  // รายการของใบนำส่งที่ยังไม่รับต้องไม่ทำให้ใบที่รับแล้วถูกล็อก "รอ QC เลือกและบันทึกค่าถพ."
+  it("does not lock a received slip because another, not-yet-received slip has no density", async () => {
+    const base = {
+      ...fixtures.petition.items[0],
+      sampleName: "GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)",
+      commonName: "GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)",
+      testItems: "Active Ingredient, ค่า ถพ.",
+    };
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        dept: "production",
+        labReceivedAt: undefined,
+        sampleLabelNumbers: {
+          year: 2569,
+          groups: [
+            { key: "26S-GLY48-059|", qc: "P415", lab: "L205" },
+            { key: "26S-GLY48-060|", qc: "P416", lab: "L206" },
+          ],
+        },
+        labelReceipts: [
+          { key: "26S-GLY48-059|", side: "qc", receivedAt: "2026-12-04T06:38:45.071Z" },
+          { key: "26S-GLY48-059|", side: "lab", receivedAt: "2026-12-04T06:52:21.964Z" },
+        ],
+        items: [
+          { ...base, seq: 1, batchNo: "26S-GLY48-059", sendToQc: true, sendToLab: false },
+          { ...base, seq: 2, batchNo: "26S-GLY48-059", sendToQc: false, sendToLab: true },
+          { ...base, seq: 3, batchNo: "26S-GLY48-060", sendToQc: true, sendToLab: false },
+          { ...base, seq: 4, batchNo: "26S-GLY48-060", sendToQc: false, sendToLab: true },
+        ],
+      } as unknown as typeof fixtures.petition,
+      parameters: [
+        ...fixtures.parameters,
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }, { label: "อุณหภูมิ", type: "number" }] },
+      ],
+      results: [{ petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "อุณหภูมิ": 30, "ค่าถพ.::glyphosate": 1.156 }] }],
+    };
+
+    render(<LabTestingDetailPage />);
+
+    await screen.findByText("Area Inj.1");
+    await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeEnabled());
+    expect(screen.queryByText(/รอ QC เลือกและบันทึกค่าถพ/)).not.toBeInTheDocument();
   });
 
   it("locks Lab inputs until QC selects and saves a density value", async () => {

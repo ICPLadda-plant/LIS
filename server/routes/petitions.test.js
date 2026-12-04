@@ -1402,3 +1402,39 @@ test('POST /:id/complete side=lab ผ่านเมื่อ QC ยืนยั
     assert.notEqual(res.body?.error?.code, 'SG_PENDING', JSON.stringify(res.body));
   });
 });
+
+test('POST /:id/complete แยกส่งรายสารและปิด Lab เมื่อครบทุกสาร', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  const doc = {
+    _id: 'split1', status: 'inProgress', items: [], additionalSampleRequests: [],
+    substanceAssignments: [
+      { groupKey: 'sample||mix$$0', employeeId: 'E77', name: 'Analyst A' },
+      { groupKey: 'sample||mix$$1', employeeId: 'E88', name: 'Analyst B' },
+    ],
+    markModified() {}, async save() { return this; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (entry) => entry;
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const first = await invoke('/:id/complete', 'post', { params: { id: 'split1' }, body: { side: 'lab', groupKeys: ['sample||mix$$0'] }, headers });
+      assert.equal(first.statusCode, 200, JSON.stringify(first.body));
+      assert.ok(doc.substanceAssignments[0].completedAt);
+      assert.equal(doc.substanceAssignments[1].completedAt, undefined);
+      assert.equal(doc.labCompletedAt, undefined);
+
+      const forbidden = await invoke('/:id/complete', 'post', { params: { id: 'split1' }, body: { side: 'lab', groupKeys: ['sample||mix$$1'] }, headers });
+      assert.equal(forbidden.statusCode, 403);
+    });
+    await withLabUser({ ...ANALYST, email: 'b@lab.test', name: 'Analyst B', employeeId: 'E88' }, undefined, async (headers) => {
+      const last = await invoke('/:id/complete', 'post', { params: { id: 'split1' }, body: { side: 'lab', groupKeys: ['sample||mix$$1'] }, headers });
+      assert.equal(last.statusCode, 200, JSON.stringify(last.body));
+      assert.ok(doc.labCompletedAt);
+      assert.ok(doc.substanceAssignments.every((entry) => entry.completedAt));
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.audit;
+  }
+});

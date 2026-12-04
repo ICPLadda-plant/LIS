@@ -90,6 +90,17 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheet.lab.criteria).toBe("26.45-29.23 · 63.22-69.88");
   });
 
+  it("ผลของสารที่ 2 อยู่ช่องที่ 2 แม้สารที่ 1 ยังไม่มีผล", () => {
+    const p = petition(1);
+    p.items[0].commonName = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const mixed = page("B1", "");
+    mixed.rows = [
+      { testItem: "FENOBUCARB", result: "3.26 % W/W", criteria: "2.85-3.15", method: "-" },
+    ];
+    const [sheet] = buildChemAnalysisSheets(p, [mixed]);
+    expect(sheet.lab.samples[0].ai).toEqual(["", "3.26"]);
+  });
+
   it("ใช้เวลาที่ Lab สแกนรับเป็นเวลาส่งตัวอย่างบนใบรายงาน", () => {
     const p = {
       ...petition(1),
