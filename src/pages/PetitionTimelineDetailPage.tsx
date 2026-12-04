@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Activity, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileCheck2, FileText, FlaskConical, ImageIcon, ListTodo, Printer, RefreshCw, UserRound } from "lucide-react";
+import { Activity, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileCheck2, FileText, FlaskConical, ImageIcon, ListTodo, Printer, RefreshCw, TestTube2, UserRound } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
 import SplitPetitionList from "@/components/lis/SplitPetitionList";
 import PageHeader from "@/components/lis/PageHeader";
@@ -34,7 +34,8 @@ import { canPrintLabResult } from "@/lib/petitionPrintability";
 import { buildLabResultReportPages } from "@/lib/labResultReport";
 import { labReportPagesWithResults } from "@/lib/labReport";
 import { isResearchAndDevelopmentPetition } from "@/lib/petitionRouting";
-import { canSeePetition, isLabRole, petitionHasLabReadableItem } from "@/lib/petitionVisibility";
+import { canSeePetition, isLabRole, isQcRole, petitionHasLabReadableItem } from "@/lib/petitionVisibility";
+import { labWorkReceived, qcWorkReceived } from "@/lib/receiveStatus";
 import { normalizeRoles } from "@/lib/roles";
 import { hasLabTrack, petitionStatusBadge } from "@/lib/statusBadge";
 import { serviceLabRequestFor } from "@/lib/serviceLabRequest";
@@ -554,7 +555,11 @@ export default function PetitionTimelineDetailPage() {
 
   return <AppLayout title={`Timeline ${petition.petitionNo}`} splitList={<SplitPetitionList title="รายการคำร้อง" basePath="/petition" />}><div className="space-y-4">
     <style>{`@keyframes timeline-shimmer{0%{transform:translateX(-120%)}100%{transform:translateX(220%)}}`}</style>
-    <PageHeader title="" onBack={() => navigate("/petition")} actions={<Button variant="primary-outline" size="sm" onClick={refreshTimeline}><RefreshCw className="h-4 w-4" />รีเฟรช</Button>} />
+    <PageHeader title="" onBack={() => navigate("/petition")} actions={<>
+      {qcWorkReceived(petition) && (roles.includes("admin") || roles.some(isQcRole)) && <Button size="sm" onClick={() => navigate(`/qc-testing/${petition._id}`)}><TestTube2 className="h-4 w-4" />กรอกผล QC</Button>}
+      {labWorkReceived(petition) && (roles.includes("admin") || roles.some(isLabRole)) && <Button size="sm" onClick={() => navigate(`/lab-testing/${petition._id}`)}><FlaskConical className="h-4 w-4" />กรอกผล Lab</Button>}
+      <Button variant="primary-outline" size="sm" onClick={refreshTimeline}><RefreshCw className="h-4 w-4" />รีเฟรช</Button>
+    </>} />
 
     <Card className="border-black-50 shadow-none"><CardContent className="grid gap-4 p-4 sm:gap-5 sm:p-5 xl:grid-cols-[112px_minmax(0,1fr)]">
       <div className="flex h-20 w-20 shrink-0 items-center justify-center justify-self-start rounded-[8px] border border-dashed border-grey-300 bg-grey-50 text-grey-400 sm:h-24 sm:w-24 xl:h-28 xl:w-28" aria-label="พื้นที่รูปตัวอย่าง"><ImageIcon className="h-8 w-8" /></div>
