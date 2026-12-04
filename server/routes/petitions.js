@@ -1755,8 +1755,11 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     if (notSent.length) return res.status(409).json({ error: { message: `ป้าย ${receiveGroups.filter((group) => notSent.includes(group.key)).map((group) => group.label).join(', ')} ยังไม่ได้สแกนส่ง กรุณาส่งตัวอย่างก่อนรับ`, code: 'LABEL_NOT_SENT' } });
     const labelPush = labelPlan ? { $push: { labelReceipts: { $each: labelPlan.keys.map((key) => ({ key, side, receivedAt: now, receivedBy: actor })) } } } : {};
     const labelNote = labelPlan ? ` ป้าย ${labelPlan.labels.join(', ')} (${labelPlan.receivedCount}/${labelPlan.total})` : '';
+    // เลขรันมุมขวาได้ตั้งแต่ Lab รับป้ายแรก (ไม่ต้องรอครบทุกป้าย)
+    // ponytail: ถ้าบันทึกชนกัน (409) เลขที่จองไว้จะข้าม — ยอมรับได้ ถ้าต้องไม่ข้ามเลยค่อยย้ายไปจองหลังบันทึกสำเร็จ
+    const runNo = side === 'lab' && !before.labDailyRunNo ? await nextLabDailyRunNo(now) : null;
     if (labelPlan && !labelPlan.complete) {
-      const doc = await Petition.findOneAndUpdate(versionGuard, { ...labelPush, $inc: { __v: 1 } }, { new: true });
+      const doc = await Petition.findOneAndUpdate(versionGuard, { ...labelPush, ...(runNo ? { $set: { labDailyRunNo: runNo } } : {}), $inc: { __v: 1 } }, { new: true });
       if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
       logAudit(doc, {
         event: 'received',
@@ -1773,8 +1776,7 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
       [`${side}ReceivedBy`]: actor,
       [`${side}ReceivedAt`]: now,
     };
-    // ponytail: ถ้าบันทึกชนกัน (409) เลขที่จองไว้จะข้าม — ยอมรับได้ ถ้าต้องไม่ข้ามเลยค่อยย้ายไปจองหลังบันทึกสำเร็จ
-    if (side === 'lab' && !before.labDailyRunNo) update.labDailyRunNo = await nextLabDailyRunNo(now);
+    if (runNo) update.labDailyRunNo = runNo;
     if (before.status === 'sampleSent' || before.status === 'deliveringQC') {
       // Lab assign ได้ก่อนตัวอย่างมาถึง — ใบที่มีผู้รับงานแล้วถือว่ากำลังดำเนินการทันทีที่รับตัวอย่าง
       update.status = before.assignedTo?.employeeId ? 'inProgress' : 'pendingReview';

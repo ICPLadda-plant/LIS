@@ -28,12 +28,15 @@ async function main() {
     labDailyRunNo: { $in: [null, ''] },
     $or: [
       { labReceivedAt: { $ne: null } },
+      { labelReceipts: { $elemMatch: { side: 'lab' } } },
       { receivedAt: { $ne: null }, labReceivedAt: null, qcReceivedAt: null },
     ],
-  }).select('petitionNo labReceivedAt receivedAt').lean();
+  }).select('petitionNo labReceivedAt receivedAt labelReceipts').lean();
 
+  // รับบางป้าย = เวลาที่ Lab รับป้ายแรก
+  const firstLabReceipt = (p) => (p.labelReceipts || []).filter((r) => r.side === 'lab').map((r) => r.receivedAt).sort((a, b) => new Date(a) - new Date(b))[0];
   const rows = petitions
-    .map((p) => ({ id: p._id, petitionNo: p.petitionNo, receivedAt: p.labReceivedAt || p.receivedAt }))
+    .map((p) => ({ id: p._id, petitionNo: p.petitionNo, receivedAt: firstLabReceipt(p) || p.labReceivedAt || p.receivedAt }))
     .sort((a, b) => new Date(a.receivedAt) - new Date(b.receivedAt));
 
   const counters = {};
