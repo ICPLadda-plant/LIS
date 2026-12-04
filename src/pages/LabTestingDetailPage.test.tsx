@@ -222,8 +222,8 @@ describe("LabTestingDetailPage", () => {
     mockSaveQCResult.mockResolvedValue({});
   });
 
-  it("ให้ผู้ใช้สิทธิ์เต็มกรอกผลของรายการที่มอบหมายให้ผู้อื่นได้", async () => {
-    mockAuthRoles.roles = ["admin", "lab-analyze"];
+  it("ให้ admin กรอกผลของรายการที่มอบหมายให้ผู้อื่นได้", async () => {
+    mockAuthRoles.roles = ["admin"];
     mockState.activeFixtures = {
       ...fixtures,
       petition: {

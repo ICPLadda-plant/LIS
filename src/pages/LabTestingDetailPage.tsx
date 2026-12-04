@@ -1161,7 +1161,7 @@ export default function LabTestingDetailPage() {
   });
   const userRoles = normalizeRoles(user);
   const isFullAccess = userRoles.some((r) => FULL_ACCESS_ROLES.has(r));
-  const canEditAllItems = userRoles.includes('admin') && userRoles.includes('lab-analyze');
+  const canEditAllItems = userRoles.includes('admin');
   const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
   const calculationPages = buildLabCalculationPages(
     petition,
