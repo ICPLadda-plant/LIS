@@ -482,6 +482,9 @@ export default function LabTestingPage() {
         {abnormalMap[p._id] && (
           <AlertTriangle className="h-4 w-4 text-destructive shrink-0" aria-label="พบค่าผิดปกติในผลทดสอบ" />
         )}
+        {sampleNos.length > 0 && p.petitionNo && (
+          <span className="basis-full break-all text-xs font-normal text-muted-foreground">เลขคำร้อง {p.petitionNo}</span>
+        )}
       </div>
     );
   };
@@ -514,6 +517,9 @@ export default function LabTestingPage() {
                 <AlertTriangle className="h-4 w-4 text-red-500 shrink-0" aria-label="พบค่าผิดปกติในผลทดสอบ" />
               )}
             </div>
+            {p.petitionNo && (
+              <div className="text-xs text-muted-foreground mt-0.5 break-all">เลขคำร้อง {p.petitionNo}</div>
+            )}
             <div className="text-xs text-grey-500 mt-0.5">
               โดย {cardAssigneeNames(p) || p.assignedTo?.name || '-'}
             </div>
