@@ -29,6 +29,7 @@ import {
   isSetFinal,
   isSetFullyApproved,
   setApprovalView,
+  setItems,
   physicalSummary,
   qcAiSummary,
   setSendDayKey,
@@ -265,6 +266,13 @@ const QCApproval = () => {
               </Badge>
             )}
           </div>
+          {([
+            ["ชื่อสาร", setItems(p, row.set).map((item) => item.commonName || item.sampleName)],
+            ["Batch", setItems(p, row.set).map((item) => item.batchNo)],
+          ] as const).map(([label, values]) => {
+            const text = [...new Set(values.map((v) => v?.trim()).filter(Boolean))].join(", ");
+            return text ? <div key={label} className="mt-0.5 text-xs font-normal text-muted-foreground whitespace-normal break-words">{label}: {text}</div> : null;
+          })}
         </div>
         );
       },

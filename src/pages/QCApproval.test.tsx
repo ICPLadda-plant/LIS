@@ -166,6 +166,16 @@ describe("QCApproval", () => {
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p1?tab=qc&set="));
   });
 
+  it("shows the substance name and batch in the delivery-slip column, legacy rows included", () => {
+    renderPage();
+    openWaitingTab();
+    const setA = screen.getByRole("row", { name: /P417\/69, L207\/69/ });
+    expect(within(setA).getByText(/Batch: A$/)).toBeInTheDocument();
+    expect(within(setA).getByText(/^ชื่อสาร: /)).toBeInTheDocument();
+    const legacy = screen.getByRole("row", { name: /P-2608-0001/ });
+    expect(within(legacy).getByText(/^ชื่อสาร: /)).toBeInTheDocument();
+  });
+
   it("removes the submitter column", () => {
     renderPage();
     expect(screen.queryByRole("columnheader", { name: "ผู้นำส่ง" })).not.toBeInTheDocument();
