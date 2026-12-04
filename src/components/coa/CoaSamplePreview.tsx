@@ -2,6 +2,7 @@ import CoaReportTemplate from "@/components/coa/CoaReportTemplate";
 import { buildCoaReportPages } from "@/lib/coaReport";
 import { cn } from "@/lib/utils";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const sampleCoaPage = buildCoaReportPages({
   _id: "sample-coa",
   coaNo: "00012026",
@@ -60,7 +61,7 @@ export default function CoaSamplePreview({
         </div>
         <div className="rounded-md bg-muted p-3">
           <div className="font-semibold text-foreground">สินค้า</div>
-          <div className="mt-1 text-muted-foreground">{sample.commonName}</div>
+          <div className="mt-1 text-muted-foreground">{displayDrugName(sample.commonName)}</div>
         </div>
         <div className="rounded-md bg-muted p-3">
           <div className="font-semibold text-foreground">Batch</div>

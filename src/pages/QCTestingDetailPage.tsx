@@ -59,6 +59,7 @@ import SgConfirmPanel from '@/components/lis/SgConfirmPanel';
 import { FORM_ENTRY_INDEX_KEY, readSpecificGravityEntryValue } from '@/lib/formSpecificGravity';
 import { itemNeedsSgConfirmation } from '@/lib/sgConfirmation';
 import { normalizeRoles } from '@/lib/roles';
+import { displayDrugName } from '@/lib/drugDisplayName';
 import {
   SG_VALUE_LABEL,
   SG_TEMP_LABEL,
@@ -849,7 +850,7 @@ export default function QCTestingDetailPage() {
   const lastBatchByKey = useMemo(() => {
     const map = new Map<string, { petitionNo?: string; values?: Record<string, unknown> } | undefined>();
     lastBatchPairs.forEach((p, i) => {
-      map.set(`${p.commonName}__${p.parameterId}`, lastBatchQueries[i]?.data);
+      map.set(`${displayDrugName(p.commonName)}__${p.parameterId}`, lastBatchQueries[i]?.data);
     });
     return map;
   }, [lastBatchPairs, lastBatchQueries]);
@@ -1447,7 +1448,7 @@ export default function QCTestingDetailPage() {
           <Card key={item.seq} className={`overflow-hidden${/[16]$/.test(String(item.batchNo ?? '').trim()) ? ' border-blue-300' : ''}`}>
             <CardHeader className={`pb-3 ${/[16]$/.test(String(item.batchNo ?? '').trim()) ? 'bg-blue-50' : 'bg-grey-50'}`}>
               <CardTitle className="text-base flex items-center gap-2 flex-wrap">
-                <span>รายการที่ {item.seq}: {nameWithSamplePart(item.sampleName || '-', item.part)}</span>
+                <span>รายการที่ {item.seq}: {displayDrugName(nameWithSamplePart(item.sampleName || '-', item.part))}</span>
                 {/[16]$/.test(String(item.batchNo ?? '').trim()) && (
                   <Badge variant="blue-soft" className="font-normal text-xs">
                     ผล Lab
@@ -1527,7 +1528,7 @@ export default function QCTestingDetailPage() {
                       return out;
                     })(),
                   };
-                  const lastBatch = lastBatchByKey.get(`${item.commonName}__${String(param._id)}`);
+                  const lastBatch = lastBatchByKey.get(`${displayDrugName(item.commonName)}__${String(param._id)}`);
                   const fieldDisabled = isLocked || phaseLocked || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
 
                   // Render a single render-unit (one field, or one substance slice).

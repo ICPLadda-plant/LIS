@@ -25,6 +25,7 @@ import { normalizeRoles, primaryRole } from "@/lib/roles";
 import { rankSearchResults } from "@/lib/searchRanking";
 import type { CoaDocument, CoaSampleSnapshot } from "@/types/coa.types";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 type CoaTab = "today" | "all";
 type CoaTabTone = "primary" | "secondary";
 type CoaDocumentStage = "requested" | "inProgress" | "pendingApproval" | "approved";
@@ -502,7 +503,7 @@ function CoaNotificationAlert({
                 {pendingApprovalPreviewDocs.map((doc) => (
                   <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
                     <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div className="text-muted-foreground">{customerName(doc)} · {joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName))}</div>
+                    <div className="text-muted-foreground">{customerName(doc)} · {displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName)))}</div>
                   </li>
                 ))}
                 {pendingApprovalDocs.length > pendingApprovalPreviewDocs.length && (
@@ -554,7 +555,7 @@ function CoaNotificationAlert({
                 {duplicateRequestPreviewDocs.map((doc) => (
                   <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
                     <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div>Rev.{doc.revision || 0} · {customerName(doc)} · {joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName || sample.sampleName))}</div>
+                    <div>Rev.{doc.revision || 0} · {customerName(doc)} · {displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName || sample.sampleName)))}</div>
                   </li>
                 ))}
                 {duplicateRequestDocs.length > duplicateRequestPreviewDocs.length && <li>และอีก {duplicateRequestDocs.length - duplicateRequestPreviewDocs.length} รายการ</li>}
@@ -1342,9 +1343,9 @@ export default function CoaCenterPage() {
                     </td>
                     {showCustomerColumn && <td className="px-4 py-3">{customerName(doc)}</td>}
                     <td className="px-4 py-3 font-medium">{joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleId))}</td>
-                    <td className="px-4 py-3">{joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName))}</td>
+                    <td className="px-4 py-3">{displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName)))}</td>
                     {showCompanyColumn && <td className="px-4 py-3">{customerName(doc)}</td>}
-                    {showCommonNameColumn && <td className="px-4 py-3">{joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName))}</td>}
+                    {showCommonNameColumn && <td className="px-4 py-3">{displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName)))}</td>}
                     {showLotColumn && <td className="px-4 py-3">{joinValues(doc.sampleSnapshots?.map(batchProductionLabel))}</td>}
                     {showQuantityColumn && <td className="whitespace-nowrap px-4 py-3">{externalRequestQuantityLabel(doc)}</td>}
                     {showStatusColumn && (

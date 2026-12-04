@@ -42,6 +42,7 @@ import UrgentBadge from '@/components/lis/UrgentBadge';
 import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
 import { matchesPerson, personOptions } from '@/lib/personFilter';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 type QcTab = 'pending' | 'done' | 'tomorrow';
 
 /** คีย์วันที่ตามเวลาเครื่อง (YYYY-MM-DD) ใช้เทียบกับวันที่ที่เลือก */
@@ -232,7 +233,7 @@ export default function QCTestingPage() {
           <div className="space-y-1">
             {items.map((it) => (
               <div key={it.seq} className="flex items-center gap-1.5 flex-wrap">
-                <span>{it.commonName || '-'}</span>
+                <span>{displayDrugName(it.commonName || '-')}</span>
                 {it.batchNo && (
                   <Badge variant="blue-soft" className="font-normal text-[11px] px-1.5 py-0">
                     {it.batchNo}

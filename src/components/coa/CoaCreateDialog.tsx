@@ -14,6 +14,7 @@ import { useAuth } from "@/hooks/useAuth";
 import { normalizeRoles, primaryRole } from "@/lib/roles";
 import type { CoaDocument, CoaResultSnapshot, CoaSampleSnapshot, CoaSourceResult, EligibleCoaPetition } from "@/types/coa.types";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 type Customer = NonNullable<CoaDocument["customerSnapshot"]>;
 type SampleField = Exclude<keyof CoaSampleSnapshot, "itemSeq">;
 type CoaField = "aiResult" | "aiCriteria" | "appearance" | "density" | "analysisDate";
@@ -179,7 +180,7 @@ export default function CoaCreateDialog({
   const reusableActiveCoaFields = useMemo(() => {
     if (!reusableActiveCoa) return "ชื่อสามัญ/Batch/วันที่ผลิตนี้";
     return [
-      reusableActiveCoa.commonName ? `ชื่อสามัญ ${reusableActiveCoa.commonName}` : null,
+      reusableActiveCoa.commonName ? `ชื่อสามัญ ${displayDrugName(reusableActiveCoa.commonName)}` : null,
       reusableActiveCoa.batchNo ? `Batch No. ${reusableActiveCoa.batchNo}` : null,
       reusableActiveCoa.productionDate ? `วันที่ผลิต ${formatProductionDate(reusableActiveCoa.productionDate)}` : null,
     ].filter(Boolean).join(" · ") || "ชื่อสามัญ/Batch/วันที่ผลิตนี้";
@@ -334,8 +335,8 @@ export default function CoaCreateDialog({
               <label key={item.seq} className="flex items-start gap-3 border-b p-3 text-sm hover:bg-accent">
                 <Checkbox checked={selectedSeqs.includes(item.seq)} disabled={create.isPending || submitExisting.isPending} onCheckedChange={() => toggleSeq(item.seq)} />
                 <span>
-                  <span className="block font-medium text-foreground">{item.sampleName || item.commonName || `Sample ${item.seq}`}</span>
-                  <span className="block text-foreground">ชื่อสามัญ: {item.commonName || "ยังไม่ระบุชื่อสามัญ"}</span>
+                  <span className="block font-medium text-foreground">{displayDrugName(item.sampleName || item.commonName) || `Sample ${item.seq}`}</span>
+                  <span className="block text-foreground">ชื่อสามัญ: {displayDrugName(item.commonName || "ยังไม่ระบุชื่อสามัญ")}</span>
                   <span className="block text-xs text-muted-foreground">{[item.batchNo || item.lotNo || "-", item.productionDate ? `ผลิต ${formatProductionDate(item.productionDate)}` : null].filter(Boolean).join(" · ")}</span>
                   {item.activeCoa && (
                     <span className="mt-1 block rounded-md bg-yellow-50 px-2 py-1 text-xs text-yellow-500">
@@ -354,7 +355,7 @@ export default function CoaCreateDialog({
             {!manualMode && source.isError && <div role="alert" className="text-sm text-destructive">{source.error instanceof Error ? source.error.message : "โหลดผลไม่สำเร็จ"} <Button variant="outline" onClick={() => source.refetch()}>โหลดผลอีกครั้ง</Button></div>}
             {showForm && activeSamples.map((sample) => (
               <section key={sample.itemSeq} className="space-y-3 rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
-                <h3 className="text-base font-semibold">{manualMode ? "ข้อมูลตัวอย่างจาก ERP" : `${sample.commonName || "ยังไม่ระบุชื่อสามัญ"} · ${sample.batchNo || sample.lotNo || "-"}`}</h3>
+                <h3 className="text-base font-semibold">{manualMode ? "ข้อมูลตัวอย่างจาก ERP" : `${displayDrugName(sample.commonName || "ยังไม่ระบุชื่อสามัญ")} · ${sample.batchNo || sample.lotNo || "-"}`}</h3>
                 {renderFields(sample, sampleFields)}
                 {!manualMode && !sourceData?.results.some((option) => option.kind === "result" && option.itemSeq === sample.itemSeq) && (
                   <p className="text-sm text-muted-foreground">ไม่พบค่าพารามิเตอร์จากผล Lab กรอกผลเองได้</p>

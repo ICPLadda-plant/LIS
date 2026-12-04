@@ -1,5 +1,4 @@
 import QRCode from 'qrcode';
-import { displayBatchNo } from '@/lib/batchDisplay';
 import FitToBox from '@/components/petition/FitToBox';
 import { expandItemsBySampleQuantity } from '@/lib/petitionPrintItems';
 import { additionalSampleWeights } from '@/lib/additionalSamples';
@@ -23,11 +22,12 @@ import ghsOxidizer from '@/assets/ghs/oxidizer.png?inline';
 import ghsToxic from '@/assets/ghs/toxic.png?inline';
 import ghsExclamation from '@/assets/ghs/exclamation.png?inline';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 // sampleName กับ commonName ของงานผลิตมักเป็นค่าเดียวกัน — ถ้าต่อกันดื้อๆ ชื่อจะซ้ำสองรอบ
 // แล้วดันบรรทัดล้นกรอบฉลาก 50mm จนบรรทัดท้าย (F-LAB) ถูกตัดทิ้ง
 function productLine(item: Petition['items'][number]): string {
   const names = [item.sampleName, item.commonName]
-    .map((name) => name?.trim())
+    .map((name) => displayDrugName(name?.trim()))
     .filter((name): name is string => !!name);
   const unique = names.filter(
     (name, index) => names.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === index,
@@ -89,8 +89,7 @@ function labelQuantityText(item: Petition['items'][number], copyIndex: number, a
 // Batch No. บนป้าย + ส่วนของ batch ที่เก็บตัวอย่าง (ถ้าระบุ)
 function labelBatchText(item: Petition['items'][number]): string {
   const part = normalizeSamplePart(item.part);
-  const batch = displayBatchNo(item.batchNo, item.commonName || item.sampleName);
-  return part ? `${batch} · ส่วน: ${part}` : batch;
+  return part ? `${item.batchNo ?? ''} · ส่วน: ${part}` : item.batchNo ?? '';
 }
 
 // หมายเหตุที่ผู้ส่งกรอกในฟอร์มคำร้องเก็บไว้ที่ item.note ส่วน labelRemark เป็นหมายเหตุเฉพาะป้าย
@@ -225,7 +224,7 @@ function LabelQrColumn({ petition, item, qrValue }: { petition: Petition; item: 
             data-testid="sample-label-batch-qr-text"
             className={`mt-0.5 ${SAMPLE_QR_TEXT_WIDTH_CLASS} break-all text-center text-[5.5px] font-bold leading-none`}
           >
-            {displayBatchNo(item.batchNo, item.commonName || item.sampleName)}
+            {item.batchNo}
           </div>
         </>
       ) : null}

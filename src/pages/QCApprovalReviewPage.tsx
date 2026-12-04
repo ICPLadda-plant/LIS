@@ -40,6 +40,7 @@ import { normalizeRoles } from "@/lib/roles";
 import { approvalSlipSets, isItemSideReady, isSetFinal, isSetFullyApproved, slipSetLabel } from "@/lib/approvalSlipSets";
 import { formatDateTime as formatDateTimeValue } from "@/lib/dateTime";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const formatDateTime = (value?: string | null) => formatDateTimeValue(value, "ยังไม่ยืนยันผล");
 
 const SIDES: ApprovalSide[] = ["qc", "lab"];
@@ -313,12 +314,12 @@ export default function QCApprovalReviewPage() {
       .flatMap((group) => group.params.flatMap((param) => param.rows.map((row) => ({
         id: `${s}__${group.seq}__${param.parameterId}__${row.key}`,
         seq: group.seq,
-        label: `รายการที่ ${group.seq}: ${group.sampleName} / ${param.parameterName}${row.label && row.label !== param.parameterName ? ` / ${row.label}` : ""}`,
+        label: `รายการที่ ${group.seq}: ${displayDrugName(group.sampleName)} / ${param.parameterName}${row.label && row.label !== param.parameterName ? ` / ${row.label}` : ""}`,
       }))));
     const covered = new Set(options.map((option) => option.seq));
     const fallback = side[s].items
       .filter((item) => pending.has(item.seq) && !covered.has(item.seq))
-      .map((item) => ({ id: `${s}__${item.seq}`, seq: item.seq, label: `รายการที่ ${item.seq}: ${nameWithSamplePart(item.sampleName ?? "-", item.part)}` }));
+      .map((item) => ({ id: `${s}__${item.seq}`, seq: item.seq, label: `รายการที่ ${item.seq}: ${displayDrugName(nameWithSamplePart(item.sampleName ?? "-", item.part))}` }));
     return { side: s, label: sideResultLabel(s, false), options: [...options, ...fallback] };
   });
 

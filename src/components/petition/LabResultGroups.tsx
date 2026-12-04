@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 import { CCS_DIFFERENCE_LIMIT } from "@/lib/aiCalculation";
 import type { ApprovalFieldRow, ApprovalItemGroup } from "@/lib/qcApprovalRows";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 interface Props {
   groups: ApprovalItemGroup[];
   /** ปุ่ม/สถานะเพิ่มเติมที่หัวการ์ดของแต่ละรายการ (เช่น อนุมัติรายรายการ) */
@@ -238,7 +239,7 @@ export default function LabResultGroups({ groups, renderGroupActions, collapseEx
           <CardHeader className="pb-3 bg-muted">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <CardTitle className="text-base flex items-center gap-2 flex-wrap">
-                <span>รายการที่ {g.seq}: {g.sampleName}</span>
+                <span>รายการที่ {g.seq}: {displayDrugName(g.sampleName)}</span>
                 {g.batchNo && <Badge variant="gray-soft" className="font-normal">Batch: {g.batchNo}</Badge>}
                 {g.submissionNo && <Badge variant="gray-soft" className="font-normal">ใบนำส่ง: {g.submissionNo}</Badge>}
                 {g.sampleId && <Badge variant="primary-soft" className="font-normal text-xs">{g.sampleId}</Badge>}
@@ -288,7 +289,7 @@ export default function LabResultGroups({ groups, renderGroupActions, collapseEx
 function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
   const merged = new Map<string, ApprovalItemGroup[]>();
   groups.forEach((g) => {
-    const k = `${g.sampleName}|${g.batchNo ?? g.seq}`;
+    const k = `${displayDrugName(g.sampleName)}|${g.batchNo ?? g.seq}`;
     merged.set(k, [...(merged.get(k) ?? []), g]);
   });
   return (
@@ -300,7 +301,7 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
         return (
         <section key={g.seq} className="space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-lg font-bold text-foreground">{g.sampleName}</h2>
+            <h2 className="text-lg font-bold text-foreground">{displayDrugName(g.sampleName)}</h2>
             {g.batchNo && <Badge variant="primary-soft">Batch: {g.batchNo}</Badge>}
             {subs.length > 0 && <Badge variant="primary-soft">ใบนำส่ง: {subs.join(", ")}</Badge>}
             {ids.length > 0 && <Badge variant="gray-soft" className="font-normal">{ids.join(", ")}</Badge>}

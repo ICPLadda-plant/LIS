@@ -8,6 +8,7 @@ import { isSgValueKey } from "@/lib/densitySync";
 import { labReceivedAt } from "@/lib/receiveStatus";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 // วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
 // ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
@@ -217,7 +218,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       customer: {
         recipientName: clean(first.customer.name),
         department: clean(first.customer.department),
-        sampleName: unique(chunk.map(({ page }) => page.sample.name)).join(", "),
+        sampleName: unique(chunk.map(({ page }) => displayDrugName(page.sample.name))).join(", "),
         sampleCount: String(chunk.length),
         submissionNo: unique(chunk.map(({ page }) => page.sample.submissionNo)).join(", "),
         sentDate: buddhistDate(sheetSentAt(petition, chunk.map(({ item }) => item))),

@@ -7,6 +7,7 @@ import { isForcedWwReportingItem } from "@/lib/sgConfirmation";
 import { PBZ_PRINT_CSS, PaclobutrazolPrintSheet, paclobutrazolValues } from "./PaclobutrazolPrintSheet";
 import { MCZ_PRINT_CSS, MancozebPrintSheet, mancozebValues } from "./MancozebPrintSheet";
 import { calculatePaclobutrazol, pbzFixed } from "@/lib/paclobutrazolFields";
+import { displayDrugName } from '@/lib/drugDisplayName';
 export { ccsDifference } from "@/lib/aiCalculation";
 
 export const LAB_CALCULATION_FORM_CODE = "FM-QP-07-08-002-R02 (02/11/69) P1/1";
@@ -222,7 +223,7 @@ export default function LabCalculationForm({ page, variant = "default", standard
         <div className="brom-form-bar">Sample</div>
         <div className="brom-form-row">
           <Field label="ตัวอย่างเลขที่ :" value={name(page.sample.sampleNo) || name(page.sample.submissionNo)} field="sampleNo" />
-          <Field grow label="ชื่อสามัญ (sample name)" value={name(page.sample.name)} field="sampleName" />
+          <Field grow label="ชื่อสามัญ (sample name)" value={name(displayDrugName(page.sample.name))} field="sampleName" />
           <Field label="วันที่วิเคราะห์" value={testedDate} field="testedDate" />
         </div>
 
