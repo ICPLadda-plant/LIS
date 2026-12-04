@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Petition } from '@/types/petition.types';
 import {
+  assignBoardPreviewDate,
   isSendDateReached,
   isReceivedBeforeStatusAdvance,
   isVisibleInAssignQueue,
@@ -16,6 +17,11 @@ const receivedStalePetition = {
 } as Petition;
 
 describe('petitionQueueVisibility', () => {
+  it('วันเสาร์แสดงงานล่วงหน้าถึงวันจันทร์ในแท็บพรุ่งนี้', () => {
+    expect(assignBoardPreviewDate('2026-12-05').toISOString()).toBe('2026-12-07T05:00:00.000Z');
+    expect(assignBoardPreviewDate('2026-12-04').toISOString()).toBe('2026-12-05T05:00:00.000Z');
+  });
+
   it('treats deliveringQC with a receive timestamp as already received', () => {
     expect(isReceivedBeforeStatusAdvance(receivedStalePetition)).toBe(true);
   });
