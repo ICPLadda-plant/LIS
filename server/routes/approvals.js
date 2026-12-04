@@ -106,7 +106,7 @@ function returnSetToTesting(petition, set, side, note) {
   } else {
     let slips = (petition.labCompletedSlips || []).filter((slip) => !touches(slip));
     if (petition.labCompletedAt) {
-      slips = others.flatMap((entry) => {
+      const reconstructed = others.flatMap((entry) => {
         const label = slipLabel(petition, entry.key, 'lab');
         if (!label) return [];
         return [{
@@ -114,6 +114,8 @@ function returnSetToTesting(petition, set, side, note) {
           ...(petition.labApprovedAt ? { approvedAt: petition.labApprovedAt, approvedBy: petition.labApprovedBy } : {}),
         }];
       });
+      const reconstructedLabels = new Set(reconstructed.map((slip) => slip.slip));
+      slips = [...slips.filter((slip) => !reconstructedLabels.has(slip.slip)), ...reconstructed];
       petition.labCompletedAt = null;
       petition.labCompletedBy = undefined;
       petition.labApprovedAt = null;
