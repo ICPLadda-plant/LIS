@@ -68,6 +68,19 @@ function labSampleItemsForReceipt(petition: Petition, labelChoices: SideLabel[] 
   return labelChoices ? items.filter((item) => labelKeys.includes(sampleLabelGroupKey(item))) : items;
 }
 
+function fillSequentialSampleNumbers(items: Petition['items'], changedSeq: number, value: string, current: Record<number, string>) {
+  const trimmed = value.trim();
+  if (!/^\d+$/.test(trimmed)) return { ...current, [changedSeq]: value };
+  const changedIndex = items.findIndex((item) => item.seq === changedSeq);
+  if (changedIndex < 0) return { ...current, [changedSeq]: value };
+  const next = { ...current, [changedSeq]: value };
+  const start = Number(trimmed);
+  items.slice(changedIndex + 1).forEach((item, offset) => {
+    if (!next[item.seq]?.trim()) next[item.seq] = String(start + offset + 1);
+  });
+  return next;
+}
+
 export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOnly = false, claimOnReceive = false, initialCode, pendingPetitions, editSampleNumbers = false }: Props) {
   const { user } = useAuth();
   const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
@@ -517,7 +530,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                       <Input
                         placeholder="พิมพ์เลขตัวอย่าง"
                         value={sampleNumbers[item.seq] ?? ''}
-                        onChange={(event) => setSampleNumbers((current) => ({ ...current, [item.seq]: event.target.value }))}
+                        onChange={(event) => setSampleNumbers((current) => fillSequentialSampleNumbers(sampleItems, item.seq, event.target.value, current))}
                       />
                       {/* select จริงของ browser: datalist ใช้บน iPad/Safari ไม่ได้ */}
                       <select
