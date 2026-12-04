@@ -1159,7 +1159,9 @@ export default function LabTestingDetailPage() {
       entries: entriesByKey[key] ?? saved?.entries,
     };
   });
-  const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
+  const userRoles = normalizeRoles(user);
+  const isFullAccess = userRoles.some((r) => FULL_ACCESS_ROLES.has(r));
+  const canEditAllItems = userRoles.includes('admin') && userRoles.includes('lab-analyze');
   const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
   const calculationPages = buildLabCalculationPages(
     petition,
@@ -1379,7 +1381,7 @@ export default function LabTestingDetailPage() {
   // แสดงเฉพาะรายการของตัวเอง; หัวหน้า/admin ที่ไม่ได้รับรายการไหนเลยเห็นทั้งหมด
   const myLabItems = assignedLabItems;
   const visibleLabItems = myLabItems.length > 0 ? myLabItems : labItems;
-  const canEditItem = (item: PetitionItem) => isItemAssignee(petition, item, user) || (isFullAccess && myLabItems.length === 0);
+  const canEditItem = (item: PetitionItem) => canEditAllItems || isItemAssignee(petition, item, user);
   const itemAssigneeNames = (item: PetitionItem) => itemAssignees(petition, item).map((e) => e.name).join(', ');
 
   // บันทึกทีละใบนำส่ง: คำร้องที่มีหลายใบ (เช่น L03/69, L04/69) ปิดผลใบที่กรอกครบก่อนได้

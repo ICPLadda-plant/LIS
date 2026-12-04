@@ -222,6 +222,21 @@ describe("LabTestingDetailPage", () => {
     mockSaveQCResult.mockResolvedValue({});
   });
 
+  it("ให้ผู้ใช้สิทธิ์เต็มกรอกผลของรายการที่มอบหมายให้ผู้อื่นได้", async () => {
+    mockAuthRoles.roles = ["admin", "lab-analyze"];
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        assignedTo: { employeeId: "99999", name: "นายนคร อ่อนคง" },
+      },
+    };
+
+    render(<LabTestingDetailPage />);
+
+    expect((await screen.findAllByRole("spinbutton"))[0]).toBeEnabled();
+  });
+
   // P-2612-0003: L174 รับแล้ว (กรอกครบ) L175 ยังไม่สแกนรับ → บันทึกเฉพาะใบ L174 ไม่เรียก /complete ทั้งคำร้อง
   it("บันทึกผลรายใบนำส่งได้ แม้ใบนำส่งอื่นของคำร้องยังไม่สแกนรับ", async () => {
     const item = { ...fixtures.petition.items[0], commonName: "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR", sampleName: "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR", sendToLab: true, sendToQc: false };
