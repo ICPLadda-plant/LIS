@@ -163,6 +163,25 @@ test('PATCH /:id/lab-sample-numbers saves a sample number after the sample was s
   }
 });
 
+test('PATCH /:id/lab-sample-numbers accepts number typed as shown on card (3701/69)', async () => {
+  const originalFindOne = Petition.findOne;
+  const doc = {
+    _id: 'doc-1', status: 'sampleSent', sampleSentAt: new Date(),
+    items: [{ seq: 1, sendToLab: true, sampleId: '' }],
+    markModified() {}, async save() { throw new Error('stop-after-sample-number'); },
+  };
+  try {
+    Petition.findOne = (query) => query?.['items.sampleId'] ? { lean: async () => null } : doc;
+    const res = await withLabUser(LAB_HEAD, undefined, (headers) => invoke('/:id/lab-sample-numbers', 'patch', {
+      params: { id: 'P-1' }, body: { sampleNumbers: [{ itemSeq: 1, sampleId: ' 3701/69 ' }] }, headers,
+    }));
+    assert.match(res.body.error.message, /stop-after-sample-number/);
+    assert.equal(doc.items[0].sampleId, '3701');
+  } finally {
+    Petition.findOne = originalFindOne;
+  }
+});
+
 test('PATCH /:id/lab-sample-numbers lets lab-analyze set missing numbers on own work but not edit existing ones', async () => {
   const originalFindOne = Petition.findOne;
   const makeDoc = (sampleId, holder) => ({

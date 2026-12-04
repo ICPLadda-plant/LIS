@@ -1729,7 +1729,7 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     if (side === 'lab') {
       const plan = planLabelReceipt(before, side, req.body || {});
       const receiving = labItems(before).filter((item) => !plan?.keys || plan.keys.includes(sampleLabelGroupKey(item)));
-      const provided = new Map((Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : []).map((row) => [Number(row?.itemSeq), String(row?.sampleId || '').trim()]));
+      const provided = new Map((Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : []).map((row) => [Number(row?.itemSeq), normalizeLabSampleNumber(row?.sampleId)]));
       if (receiving.some((item) => !provided.get(Number(item.seq)) && !String(item.sampleId || '').trim())) {
         return res.status(409).json({ error: { message: 'กรุณาเลือกเลขตัวอย่างให้ครบก่อนรับ', code: 'LAB_SAMPLE_NUMBER_REQUIRED' } });
       }
@@ -1836,6 +1836,13 @@ function labNotReceived(doc) {
 const LAB_SAMPLE_NUMBER_START = 3450;
 const ADMIN_SAMPLE_NUMBER_PREFIX = 'A';
 
+// ผู้ใช้มักพิมพ์ตามที่การ์ดแสดง (3701/69) หรือมีช่องว่าง — เก็บเฉพาะเลขตัวอย่าง
+function normalizeLabSampleNumber(value) {
+  const text = String(value || '').trim().replace(/\s+/g, '');
+  const match = text.match(/^(\d+)\/\d{2}$/);
+  return match ? match[1] : text.toUpperCase();
+}
+
 function isValidLabSampleNumber(sampleId, adminOnly) {
   if (adminOnly) return /^A[1-9]\d*$/.test(sampleId);
   return /^\d+$/.test(sampleId) && Number(sampleId) >= LAB_SAMPLE_NUMBER_START;
@@ -1848,7 +1855,7 @@ function labItems(doc) {
 async function setLabSampleNumbers(doc, mappings, { receiving = false } = {}) {
   // ตอนรับตัวอย่าง: ตัวอย่างอยู่ในมือ Lab แล้ว ไม่ต้องรอสถานะส่ง
   if (!receiving && !doc.sampleSentAt && !(doc.labelDeliveries ?? []).length) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
-  const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
+  const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), normalizeLabSampleNumber(row.sampleId)]));
   const items = labItems(doc);
   if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
   // รับทีละป้าย/ทีละวัน: ตรวจเฉพาะรายการที่ส่งเลขมาหรือมีเลขแล้ว รายการวันอื่นใส่ตอนรับรอบนั้น
@@ -1856,10 +1863,11 @@ async function setLabSampleNumbers(doc, mappings, { receiving = false } = {}) {
     .map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }))
     .filter(({ item, sampleId }) => bySeq.has(Number(item.seq)) || sampleId);
   if (!picked.length) throw new Error('กรุณาเลือกเลขตัวอย่าง');
-  if (picked.some(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly))) {
+  const invalid = picked.find(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly));
+  if (invalid) {
     throw new Error(doc.adminOnly
       ? 'กรุณาเลือกเลขตัวอย่าง Admin (A1, A2, ...) ให้ครบทุกตัวอย่าง'
-      : `กรุณาเลือกเลขตัวอย่างตั้งแต่ ${LAB_SAMPLE_NUMBER_START} ให้ครบทุกตัวอย่าง`);
+      : `เลขตัวอย่าง "${invalid.sampleId}" ไม่ถูกต้อง กรุณาเลือกเลขตัวอย่างตั้งแต่ ${LAB_SAMPLE_NUMBER_START} ให้ครบทุกตัวอย่าง`);
   }
   if (new Set(picked.map(({ sampleId }) => sampleId)).size !== picked.length) throw new Error('เลขตัวอย่างต้องไม่ซ้ำกัน');
   const duplicate = await Petition.findOne({ _id: { $ne: doc._id }, deletedAt: null, 'items.sampleId': { $in: picked.map(({ sampleId }) => sampleId) } }).lean();
@@ -1887,7 +1895,7 @@ router.patch('/:id/lab-sample-numbers', serializePetitionWrite(async (req, res) 
       }
       const existing = new Map(labItems(doc).map((item) => [Number(item.seq), String(item.sampleId || '').trim()]));
       const rows = Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : [];
-      if (rows.some((row) => { const old = existing.get(Number(row?.itemSeq)); return old && old !== String(row?.sampleId || '').trim(); })) {
+      if (rows.some((row) => { const old = existing.get(Number(row?.itemSeq)); return old && old !== normalizeLabSampleNumber(row?.sampleId); })) {
         return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
       }
     }
