@@ -178,6 +178,8 @@ const toNum = (value: unknown) => (hasValue(value) && Number.isFinite(Number(val
 function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null }) {
   const value = (label: string) => values[substance ? `${label}::${substance}` : label];
   const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
+  // กรอกซ้ำ 3 ครั้ง: ครบ 2 ค่าก็แปรผลได้แล้ว
+  const twoOf = (labels: string[]) => labels.filter((label) => hasValue(value(label))).length >= 2;
   const ccs = calculateCcsFromValues(values, substance);
   const range = aiCriteriaRange(commonName);
   const aiPass = ai == null || !range ? undefined : ai >= range.low && ai <= range.high;
@@ -188,14 +190,14 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
   const check = (done: boolean, pass: boolean | undefined) => ({ done, pass: done ? pass : undefined });
   const steps = [
     { step: 1, label: 'Standard', detail: 'r ≥ 0.995', ...check(complete([STANDARD_NO_LABEL, CORRELATION_LABEL]), r == null ? undefined : r >= 0.995) },
-    { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(complete(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
+    { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(twoOf(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
     { step: 3, label: 'CCS', detail: ccs.difference != null ? `Diff ${ccs.difference.toFixed(2)}%` : '|Diff| ≤ 10%', ...check(ccs.result !== '', ccs.result === 'Pass') },
     // Control Sample ไม่บังคับกรอก: ว่าง = ข้ามขั้นนี้ (ไม่ค้าง "รอกรอก")
     control[0] == null
       ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined }
       : { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
-    { step: 5, label: '% Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
-    { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
+    { step: 5, label: '% Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
+    { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
 
@@ -1723,7 +1725,7 @@ export default function LabTestingDetailPage() {
           // รับทีละป้าย: ตัวอย่างที่ยังไม่สแกนรับป้าย Lab ยังกรอกผลไม่ได้
           const labelPending = isItemLabelPending(petition, item, 'lab');
           return (
-            <Card key={item.seq} className="overflow-hidden">
+            <Card key={item.seq} className="overflow-clip">
               <CardHeader className="bg-muted pb-3">
                 <CardTitle className="text-[28px] font-bold text-primary flex items-center gap-2 flex-wrap">
                   <span>รายการที่ {item.seq}: {displayDrugName(nameWithSamplePart(item.commonName || item.sampleName || '-', item.part))}</span>
@@ -2305,7 +2307,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                     })()
                                   )}
                                   </div>
-                                  <div className="space-y-4">
+                                  <div className="space-y-4 min-[1200px]:sticky min-[1200px]:top-4">
                                     {aiSubstances.map((substance) => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key);
                                       return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
