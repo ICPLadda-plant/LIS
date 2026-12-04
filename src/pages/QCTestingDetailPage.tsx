@@ -1449,7 +1449,7 @@ export default function QCTestingDetailPage() {
             <CardHeader className={`pb-3 ${/[16]$/.test(String(item.batchNo ?? '').trim()) ? 'bg-blue-50' : 'bg-grey-50'}`}>
               <CardTitle className="text-base flex items-center gap-2 flex-wrap">
                 <span>รายการที่ {item.seq}: {displayDrugName(nameWithSamplePart(item.sampleName || '-', item.part))}</span>
-                {item.labelGroup && productionItemNote(item.note) && (
+                {productionItemNote(item.note) && (
                   <Badge variant="yellow-soft" className="font-normal text-xs" title="หมายเหตุจากฝ่ายผลิต">
                     หมายเหตุ: {productionItemNote(item.note)}
                   </Badge>
