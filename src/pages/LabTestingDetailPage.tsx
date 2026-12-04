@@ -175,11 +175,16 @@ function aiCriteriaRange(commonName?: string) {
 
 const toNum = (value: unknown) => (hasValue(value) && Number.isFinite(Number(value)) ? Number(value) : null);
 
-function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null }) {
-  const value = (label: string) => values[substance ? `${label}::${substance}` : label];
+function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null, focusedKey = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null; focusedKey?: string | null }) {
+  const keyOf = (label: string) => (substance ? `${label}::${substance}` : label);
+  const value = (label: string) => values[keyOf(label)];
   const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
-  // กรอกซ้ำ 3 ครั้ง: ครบ 2 ค่าก็แปรผลได้แล้ว
-  const twoOf = (labels: string[]) => labels.filter((label) => hasValue(value(label))).length >= 2;
+  // กรอกซ้ำ 3 ครั้ง: ครบ 2 ค่าก็แปรผลได้ แต่ถ้ากำลังกรอกค่าที่ 3 (อีก 2 ช่องครบแล้ว) ให้รอจนออกจากช่อง
+  const twoOf = (labels: string[]) => {
+    const focused = labels.find((label) => keyOf(label) === focusedKey);
+    if (focused && labels.filter((label) => label !== focused).every((label) => hasValue(value(label)))) return false;
+    return labels.filter((label) => hasValue(value(label))).length >= 2;
+  };
   const ccs = calculateCcsFromValues(values, substance);
   const range = aiCriteriaRange(commonName);
   const aiPass = ai == null || !range ? undefined : ai >= range.low && ai <= range.high;
@@ -202,7 +207,7 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
 
   return (
-    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm min-[1200px]:sticky min-[1200px]:top-4" aria-label={title}>
+    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm min-[1200px]:sticky min-[1200px]:top-16" aria-label={title}>
       <div className="flex items-center justify-between border-b p-5">
         <h4 className="text-xl font-bold text-foreground">{title}</h4>
         <Badge className="text-sm" variant={completed === steps.length ? 'green-soft' : 'gray-soft'}>{completed}/{steps.length}</Badge>
@@ -686,6 +691,8 @@ export default function LabTestingDetailPage() {
   const [additionalSampleOpen, setAdditionalSampleOpen] = useState(false);
   const [calculationVariant, setCalculationVariant] = useState<LabCalculationVariant | null>(null);
   const [activeItemSeq, setActiveItemSeq] = useState<number | null>(null);
+  // ช่องที่กำลังกรอก — ให้สรุปผลรู้ว่ากำลังกรอกค่าที่ 3 อยู่
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
   // มือถือ: ลำดับ Sample ที่แสดงในใบคำนวณของแต่ละรายการ (ค่าที่กรอกยังอยู่ใน values เดิม)
   const [calcSampleIndex, setCalcSampleIndex] = useState<Record<number, number>>({});
   const pendingSample = pendingAdditionalSample(petition, 'lab');
@@ -1561,7 +1568,7 @@ export default function LabTestingDetailPage() {
   );
 
   return (
-    <AppLayout title={petition.petitionNo} splitList={<SplitPetitionList title="การทดสอบ Lab" basePath="/lab-testing" status="sampleSent,pendingReview,inProgress,success" labPending />}>
+    <AppLayout title={petition.petitionNo} mainClassName="p-4 sm:p-6 overflow-x-clip" splitList={<SplitPetitionList title="การทดสอบ Lab" basePath="/lab-testing" status="sampleSent,pendingReview,inProgress,success" labPending />}>
       <div className={`space-y-6 pb-20 ${flashClass}`}>
         {/* Header */}
         <PageHeader
@@ -2002,7 +2009,7 @@ export default function LabTestingDetailPage() {
                                 );
                               }
                               return (
-                                <div key={unit.key} className={aiGridClass(unit.field.label)}>
+                                <div key={unit.key} className={aiGridClass(unit.field.label)} onFocus={() => setFocusedKey(unit.key)} onBlur={() => setFocusedKey(null)}>
                                   <TestField
                                     field={effectiveField}
                                     item={item}
@@ -2239,7 +2246,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                       </div>
                                     {(() => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam));
-                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
+                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} />;
                                     })()}
                                     </div>
                                   );
@@ -2307,10 +2314,10 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                     })()
                                   )}
                                   </div>
-                                  <div className="space-y-4 min-[1200px]:sticky min-[1200px]:top-4">
+                                  <div className="space-y-4 min-[1200px]:sticky min-[1200px]:top-16">
                                     {aiSubstances.map((substance) => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key);
-                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
+                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} />;
                                     })}
                                   </div>
                                 </div>
