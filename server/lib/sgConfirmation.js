@@ -86,7 +86,7 @@ function sgPairedLabItems(item, items) {
 
 function itemNeedsSgConfirmation(item, items = []) {
   if (!item || !isWaterFormulationItem(item)) return false;
-  if (shouldSendItemToLab(item) && shouldSendItemToQc(item)) return true;
+  if (shouldSendItemToQc(item)) return true;
   return Boolean(sgSourceItem(item, items)) || sgPairedLabItems(item, items).length > 0;
 }
 

@@ -89,11 +89,12 @@ describe('QC ค่า ถพ. typing while autosave reloads', () => {
     expect(await screen.findByTestId('sg-confirm-panel')).toBeInTheDocument();
   });
 
-  it('hides the panel when the QC-only water item has no Lab twin', async () => {
+  it('shows the confirm button for a received QC-only water item without waiting for a Lab twin', async () => {
     state.petition = { ...state.petition!, items: [{ seq: 1, sampleName: 'GLYPHOSATE', commonName: 'GLYPHOSATE IPA 48% SL', batchNo: '26S-GLY48-059', sendToQc: true, sendToLab: false }] };
+    state.parameters = [{ _id: 'sg', name: 'ค่า ถพ.', scope: 'qc', applyAll: true, multiEntry: true, valueFields: [{ label: 'ค่าถพ.', type: 'number' }, { label: 'อุณหภูมิ', type: 'number' }] }];
+    state.results = [{ petitionId: 'petition-1', itemSeq: 1, parameterId: 'sg', sampleRoundId: '', values: {}, entries: [{ 'ค่าถพ.': '1.156', 'อุณหภูมิ': '30' }] }];
     render(<QCTestingDetailPage />);
-    await screen.findByPlaceholderText(/3/);
-    expect(screen.queryByTestId('sg-confirm-panel')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'ยืนยันค่า ถพ.' })).toBeEnabled();
   });
 
   it('waits on "เลือก" until the user picks, even when the machine has readings', async () => {

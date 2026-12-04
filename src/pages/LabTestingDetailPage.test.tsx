@@ -589,8 +589,8 @@ describe("LabTestingDetailPage", () => {
   });
 
   // ตามที่เกิดกับ P-2612-0034: รับ L205 และ L206 แล้ว แต่ QC บันทึก ถพ. ให้ L205 เพียงใบเดียว
-  // การล็อกต้องแยกตามใบนำส่ง ไม่ใช่ล็อกรวมทั้ง Petition
-  it("locks density per received slip instead of the whole petition", async () => {
+  // แต่ละใบนำส่งกรอก Lab ได้ แม้ QC ยังไม่ได้บันทึกค่า ถพ. ของใบนั้น
+  it("allows Lab input per received slip even when one slip has no density", async () => {
     mockState.includeActivePetitionInWorklist = true;
     const base = {
       ...fixtures.petition.items[0],
@@ -638,11 +638,11 @@ describe("LabTestingDetailPage", () => {
     expect(screen.queryByText(/รอ QC เลือกและบันทึกค่าถพ/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "L206/69" }));
-    await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeDisabled());
-    expect(screen.getByText(/รอ QC เลือกและบันทึกค่าถพ/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeEnabled());
+    expect(screen.getByText(/กรอกและบันทึกร่างได้/)).toBeInTheDocument();
   });
 
-  it("locks Lab inputs until QC selects and saves a density value", async () => {
+  it("allows Lab inputs before QC selects and saves a density value", async () => {
     const densityParameter: ParameterItem = {
       _id: "density-param",
       name: "ค่า ถพ.",
@@ -662,8 +662,8 @@ describe("LabTestingDetailPage", () => {
     };
 
     render(<LabTestingDetailPage />);
-    expect((await screen.findAllByRole("spinbutton"))[0]).toBeDisabled();
-    expect(screen.getByText(/รอ QC เลือกและบันทึกค่าถพ/)).toBeInTheDocument();
+    expect((await screen.findAllByRole("spinbutton"))[0]).toBeEnabled();
+    expect(screen.getByText(/กรอกและบันทึกร่างได้/)).toBeInTheDocument();
 
     mockState.activeFixtures = {
       ...mockState.activeFixtures,

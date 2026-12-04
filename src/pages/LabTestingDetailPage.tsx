@@ -931,7 +931,7 @@ export default function LabTestingDetailPage() {
       phase: PetitionPhase = 1,
       options: { autoFilled?: boolean } = {},
     ) => {
-      if (isItemDensityPending(petition, item) || pendingAdditionalSample(petition, 'lab') || additionalSampleOpen || submitting) return;
+      if (pendingAdditionalSample(petition, 'lab') || additionalSampleOpen || submitting) return;
       if (phase === 2 && ((sampleRoundFor(petition, 'lab', item.seq) ?? petition).currentPhase ?? 1) === 1) return;
 
       advanceToInProgress();
@@ -1021,7 +1021,7 @@ export default function LabTestingDetailPage() {
         }
       }, write.key));
     },
-    [user, advanceToInProgress, autosaves, additionalSampleOpen, submitting, isItemDensityPending, allParameters, densitySources, groupMembership, values, valuesPhase2],
+    [user, advanceToInProgress, autosaves, additionalSampleOpen, submitting, allParameters, densitySources, groupMembership, values, valuesPhase2],
   );
 
   // multiEntry write: field write into entry `entryIndex` of a multiEntry param.
@@ -1035,7 +1035,7 @@ export default function LabTestingDetailPage() {
       fieldLabel: string,
       newVal: unknown,
     ) => {
-      if (isItemDensityPending(petition, item) || pendingAdditionalSample(petition, 'lab') || additionalSampleOpen || submitting) return;
+      if (pendingAdditionalSample(petition, 'lab') || additionalSampleOpen || submitting) return;
       const k = resultKey(item.seq, param._id!);
       advanceToInProgress();
 
@@ -1070,7 +1070,7 @@ export default function LabTestingDetailPage() {
         }
       }, k);
     },
-    [user, advanceToInProgress, id, loadResults, autosaves, additionalSampleOpen, submitting, isItemDensityPending],
+    [user, advanceToInProgress, id, loadResults, autosaves, additionalSampleOpen, submitting],
   );
 
   // multiEntry remove: trim entry `entryIndex` then persist the whole array.
@@ -1081,7 +1081,7 @@ export default function LabTestingDetailPage() {
       param: ParameterItem,
       entryIndex: number,
     ) => {
-      if (isItemDensityPending(petition, item) || pendingAdditionalSample(petition, 'lab') || additionalSampleOpen || submitting) return;
+      if (pendingAdditionalSample(petition, 'lab') || additionalSampleOpen || submitting) return;
       const k = resultKey(item.seq, param._id!);
       const current = getEntryValues({ entries: entriesByKey[k] }, param);
       const trimmed = current.filter((_, i) => i !== entryIndex);
@@ -1106,7 +1106,7 @@ export default function LabTestingDetailPage() {
         toast.error('ลบรายการไม่สำเร็จ');
       }
     },
-    [user, entriesByKey, id, loadResults, autosaves, additionalSampleOpen, submitting, isItemDensityPending],
+    [user, entriesByKey, id, loadResults, autosaves, additionalSampleOpen, submitting],
   );
 
   if (petitionLoading && !petition) {
@@ -1661,7 +1661,7 @@ export default function LabTestingDetailPage() {
           <Alert>
             <AlertCircle className="h-4 w-4" />
             <AlertDescription className="flex flex-wrap items-center gap-2">
-              รอ QC เลือกและบันทึกค่าถพ. ก่อน จึงจะกรอกผล Lab ได้
+              ยังไม่มีค่า ถพ. จาก QC — กรอกและบันทึกร่างได้ แต่ยังส่งผลหรือพิมพ์ใบคำนวณไม่ได้
               <Button type="button" variant="outline" size="sm" onClick={() => void loadResults(petition._id)}>
                 ตรวจค่าอีกครั้ง
               </Button>
@@ -1868,7 +1868,7 @@ export default function LabTestingDetailPage() {
                             )}
                           </div>
                           {(() => {
-                            const fieldDisabled = isLocked || isItemDensityPending(petition, item) || !canEditItem(item) || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
+                            const fieldDisabled = isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
 
                             // Render a single editable render-unit. `srcValues` is the
                             // value-object to read/display from; `onUnitChange` persists a
@@ -2414,7 +2414,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                           })()}
                           <ParameterRemarkField
                             value={remarkOf(item, param)}
-                            disabled={isLocked || isItemDensityPending(petition, item) || !canEditItem(item) || viewOnly || isSlipSaved(item) || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey}
+                            disabled={isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey}
                             onSave={(remark) => saveRemark(item, param, remark)}
                           />
                         </div>

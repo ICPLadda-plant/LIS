@@ -71,10 +71,10 @@ export function sgPairedLabItems<T extends PairItem>(item: T, items: T[]): T[] {
   return items.filter((other) => sgSourceItem(other, items) === item);
 }
 
-/** ตัวอย่างกลุ่มน้ำที่ QC ต้องยืนยันค่า ถพ. ก่อนส่งให้ Lab: รายการเดียวส่งทั้งคู่ หรือแยกรายการ QC / Lab (ส่ง items ของคำร้องมาด้วย) */
+/** ตัวอย่างกลุ่มน้ำฝั่ง QC ยืนยันได้จากใบนำส่งที่รับมา; รายการ Lab-only อาศัยคู่ QC ของตัวอย่างเดียวกัน */
 export function itemNeedsSgConfirmation(item: PairItem | null | undefined, items: PairItem[] = []): boolean {
   if (!item || !isWaterFormulationItem(item)) return false;
-  if (shouldSendItemToLab(item) && shouldSendItemToQc(item)) return true;
+  if (shouldSendItemToQc(item)) return true;
   return Boolean(sgSourceItem(item, items)) || sgPairedLabItems(item, items).length > 0;
 }
 

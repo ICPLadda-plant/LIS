@@ -43,9 +43,9 @@ describe("sgConfirmation", () => {
     expect(isWaterFormulationItem({ commonName: "FIPRONIL 0.3% GR", formulation: "W/V" })).toBe(false);
   });
 
-  it("needs confirmation only for water samples sent to both QC and Lab", () => {
+  it("lets QC confirm every water sample routed to QC", () => {
     expect(itemNeedsSgConfirmation(waterItem)).toBe(true);
-    expect(itemNeedsSgConfirmation({ ...waterItem, sendToLab: false })).toBe(false);
+    expect(itemNeedsSgConfirmation({ ...waterItem, sendToLab: false })).toBe(true);
     expect(itemNeedsSgConfirmation({ ...waterItem, sendToQc: false })).toBe(false);
   });
 
@@ -55,10 +55,10 @@ describe("sgConfirmation", () => {
     expect(itemNeedsSgConfirmation(qc, [qc, lab])).toBe(true);
     expect(itemNeedsSgConfirmation(lab, [qc, lab])).toBe(true);
     expect(sgPairedLabItems(qc, [qc, lab])).toEqual([lab]);
-    // ไม่มีคู่ / ไม่ใช่ยาน้ำ / batch ต่าง → เหมือนเดิม
-    expect(itemNeedsSgConfirmation(qc, [qc])).toBe(false);
+    // QC ยืนยันค่าของใบนำส่งที่รับมาได้ โดยไม่ต้องรอคู่ Lab ใน Petition
+    expect(itemNeedsSgConfirmation(qc, [qc])).toBe(true);
     expect(itemNeedsSgConfirmation({ ...qc, commonName: "THIAMETHOXAM 25% WG" }, [{ ...qc, commonName: "THIAMETHOXAM 25% WG" }, { ...lab, commonName: "THIAMETHOXAM 25% WG" }])).toBe(false);
-    expect(itemNeedsSgConfirmation(qc, [qc, { ...lab, batchNo: "OTHER" }])).toBe(false);
+    expect(itemNeedsSgConfirmation(qc, [qc, { ...lab, batchNo: "OTHER" }])).toBe(true);
   });
 
   it("pairs split items by labelGroup first (บน/ล่าง same batch)", () => {
