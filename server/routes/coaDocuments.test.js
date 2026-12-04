@@ -551,16 +551,16 @@ test('externalCoaRowsToDocuments keeps duplicate SO lines when shipment dates di
   assert.equal(new Set(docs.map((doc) => doc._id)).size, 2);
 });
 
-test('externalCoaRowsToDocuments applies the confirmed label production date', () => {
+test('externalCoaRowsToDocuments keeps the production date supplied by ERP', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110076', Line: 10000, ItemNo: 'FC-HODEN-250X24',
     ProductionDate: '2026-11-12', remark: 'COA',
   }]);
 
-  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-16');
+  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-12');
 });
 
-test('ERP enrichment applies one confirmed label date to every requested Batch', () => {
+test('ERP enrichment keeps each requested Batch production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
     TradeName: 'ฟีโฟร์ 50', CommonName: 'PROFENOFOS 50% W/V EC', remark: 'COA',
@@ -582,7 +582,7 @@ test('ERP enrichment applies one confirmed label date to every requested Batch',
 
   assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), ['017', '018']);
   assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
-    '2026-11-26', '2026-11-26',
+    '2026-11-23', '2026-11-23',
   ]);
 });
 
@@ -747,17 +747,17 @@ test('ERP request list never shows an MF date without its Batch', () => {
   assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
 });
 
-test('externalCoaRowsToDocuments applies the confirmed Lot Description Batch and production date', () => {
+test('externalCoaRowsToDocuments does not inject a manual Batch or production date', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',
     ProductionDate: '2026-11-17', remark: 'COA',
   }]);
 
-  assert.equal(doc.sampleSnapshots[0].batchNo, '2026082601');
-  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-20');
+  assert.equal(doc.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-17');
 });
 
-test('ERP enrichment keeps the label withdrawal date instead of replacing it with the MF date', () => {
+test('ERP enrichment uses the MF date when ERP has no Batch source', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',
     ProductionDate: '2026-11-17', remark: 'COA',
@@ -772,8 +772,8 @@ test('ERP enrichment keeps the label withdrawal date instead of replacing it wit
     }],
   });
 
-  assert.equal(enriched.sampleSnapshots[0].batchNo, '2026082601');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-20');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
 });
 
 test('externalCoaRowsToDocuments keeps separate requests when the outstanding quantity changes', () => {
@@ -828,6 +828,18 @@ test('ERP COA groups many Batches on one production date and splits one Batch ac
   ]);
   assert.deepEqual(grouped.map((doc) => doc.sampleSnapshots[0].productionDate), ['2025-08-26', '2026-09-01']);
   assert.ok(grouped.every((doc) => doc.externalRequestId === 'external-coa-request-SO1-group'));
+});
+
+test('ERP COA removes duplicate Batch and production-date pairs from repeated SO lines', () => {
+  const [doc] = router.dedupeExternalCoaSamples([{
+    sampleSnapshots: [
+      { itemSeq: 10000, sampleId: 'ITEM-A', batchNo: 'BATCH-1', productionDate: '2026-12-01' },
+      { itemSeq: 20000, sampleId: 'ITEM-A', batchNo: 'BATCH-1', productionDate: '2026-12-01' },
+      { itemSeq: 20001, sampleId: 'ITEM-A', batchNo: 'BATCH-2', productionDate: '2026-12-01' },
+    ],
+  }]);
+
+  assert.deepEqual(doc.sampleSnapshots.map((sample) => sample.batchNo), ['BATCH-1', 'BATCH-2']);
 });
 
 test('attachDensityToExternalCoaDocuments adds averaged valid Density for the resolved Batch', () => {
@@ -2434,23 +2446,6 @@ test('COA requests are ordered by nearest shipment date first', () => {
   ]);
 
   assert.deepEqual(rows.map((row) => row._id), ['first', 'later', 'no-shipment']);
-});
-
-test('ERP request is hidden when every matching inventory Lot has zero balance', () => {
-  const source = {
-    selectedItemSeqs: [10000],
-    externalCoaRequest: { itemNo: 'FG-EMPTY' },
-    sampleSnapshots: [{ itemSeq: 10000, sampleId: 'FG-EMPTY', commonName: 'PRODUCT A' }],
-  };
-
-  assert.equal(router.hasAvailableInventory(source, {
-    stockRows: [{ item_no: 'FG-EMPTY', lot_no: 'LOT-0', stock_qty: 0 }],
-    mfRows: [],
-  }), false);
-  assert.equal(router.hasAvailableInventory(source, {
-    stockRows: [{ item_no: 'FG-EMPTY', lot_no: 'LOT-1', stock_qty: 1 }],
-    mfRows: [],
-  }), true);
 });
 
 test('Density sync fills every Batch in a grouped ERP request', () => {

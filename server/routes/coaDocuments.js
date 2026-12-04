@@ -62,15 +62,6 @@ const COA_REQUESTS_WEBHOOK_TIMEOUT_MS = Number(process.env.COA_REQUESTS_WEBHOOK_
 const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
-// ponytail: ERP COA webhook has no label production date; remove this correction when ERP exposes that field.
-const EXTERNAL_LABEL_PRODUCTION_DATES = new Map([
-  ['SO26100219:10000', '2026-11-26'],
-  ['SO26110076:10000', '2026-11-16'],
-  ['SO26110144:10000', '2026-11-20'],
-]);
-const EXTERNAL_LABEL_BATCHES = new Map([
-  ['SO26110144:10000', '2026082601'],
-]);
 
 function objectId(id) {
   if (!mongoose.Types.ObjectId.isValid(id)) throw new Error('Invalid id');
@@ -469,13 +460,10 @@ function externalCoaRowToDocument(row) {
   const itemNo = firstExternalValue(row, ['ItemNo']);
   const tradeName = firstExternalValue(row, ['TradeName']);
   const commonName = firstExternalValue(row, ['CommonName']);
-  const externalLabelKey = `${saleOrderNo}:${itemSeq}`;
-  const batchNo = EXTERNAL_LABEL_BATCHES.get(externalLabelKey)
-    || firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
+  const batchNo = firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
   const lotDescription = externalCoaLotDescription(row);
   const lotNo = firstExternalValue(row, ['LotNo', 'Lot No.', 'lot_no', 'Lot']) || lotDescription;
-  const productionDate = EXTERNAL_LABEL_PRODUCTION_DATES.get(externalLabelKey)
-    || externalCoaProductionDate(row)
+  const productionDate = externalCoaProductionDate(row)
     || lotSnapshot(lotNo).productionDate
     || lotSnapshot(lotDescription).productionDate
     || '';
@@ -608,6 +596,20 @@ function groupExternalCoaDocumentsByProductionDate(documents) {
   });
 }
 
+function dedupeExternalCoaSamples(documents) {
+  return (documents || []).map((doc) => {
+    const seen = new Set();
+    const sampleSnapshots = (doc.sampleSnapshots || []).filter((sample) => {
+      const key = [sample.sampleId, sample.batchNo || sample.lotNo, normalizeIsoDate(sample.productionDate)]
+        .map((value) => manualText(value).toLowerCase()).join('\u0000');
+      if (!sample.batchNo || seen.has(key)) return !sample.batchNo;
+      seen.add(key);
+      return true;
+    });
+    return sampleSnapshots.length === doc.sampleSnapshots?.length ? doc : { ...doc, sampleSnapshots };
+  });
+}
+
 function refreshPersistedBatchDate(sample, petitions) {
   const batchNo = manualText(sample.batchNo || sample.lotNo);
   if (!batchNo) return sample;
@@ -652,9 +654,6 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
         const sourceData = sampleFromSources(requestSource, stockRows, mfRows, requestMatch?.item);
         const resolved = sourceData.sample;
-        const confirmedLabelDate = EXTERNAL_LABEL_PRODUCTION_DATES.get(
-          `${source.externalCoaRequest?.saleOrderNo}:${sample.itemSeq}`,
-        );
         const explicitInventoryBatches = sourceData.stockCandidates
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productDate)
           .filter((candidate, index, rows) => rows.findIndex((row) => (
@@ -693,7 +692,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
             productionDate: batchNo
               ? inventoryBatch
                 ? batch.productionDate
-                : confirmedLabelDate || resolved.productionDate || batch.productionDate || sample.productionDate || requestedInventoryDate
+                : batch.productionDate || resolved.productionDate || sample.productionDate || requestedInventoryDate
               : undefined,
           };
         });
@@ -725,22 +724,6 @@ function attachDensityToExternalCoaDocuments(documents, densityRows = []) {
       ],
     };
   });
-}
-
-function hasAvailableInventory(source, references = {}) {
-  const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
-  if (!stockRows.length) return true;
-  const available = (source.sampleSnapshots || []).some((sample) => {
-    const sampleSource = {
-      ...source,
-      selectedItemSeqs: [sample.itemSeq],
-      sampleSnapshots: [sample],
-      externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId },
-    };
-    return sampleFromSources(sampleSource, stockRows, references.mfRows || []).stockCandidates.length > 0;
-  });
-  source.externalCoaRequest = { ...source.externalCoaRequest, hasInventory: available };
-  return available;
 }
 
 function enrichExternalCoaDocumentsWithHistory(documents, historyDocuments) {
@@ -1200,9 +1183,11 @@ router.get('/', async (req, res) => {
         status: { $nin: ['cancelled', 'superseded', 'rejected'] },
       }).sort({ updatedAt: -1 }).limit(500).lean()
       : [];
-    const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(enrichExternalCoaDocumentsWithHistory(
-      enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
-      externalCoaHistory,
+    const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(dedupeExternalCoaSamples(
+      enrichExternalCoaDocumentsWithHistory(
+        enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
+        externalCoaHistory,
+      ),
     ));
     const enrichedExternalRows = await enrichExternalCoaDocumentsWithDensity(externalRowsWithCurrentBatch).catch((error) => {
       console.warn('[coa-documents] Density sync failed:', error.message);
@@ -1220,7 +1205,6 @@ router.get('/', async (req, res) => {
         ...documents,
         ...requestedRows,
         ...filterExternalCoaDocuments(enrichedExternalRows, req.query)
-          .filter((row) => hasAvailableInventory(row, erpReferences))
           .filter((row) => !dismissedExternalIds.has(row._id))
           .filter((row) => !linkedExternalRequests.some((doc) => externalRequestMatchesDocument(doc, row))),
       ]),
@@ -2025,9 +2009,9 @@ module.exports.actorFromRequest = actorFromRequest;
 module.exports.withCoaTransaction = withCoaTransaction;
 module.exports.externalCoaRowsToDocuments = externalCoaRowsToDocuments;
 module.exports.groupExternalCoaDocumentsByProductionDate = groupExternalCoaDocumentsByProductionDate;
+module.exports.dedupeExternalCoaSamples = dedupeExternalCoaSamples;
 module.exports.enrichExternalCoaDocumentsWithErpLots = enrichExternalCoaDocumentsWithErpLots;
 module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaDocuments;
-module.exports.hasAvailableInventory = hasAvailableInventory;
 module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocumentsWithHistory;
 module.exports.productionPetitionMatchClausesForExternalRows = productionPetitionMatchClausesForExternalRows;
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;
