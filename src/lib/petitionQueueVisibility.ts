@@ -3,7 +3,7 @@ import { isLabRecheckPending, labReceivedAt, qcReceivedAt } from './receiveStatu
 import { hasLabTrack, requiresQcTrack } from './petitionRouting';
 import { isLabAwaitingSgConfirmation } from './sgConfirmation';
 import { itemSampleLabelNumbers, sampleLabelGroupKey } from './petitionSampler';
-import { hasPartialLabelReceipt } from './labelReceipt';
+import { hasPartialLabelReceipt, labelGroupNote } from './labelReceipt';
 
 const OPEN_TESTING_STATUSES: readonly Petition['status'][] = ['sampleSent', 'pendingReview', 'inProgress'];
 
@@ -94,7 +94,7 @@ export function isSendDateReached(petition: Petition, now: Date = new Date()): b
   return !day || day <= bangkokDayKey(now);
 }
 
-export type SendDayPetition = Petition & { sendDayKey?: string; labLabelKey?: string; qcSlipKey?: string; qcSlipLabel?: string };
+export type SendDayPetition = Petition & { sendDayKey?: string; labLabelKey?: string; labGroupKey?: string; qcSlipKey?: string; qcSlipLabel?: string };
 
 /**
  * แยกคำร้องเป็นหลาย card ตามวันที่ส่งตัวอย่าง: ตัวอย่างที่ส่งวันเดียวกันรวมใน card เดียว
@@ -130,23 +130,40 @@ export function formatSendDayKey(day: string): string {
 export function splitPetitionBySendDayAndLabLabel(petition: Petition): SendDayPetition[] {
   return splitPetitionBySendDay(petition).flatMap((card) => {
     const items = card.items ?? [];
-    const byLabel = new Map<string, typeof items>();
+    const labelOf = (item: (typeof items)[number]) => itemSampleLabelNumbers(petition, item, ['lab'])[0] ?? '';
+    // คำขอเก่าที่แยกชุดตามหมายเหตุ (labelGroup) แต่ใช้เลข L เดิมร่วมกัน → แยกการ์ดตามกลุ่ม และต่อท้ายหมายเหตุ เช่น "L179/69 (ตัวอย่างบน)"
+    const groupsByLabel = new Map<string, Set<string>>();
     items.forEach((item) => {
-      const label = itemSampleLabelNumbers(petition, item, ['lab'])[0] ?? '';
-      byLabel.set(label, [...(byLabel.get(label) ?? []), item]);
+      const label = labelOf(item);
+      if (label) groupsByLabel.set(label, (groupsByLabel.get(label) ?? new Set()).add(sampleLabelGroupKey(item)));
+    });
+    const byLabel = new Map<string, { items: typeof items; groupKey?: string }>();
+    items.forEach((item) => {
+      const label = labelOf(item);
+      const shared = label && (groupsByLabel.get(label)?.size ?? 0) > 1;
+      const groupKey = shared ? sampleLabelGroupKey(item) : undefined;
+      const note = groupKey ? labelGroupNote(petition, groupKey) : '';
+      const key = groupKey ? `${label} (${note || groupKey})` : label;
+      const entry = byLabel.get(key) ?? { items: [], groupKey };
+      entry.items.push(item);
+      byLabel.set(key, entry);
     });
     const labels = [...byLabel.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     // การ์ดที่แยกตามวันแล้วเหลือเลข L เดียว ต้องจำเลข L ไว้ด้วย ไม่งั้นกดเข้าไปจะเปิดรายการแรกของคำร้อง (คนละใบ)
-    if (labels.length <= 1) return [labels[0] && card.sendDayKey ? { ...card, labLabelKey: labels[0] } : card];
-    const unlabeled = byLabel.get('') ?? [];
+    if (labels.length <= 1) return [labels[0] && card.sendDayKey ? { ...card, labLabelKey: labels[0], ...groupField(byLabel.get(labels[0])!.groupKey) } : card];
+    const unlabeled = byLabel.get('')?.items ?? [];
     return labels.map((label, index) => ({
       ...card,
-      items: index === 0 ? [...unlabeled, ...byLabel.get(label)!].sort((a, b) => a.seq - b.seq) : byLabel.get(label)!,
+      items: index === 0 ? [...unlabeled, ...byLabel.get(label)!.items].sort((a, b) => a.seq - b.seq) : byLabel.get(label)!.items,
       labLabelKey: label,
+      ...groupField(byLabel.get(label)!.groupKey),
     }));
   });
 }
 
+function groupField(groupKey: string | undefined) {
+  return groupKey ? { labGroupKey: groupKey } : {};
+}
 
 /** กุญแจใบนำส่ง P ของรายการ (batch|ส่วน) — '' เมื่อคำร้องไม่มีเลขกลุ่ม หรือกลุ่มนั้นไม่มีเลข P */
 export function qcSlipKeyOf(petition: Pick<Petition, 'sampleLabelNumbers'>, item: Petition['items'][number]): string {

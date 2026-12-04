@@ -686,7 +686,7 @@ export default function LabTestingPage() {
             variant={isCardLabSaved(p) ? 'secondary' : 'primary'}
             onClick={(e) => {
               e.stopPropagation();
-              navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
+              navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey, labGroup: p.labGroupKey } });
             }}
           >
             {isCardLabSaved(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
@@ -904,11 +904,11 @@ export default function LabTestingPage() {
         <ResponsiveDataTable
           columns={columns}
           data={petitions}
-          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}:${p.labLabelKey ?? ''}`}
+          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}:${p.labLabelKey ?? ''}:${p.labGroupKey ?? ''}`}
           isLoading={loading || !parametersLoaded}
           rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
           onRowClick={(p) => {
-            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
+            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey, labGroup: p.labGroupKey } });
           }}
           emptyTitle="ไม่มีคำร้อง Lab ที่รอตรวจ"
         />

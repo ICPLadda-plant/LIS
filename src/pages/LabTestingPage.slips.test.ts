@@ -43,4 +43,43 @@ describe('splitPetitionBySendDayAndLabLabel', () => {
     const cards = splitPetitionBySendDayAndLabLabel(p);
     expect(cards.map((c) => [c.labLabelKey, c.items.map((i) => i.seq)])).toEqual([['L174/69', [1]], ['L175/69', [3]]]);
   });
+  it('labelGroup ต่างกัน (ตัวอย่างบน/ล่าง) แต่ใช้เลข L เดิมร่วมกัน → แยก 2 การ์ด', async () => {
+    const { splitPetitionBySendDayAndLabLabel } = await import('@/lib/petitionQueueVisibility');
+    const p = {
+      _id: 'p', items: [
+        { seq: 1, batchNo: 'B-1', labelGroup: '1', note: 'ตัวอย่างบน', labelSampledDate: '2026-12-03', sendToLab: true },
+        { seq: 2, batchNo: 'B-1', labelGroup: '2', note: 'ตัวอย่างล่าง', labelSampledDate: '2026-12-03', sendToLab: true },
+      ],
+      sampleLabelNumbers: { year: 2569, lab: 'L179', groups: [{ key: 'B-1||#1', lab: 'L179' }, { key: 'B-1||#2', lab: 'L179' }] },
+    } as unknown as Petition;
+    const cards = splitPetitionBySendDayAndLabLabel(p);
+    expect(cards.map((c) => [c.labGroupKey, c.items.map((i) => i.seq)])).toEqual([['B-1||#1', [1]], ['B-1||#2', [2]]]);
+    expect(cards.every((c) => c.labLabelKey?.startsWith('L179/69 ('))).toBe(true);
+    expect(new Set(cards.map((c) => c.labLabelKey)).size).toBe(2);
+  });
+  it('ไม่มี labelGroup และเลข L เดียว → การ์ดเดียวเหมือนเดิม', async () => {
+    const { splitPetitionBySendDayAndLabLabel } = await import('@/lib/petitionQueueVisibility');
+    const p = {
+      _id: 'p', items: [
+        { seq: 1, batchNo: 'B-1', labelSampledDate: '2026-12-03', sendToLab: true },
+        { seq: 2, batchNo: 'B-1', labelSampledDate: '2026-12-03', sendToLab: true },
+      ],
+      sampleLabelNumbers: { year: 2569, lab: 'L180', groups: [{ key: 'B-1|', lab: 'L180' }] },
+    } as unknown as Petition;
+    const cards = splitPetitionBySendDayAndLabLabel(p);
+    expect(cards.map((c) => [c.labGroupKey, c.items.map((i) => i.seq)])).toEqual([[undefined, [1, 2]]]);
+
+  });
+  it('labelGroup ต่างกันและเลข L ต่างกันจริง → แยกตามเลข L เหมือนเดิม (ไม่ต่อท้ายหมายเหตุ)', async () => {
+    const { splitPetitionBySendDayAndLabLabel } = await import('@/lib/petitionQueueVisibility');
+    const p = {
+      _id: 'p', items: [
+        { seq: 1, batchNo: 'B-1', labelGroup: '1', note: 'ตัวอย่างบน', labelSampledDate: '2026-12-03', sendToLab: true },
+        { seq: 2, batchNo: 'B-1', labelGroup: '2', note: 'ตัวอย่างล่าง', labelSampledDate: '2026-12-03', sendToLab: true },
+      ],
+      sampleLabelNumbers: { year: 2569, lab: 'L181', groups: [{ key: 'B-1||#1', lab: 'L181' }, { key: 'B-1||#2', lab: 'L182' }] },
+    } as unknown as Petition;
+    const cards = splitPetitionBySendDayAndLabLabel(p);
+    expect(cards.map((c) => [c.labLabelKey, c.labGroupKey, c.items.map((i) => i.seq)])).toEqual([['L181/69', undefined, [1]], ['L182/69', undefined, [2]]]);
+  });
 });

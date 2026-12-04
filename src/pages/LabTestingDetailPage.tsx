@@ -1,4 +1,4 @@
-import { itemSampleLabelNumbers, itemSubmissionNoText } from '@/lib/petitionSampler';
+import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -672,6 +672,8 @@ export default function LabTestingDetailPage() {
   const routedPetition = (location.state as { petition?: Petition } | null)?.petition;
   // เปิดจากการ์ด/แถบสลับไปของใบนำส่งไหน (เช่น L154/69) ให้แสดงใบนั้น
   const routedLabLabel = (location.state as { labLabel?: string } | null)?.labLabel;
+  // การ์ดที่แยกตามกลุ่มหมายเหตุ (เลข L ร่วมกัน) ส่ง group key มาด้วย
+  const routedLabGroup = (location.state as { labGroup?: string } | null)?.labGroup;
   const currentPetition = fetchedPetition ?? (routedPetition?._id === id ? routedPetition : null);
   const petition = requestedPetition && requestedPetition._id === currentPetition?._id
     && Date.parse(requestedPetition.updatedAt) >= Date.parse(currentPetition.updatedAt)
@@ -1372,9 +1374,9 @@ export default function LabTestingDetailPage() {
   const multiSlip = new Set(routedLabBatchItems.map(slipOf)).size > 1;
   // เปิดหน้าครั้งแรกไปที่รายการที่ผู้ใช้เป็นผู้รับ (เช่น รัตเปิดแล้วเห็น L154 ของตัวเองก่อน)
   const defaultLabItem = visibleLabItems.find(canEditItem) ?? visibleLabItems[0];
-  const routedLabItem = routedLabLabel
+  const routedLabItem = (routedLabGroup ? visibleLabItems.find((it) => sampleLabelGroupKey(it) === routedLabGroup) : undefined) ?? (routedLabLabel
     ? visibleLabItems.find((it) => slipOf(it) === routedLabLabel || itemSampleLabelNumbers(petition, it, ['lab']).includes(routedLabLabel))
-    : undefined;
+    : undefined);
   const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? routedLabItem ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
