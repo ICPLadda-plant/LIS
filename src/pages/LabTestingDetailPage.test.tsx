@@ -128,6 +128,7 @@ const researchFixtures = vi.hoisted(() => {
 const mockState = vi.hoisted(() => ({
   activeFixtures: fixtures,
   parametersError: false,
+  includeActivePetitionInWorklist: false,
 }));
 
 vi.mock("react-router-dom", () => ({
@@ -180,7 +181,11 @@ vi.mock("@/hooks/useItemGroupMembership", () => ({
 
 vi.mock("@/hooks/usePetition", () => ({
   usePetition: () => ({ data: mockState.activeFixtures.petition, loading: false, error: null }),
-  usePetitionList: () => ({ data: { items: [] }, loading: false, error: null }),
+  usePetitionList: () => ({
+    data: { items: mockState.includeActivePetitionInWorklist ? [mockState.activeFixtures.petition] : [] },
+    loading: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -212,6 +217,7 @@ describe("LabTestingDetailPage", () => {
     mockAuthRoles.roles = ["admin"];
     mockState.activeFixtures = fixtures;
     mockState.parametersError = false;
+    mockState.includeActivePetitionInWorklist = false;
     mockSaveQCResult.mockReset();
     mockSaveQCResult.mockResolvedValue({});
   });
@@ -582,9 +588,10 @@ describe("LabTestingDetailPage", () => {
     expect(await screen.findByDisplayValue("15.64")).toBeInTheDocument();
   });
 
-  // ตามที่เกิดกับ P-2612-0034: batch 059 (L205) รับแล้ว QC บันทึก ถพ. แล้ว ส่วน batch 060 (L206) ยังไม่ส่ง/ยังไม่มี ถพ.
-  // รายการของใบนำส่งที่ยังไม่รับต้องไม่ทำให้ใบที่รับแล้วถูกล็อก "รอ QC เลือกและบันทึกค่าถพ."
-  it("does not lock a received slip because another, not-yet-received slip has no density", async () => {
+  // ตามที่เกิดกับ P-2612-0034: รับ L205 และ L206 แล้ว แต่ QC บันทึก ถพ. ให้ L205 เพียงใบเดียว
+  // การล็อกต้องแยกตามใบนำส่ง ไม่ใช่ล็อกรวมทั้ง Petition
+  it("locks density per received slip instead of the whole petition", async () => {
+    mockState.includeActivePetitionInWorklist = true;
     const base = {
       ...fixtures.petition.items[0],
       sampleName: "GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)",
@@ -607,12 +614,14 @@ describe("LabTestingDetailPage", () => {
         labelReceipts: [
           { key: "26S-GLY48-059|", side: "qc", receivedAt: "2026-12-04T06:38:45.071Z" },
           { key: "26S-GLY48-059|", side: "lab", receivedAt: "2026-12-04T06:52:21.964Z" },
+          { key: "26S-GLY48-060|", side: "qc", receivedAt: "2026-12-04T07:01:00.000Z" },
+          { key: "26S-GLY48-060|", side: "lab", receivedAt: "2026-12-04T07:02:00.000Z" },
         ],
         items: [
-          { ...base, seq: 1, batchNo: "26S-GLY48-059", sendToQc: true, sendToLab: false },
-          { ...base, seq: 2, batchNo: "26S-GLY48-059", sendToQc: false, sendToLab: true },
-          { ...base, seq: 3, batchNo: "26S-GLY48-060", sendToQc: true, sendToLab: false },
-          { ...base, seq: 4, batchNo: "26S-GLY48-060", sendToQc: false, sendToLab: true },
+          { ...base, seq: 1, sampleId: "sample-059", batchNo: "26S-GLY48-059", sendToQc: true, sendToLab: false },
+          { ...base, seq: 2, sampleId: "sample-059", batchNo: "26S-GLY48-059", sendToQc: false, sendToLab: true },
+          { ...base, seq: 3, sampleId: "sample-060", batchNo: "26S-GLY48-060", sendToQc: true, sendToLab: false },
+          { ...base, seq: 4, sampleId: "sample-060", batchNo: "26S-GLY48-060", sendToQc: false, sendToLab: true },
         ],
       } as unknown as typeof fixtures.petition,
       parameters: [
@@ -627,6 +636,10 @@ describe("LabTestingDetailPage", () => {
     await screen.findByText("Area Inj.1");
     await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeEnabled());
     expect(screen.queryByText(/รอ QC เลือกและบันทึกค่าถพ/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "L206/69" }));
+    await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeDisabled());
+    expect(screen.getByText(/รอ QC เลือกและบันทึกค่าถพ/)).toBeInTheDocument();
   });
 
   it("locks Lab inputs until QC selects and saves a density value", async () => {
