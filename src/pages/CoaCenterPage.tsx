@@ -304,7 +304,7 @@ function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
   const attempted = useRef(new Set<string>());
   const running = useRef(false);
   const requests = documents
-    .filter((doc) => isExternalCoaRequestDocument(doc) && doc.externalCoaRequest?.hasInventory === true)
+    .filter(isExternalCoaRequestDocument)
     .sort((left, right) => {
       const leftDate = Date.parse(left.externalCoaRequest?.shipmentDate || "");
       const rightDate = Date.parse(right.externalCoaRequest?.shipmentDate || "");
@@ -329,9 +329,8 @@ function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
 
   useEffect(() => {
     if (running.current) return;
-    for (const request of requests) {
-      const id = request._id;
-      if (attempted.current.has(id)) continue;
+    const completeRequests = requests.flatMap((request) => {
+      if (attempted.current.has(request._id)) return [];
       const data = targets.flatMap((target, index) => {
         if (target.request._id !== request._id || !lookups[index].data) return [];
         const lookup = lookups[index].data as CoaErpAutofill;
@@ -341,22 +340,31 @@ function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
           results: lookup.results.map((result) => ({ ...result, itemSeq: target.sample.itemSeq })),
         }];
       });
-      if (data.length !== request.sampleSnapshots.length || !data.every(completeErpAutofill)) continue;
-      attempted.current.add(id);
-      running.current = true;
-      void api.createErpManualCoaDocument({
-        externalRequestId: request._id,
-        samples: data.map((entry) => entry.sample),
-        results: data.flatMap((entry) => entry.results),
-        remark: "สร้างอัตโนมัติจากข้อมูล ERP, Stock และผลวิเคราะห์ LIS ที่ครบถ้วน",
-        _user: actor,
-      }).then((created) => api.submitCoaDocument(created._id, { _user: actor }))
-        .then((submitted) => api.approveCoaDocument(submitted._id, { _user: actor }))
-        .then(onCreated)
-        .catch(() => attempted.current.delete(id))
-        .finally(() => { running.current = false; });
-      break;
-    }
+      return data.length === request.sampleSnapshots.length && data.every(completeErpAutofill)
+        ? [{ request, data }]
+        : [];
+    });
+    if (!completeRequests.length) return;
+    running.current = true;
+    void (async () => {
+      for (const { request, data } of completeRequests) {
+        attempted.current.add(request._id);
+        try {
+          const created = await api.createErpManualCoaDocument({
+            externalRequestId: request._id,
+            samples: data.map((entry) => entry.sample),
+            results: data.flatMap((entry) => entry.results),
+            autoAssignNumber: true,
+            remark: "สร้างอัตโนมัติจากข้อมูล ERP, Stock และผลวิเคราะห์ LIS ที่ครบถ้วน",
+            _user: actor,
+          });
+          onCreated(created);
+        } catch {
+          attempted.current.delete(request._id);
+        }
+      }
+      running.current = false;
+    })();
   }, [actor, lookups, onCreated, requests, targets]);
 
   return null;

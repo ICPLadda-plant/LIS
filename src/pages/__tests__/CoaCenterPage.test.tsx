@@ -559,7 +559,7 @@ describe("CoaCenterPage", () => {
     expect(screen.getByLabelText("Lot No.")).toHaveValue("26S-PCB25-480-091069");
   });
 
-  it("creates and numbers complete ERP COAs by shipment date", async () => {
+  it("creates numbered ERP drafts by shipment date for QC review", async () => {
     const request = (id: string, shipmentDate: string, batchNo: string) => ({
       _id: id, coaNo: null, coaYear: 2026, revision: 0, status: "requested" as const,
       petitionId: id, petitionNoSnapshot: id, selectedItemSeqs: [10000],
@@ -596,9 +596,12 @@ describe("CoaCenterPage", () => {
 
     renderPage();
 
-    await waitFor(() => expect(api.approveCoaDocument).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(api.createErpManualCoaDocument).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.map(([body]) => body.externalRequestId))
       .toEqual(["first", "later"]);
+    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.every(([body]) => body.autoAssignNumber === true)).toBe(true);
+    expect(api.submitCoaDocument).not.toHaveBeenCalled();
+    expect(api.approveCoaDocument).not.toHaveBeenCalled();
   });
 
   it("keeps the averaged AI visible when an older batch lookup finishes late", async () => {

@@ -1238,8 +1238,10 @@ router.post('/erp-manual', async (req, res) => {
     const source = requests.find((row) => row._id === baseExternalRequestId(req.body.externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
     const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
+    const number = req.body.autoAssignNumber === true ? await nextCoaNumber() : {};
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
+        ...number,
         sourceType: 'erpManual', externalRequestId: req.body.externalRequestId,
         externalCoaRequest: source.externalCoaRequest,
         petitionNoSnapshot: source.petitionNoSnapshot,
