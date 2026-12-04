@@ -51,9 +51,54 @@ function normalizeSamplePart(part) {
 }
 
 // กุญแจกลุ่มเลขป้าย (mirror src/lib/petitionSampler.ts sampleLabelGroupKey)
+// labelGroup = ตัวอย่างคนละชุดใน batch + ส่วนเดียวกัน (เช่น หมายเหตุ "ตัวอย่างบน"/"ตัวอย่างล่าง") → คนละใบนำส่ง
 function sampleLabelGroupKey(item) {
   const batch = String(item?.batchNo ?? '').trim().replace(/\s+/g, ' ').toUpperCase();
-  return `${batch}|${normalizeSamplePart(item?.part)}`;
+  const group = String(item?.labelGroup ?? '').trim();
+  return `${batch}|${normalizeSamplePart(item?.part)}${group ? `|#${group}` : ''}`;
+}
+
+// หมายเหตุจากฝ่ายผลิตของรายการ (ตัดท้าย "| Item: .. | MF: .. | Priority: .." ที่ LIS ต่อให้)
+function productionItemNote(note) {
+  const parts = String(note ?? '').split(' | ').map((part) => part.trim()).filter(Boolean);
+  while (parts.length && /^(Item|MF|Priority): /.test(parts[parts.length - 1])) parts.pop();
+  return parts.join(' | ');
+}
+
+// ผู้ใช้ไม่เลือก "ส่วน" แต่เขียนแยกในหมายเหตุ: batch + ส่วนเดียวกันที่หมายเหตุต่างกัน = คนละชุดตัวอย่าง
+// ตั้ง labelGroup = ลำดับหมายเหตุ (1, 2, ...) ให้ทุกรายการในกลุ่มนั้น; กลุ่มที่หมายเหตุเหมือนกันหมดไม่มี labelGroup (key เดิม)
+// แถว QC กับแถว Lab ที่หมายเหตุเดียวกันยังอยู่ชุดเดียวกัน (ใบ P + ใบ L คู่กันเหมือนเดิม)
+function assignSampleLabelGroups(items) {
+  const buckets = new Map();
+  for (const item of items || []) {
+    const batch = String(item?.batchNo ?? '').trim();
+    if (!batch) continue;
+    const key = sampleLabelGroupKey({ batchNo: batch, part: item.part });
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(item);
+  }
+  const groupOf = new Map();
+  for (const list of buckets.values()) {
+    const notes = [...new Set(list.map((item) => productionItemNote(item.note)))];
+    if (notes.length < 2) continue;
+    for (const item of list) groupOf.set(item, String(notes.indexOf(productionItemNote(item.note)) + 1));
+  }
+  return (items || []).map((item) => {
+    const labelGroup = groupOf.get(item);
+    if (labelGroup) return { ...item, labelGroup };
+    if (item?.labelGroup == null) return item;
+    const { labelGroup: _drop, ...rest } = item;
+    return rest;
+  });
+}
+
+// ใช้ตอนสร้าง/แก้รายการ: คำขอเก่าที่ออกเลขกลุ่มไปแล้วโดยยังไม่มี labelGroup ห้ามเปลี่ยน key (จะได้เลขใหม่)
+// — คำขอเก่าแยกด้วยสคริปต์ย้ายข้อมูลที่คงเลขเดิม (scripts/split-sample-label-groups-by-note.js)
+function withSampleLabelGroups(items, before = null) {
+  const numbered = (before?.sampleLabelNumbers?.groups ?? []).length > 0;
+  const grouped = (before?.items ?? []).some((item) => item?.labelGroup);
+  if (numbered && !grouped) return items;
+  return assignSampleLabelGroups(items);
 }
 
 function printCopies(item) {
@@ -235,9 +280,11 @@ function planLabelDelivery(petition, body = {}) {
     keys = [...new Set(body.labelKeys.map(String))];
   } else if (body.label) {
     const wanted = labelNumber(body.label);
-    const group = wanted && groups.find((entry) => entry.labels.some((label) => labelNumber(label) === wanted));
-    if (!group) return { error: `ไม่พบใบนำส่ง ${body.label} ในคำร้องนี้` };
-    keys = [group.key];
+    // คำขอเก่าที่แยกชุดตามหมายเหตุใช้เลขเดิมร่วมกัน → สแกนเลขนั้นส่งทุกชุดที่ยังค้าง
+    const matched = wanted ? groups.filter((entry) => entry.labels.some((label) => labelNumber(label) === wanted)) : [];
+    if (!matched.length) return { error: `ไม่พบใบนำส่ง ${body.label} ในคำร้องนี้` };
+    const pending = matched.filter((entry) => !isLabelDelivered(petition, entry.key));
+    keys = (pending.length ? pending : matched.slice(0, 1)).map((entry) => entry.key);
   } else if (body.itemSeq != null && body.itemSeq !== '') {
     const item = (petition.items ?? []).find((entry) => Number(entry.seq) === Number(body.itemSeq));
     if (!item) return { error: 'ไม่พบรายการตาม QR บนป้าย' };
@@ -270,4 +317,4 @@ function undeliveredLabelKeys(petition, keys) {
   return keys.filter((key) => groups.some((group) => group.key === key) && !isLabelDelivered(petition, key));
 }
 
-module.exports = { formatSampleLabelNo, sampleLabelSides, sampleLabelGroupKey, sampleLabelGroups, sideLabelGroups, pendingSideLabels, planLabelReceipt, assignMissingSampleLabelNumbers, deliveryLabelGroups, planLabelDelivery, undeliveredLabelKeys };
+module.exports = { formatSampleLabelNo, sampleLabelSides, sampleLabelGroupKey, productionItemNote, assignSampleLabelGroups, withSampleLabelGroups, sampleLabelGroups, sideLabelGroups, pendingSideLabels, planLabelReceipt, assignMissingSampleLabelNumbers, deliveryLabelGroups, planLabelDelivery, undeliveredLabelKeys };

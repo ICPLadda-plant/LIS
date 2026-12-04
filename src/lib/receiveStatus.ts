@@ -110,6 +110,21 @@ export function isLabRecheckPending(
   return new Date(p.labApprovedAt).getTime() < new Date(p.labRecheckRequestedAt).getTime();
 }
 
+/**
+ * Re-check รอบที่ยังเปิดให้หัวหน้าเปลี่ยนผู้รับงานที่เริ่มแล้วได้ — mirror server/lib/petitionEstimate.js isLabRecheckOpenForReassign
+ * สั่งผ่าน /lab-recheck (labRecheckCount > 0), ยังไม่ออกผลรอบใหม่ และยังไม่มีใครกดเริ่มงาน/บันทึกผลหลังเวลาสั่ง Re-check
+ */
+export function isLabRecheckOpenForReassign(
+  p: Pick<Petition, 'labRecheckRequestedAt' | 'labApprovedAt' | 'labCompletedAt' | 'assignedTo' | 'substanceAssignments'> & { status: PetitionStatus; labRecheckCount?: number },
+): boolean {
+  if (!((p.labRecheckCount ?? 0) > 0) || !isLabRecheckPending(p)) return false;
+  const requested = new Date(p.labRecheckRequestedAt as string).getTime();
+  const after = (value?: string | Date | null) => Boolean(value) && new Date(value as string).getTime() >= requested;
+  if (after(p.labCompletedAt)) return false;
+  if (after(p.assignedTo?.acceptedAt)) return false;
+  return !(p.substanceAssignments ?? []).some((e) => after(e.acceptedAt));
+}
+
 export function labAssignBoardStatusBadge(
   p: ReceiveFields & { status: PetitionStatus },
   assigned?: boolean,
@@ -130,6 +145,8 @@ export function labAssignBoardStatusBadge(
 export function qcTrackStatusBadge(p: ReceiveFields & { status: PetitionStatus }): StatusBadge {
   if (!qcReceivedAt(p) && !qcWorkReceived(p)) return waitingReceiveBadge(p, 'qc');
   if (['success', 'approved', 'rejected'].includes(p.status)) return statusBadge(p.status);
+  const qcSlips = (p as { qcCompletedSlips?: Array<{ slip?: string }> }).qcCompletedSlips;
+  if (!p.qcCompletedAt && qcSlips?.length) return toneBadge('warning', `บันทึกแล้ว ${qcSlips.map((s) => s.slip).join(', ')} · รอใบนำส่งที่เหลือ`);
   if (p.status === 'deliveringQC') return statusBadge('pendingReview');
   if (p.qcCompletedAt) return toneBadge('warning', 'รอ Final Result');
   // ค่า config ของ inProgress = "QC กำลังตรวจ" อยู่แล้ว จึงปล่อยผ่านลง statusBadge ได้เลย

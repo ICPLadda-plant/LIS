@@ -21,6 +21,7 @@ import { normalizeRoles } from "@/lib/roles";
 import { isApproverOnly, isLabHeadTested } from "@/lib/labApprover";
 import { formatLabSampleNo, itemSampleLabelNumbers, labLabelNumbersForItems } from "@/lib/petitionSampler";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export const labApprovalItems = (petition: Petition) => {
   const items = (petition.items ?? []).filter((item) => shouldSendItemToLab(item));
   const approved = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs));
@@ -166,7 +167,7 @@ const LabApproval = () => {
         <div className="space-y-2">
           {labApprovalItems(p).map((item) => (
             <div key={item.seq}>
-              <div className="font-medium text-foreground">{item.sampleName || item.commonName || "-"}</div>
+              <div className="font-medium text-foreground">{displayDrugName(item.sampleName || item.commonName || "-")}</div>
               <div className="text-xs text-muted-foreground">Batch: {item.batchNo || "-"}</div>
             </div>
           ))}

@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export type LabCalcStepField = { key: string; label: string; readOnly?: boolean; hint?: string; suffix?: string };
 export type LabCalcStepResult = { label: string; value: string; emphasis?: boolean };
 export type LabCalcStepSample = { name: string; fields: LabCalcStepField[]; results?: LabCalcStepResult[] };
@@ -73,9 +74,9 @@ export function LabCalcSampleStepper({ samples, values, onFieldChange, disabled,
           {settings.map(field)}
         </div>
       )}
-      <Card className="space-y-4 p-4" role="group" aria-label={sample.name + " (" + (current + 1) + " / " + total + ")"}>
+      <Card className="space-y-4 p-4" role="group" aria-label={displayDrugName(sample.name) + " (" + (current + 1) + " / " + total + ")"}>
         <div className="flex items-center justify-between gap-2">
-          <h5 className="text-base font-semibold text-foreground">{sample.name}</h5>
+          <h5 className="text-base font-semibold text-foreground">{displayDrugName(sample.name)}</h5>
           <Badge variant="gray-soft" className="tabular-nums">{current + 1} / {total}</Badge>
         </div>
         <div className="space-y-3">{sample.fields.map(field)}</div>

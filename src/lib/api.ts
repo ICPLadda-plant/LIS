@@ -996,6 +996,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ side, actor, redoExplanation }),
     }),
+  completeQcSlip: (petitionId: string, key: string, actor: string) =>
+    request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/qc-slip-complete`, {
+      method: "POST",
+      body: JSON.stringify({ key, actor }),
+    }),
   completeLabSlip: (petitionId: string, slip: string, itemSeqs: number[], actor: string) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-slip-complete`, {
       method: "POST",
@@ -1050,6 +1055,8 @@ export const api = {
       decision: "approve" | "reject";
       items: { seq: number; abnormal?: boolean }[];
       note?: string;
+      /** ชุดใบนำส่ง (batch|ส่วน) — ต้องระบุเมื่อคำร้องมีหลายชุด */
+      setKey?: string;
     },
   ) =>
     request<import("@/types/petition.types").Petition>(`/approvals/petitions/${petitionId}/items`, {
@@ -1057,9 +1064,10 @@ export const api = {
       body: JSON.stringify(body),
     }),
   // ออก Final Report ของคำร้องที่ผ่านครบทุกรายการแล้ว (Pre Result) — เฉพาะหัวหน้า QC / admin
-  issueFinalReport: (petitionId: string) =>
+  issueFinalReport: (petitionId: string, setKey?: string) =>
     request<import("@/types/petition.types").Petition>(`/approvals/petitions/${petitionId}/final`, {
       method: "POST",
+      ...(setKey === undefined ? {} : { body: JSON.stringify({ setKey }) }),
     }),
   // Dev-only: raw-set petition.status via the gated backend dev endpoint
   // (bypasses business guards; companion fields are NOT touched).

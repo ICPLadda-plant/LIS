@@ -1,5 +1,5 @@
 import { itemSampleLabelNumbers, itemSubmissionNoText } from '@/lib/petitionSampler';
-import { nameWithSamplePart } from '@/lib/samplePart';
+import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -80,6 +80,7 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { aiToleranceCriteriaForCommonName } from '@/lib/aiToleranceCriteria';
+import { displayDrugName } from '@/lib/drugDisplayName';
 import {
   Select,
   SelectContent,
@@ -187,7 +188,10 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
     { step: 1, label: 'Standard', detail: 'r ≥ 0.995', ...check(complete([STANDARD_NO_LABEL, CORRELATION_LABEL]), r == null ? undefined : r >= 0.995) },
     { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(complete(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
     { step: 3, label: 'CCS', detail: ccs.difference != null ? `Diff ${ccs.difference.toFixed(2)}%` : '|Diff| ≤ 10%', ...check(ccs.result !== '', ccs.result === 'Pass') },
-    { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
+    // Control Sample ไม่บังคับกรอก: ว่าง = ข้ามขั้นนี้ (ไม่ค้าง "รอกรอก")
+    control[0] == null
+      ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined }
+      : { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
     { step: 5, label: '% Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
     { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
@@ -1716,7 +1720,12 @@ export default function LabTestingDetailPage() {
             <Card key={item.seq} className="overflow-hidden">
               <CardHeader className="bg-muted pb-3">
                 <CardTitle className="text-[28px] font-bold text-primary flex items-center gap-2 flex-wrap">
-                  <span>รายการที่ {item.seq}: {nameWithSamplePart(item.commonName || item.sampleName || '-', item.part)}</span>
+                  <span>รายการที่ {item.seq}: {displayDrugName(nameWithSamplePart(item.commonName || item.sampleName || '-', item.part))}</span>
+                  {item.labelGroup && productionItemNote(item.note) && (
+                    <Badge variant="yellow-soft" className="font-normal text-xs" title="หมายเหตุจากฝ่ายผลิต">
+                      หมายเหตุ: {productionItemNote(item.note)}
+                    </Badge>
+                  )}
                   {multiSlip && (
                     <Badge variant={isSlipSaved(item) ? 'green-soft' : 'gray-soft'} className="font-normal">
                       ใบนำส่ง {slipOf(item)}{isSlipSaved(item) ? ' · บันทึกผลแล้ว' : ''}

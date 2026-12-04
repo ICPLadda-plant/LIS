@@ -29,6 +29,8 @@ const PetitionItemSchema = new mongoose.Schema(
     part: String,
     // รหัสบรรทัดจาก Production: รหัสต่างกัน = คนละตัวอย่าง (ไม่รวมแถวให้)
     lineRef: String,
+    // ชุดตัวอย่างใน batch + ส่วนเดียวกันที่หมายเหตุต่างกัน (1, 2, ...) — คนละใบนำส่ง (sampleLabelGroupKey)
+    labelGroup: String,
     labelSampledBy: String,
     labelSampledDate: String,
     collectDate: String,
@@ -201,6 +203,11 @@ const PetitionSchema = new mongoose.Schema(
       default: undefined,
     },
     qcCompletedAt: Date,
+    // บันทึกผล QC ทีละใบนำส่ง P ที่รับแล้ว — qcCompletedAt ตั้งเมื่อบันทึกทั้งคำร้อง
+    qcCompletedSlips: {
+      type: [new mongoose.Schema({ key: String, slip: String, itemSeqs: [Number], completedAt: Date, completedBy: String }, { _id: false })],
+      default: undefined,
+    },
     qcCompletedBy: String,
     // คนที่ทำงานฝั่ง QC ของคำขอนี้ (รับตัวอย่าง/บันทึกผล/ยืนยันผล) — ใช้แจ้งเตือน "งานของตัวเอง"
     qcHandlers: {
@@ -341,6 +348,11 @@ const PetitionSchema = new mongoose.Schema(
     rejectedAt: { type: Date, default: null },
     // อนุมัติ/ไม่อนุมัติรายรายการ (ต่อ item.seq ต่อฝั่ง) จากหน้า /qc-approval และการแก้ผลโดยหัวหน้า Lab
     // คำร้องออก Final Result (status approved) อัตโนมัติเมื่อทุกรายการอนุมัติครบทุกฝั่ง — ดู server/lib/itemApprovals.js
+    // ออก Final Result ทีละชุดใบนำส่ง (batch + ส่วน: ใบ P + L) — ชุดสุดท้ายปิดคำร้องเป็น approved
+    finalResultSets: {
+      type: [new mongoose.Schema({ key: String, labels: [String], itemSeqs: [Number], at: Date, by: String, conclusion: String }, { _id: false })],
+      default: undefined,
+    },
     itemApprovals: {
       type: [new mongoose.Schema({
         seq: { type: Number, required: true },
@@ -364,6 +376,8 @@ PetitionSchema.index({ 'additionalSampleRequests.qrCode': 1 }, { sparse: true })
 PetitionSchema.plugin(softDeletePlugin);
 // ล้างผล/ส่งกลับ/ขึ้น phase ใหม่ (labCompletedAt → null) ต้องเริ่มบันทึกรายใบนำส่งใหม่ด้วย
 PetitionSchema.pre('save', function resetLabSlips() {
-  if (this.isModified('labCompletedAt') && !this.labCompletedAt) this.labCompletedSlips = undefined;
+  // ส่งกลับเฉพาะชุดใบนำส่ง (approvals.js) ตั้งรายใบที่เหลือเอง — ไม่ล้างทับ
+  if (this.isModified('labCompletedAt') && !this.labCompletedAt && !this.isModified('labCompletedSlips')) this.labCompletedSlips = undefined;
+  if (this.isModified('qcCompletedAt') && !this.qcCompletedAt && !this.isModified('qcCompletedSlips')) this.qcCompletedSlips = undefined;
 });
 module.exports = mongoose.model('Petition', PetitionSchema);

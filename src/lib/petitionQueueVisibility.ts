@@ -2,7 +2,7 @@ import type { Petition } from '@/types/petition.types';
 import { isLabRecheckPending, labReceivedAt, qcReceivedAt } from './receiveStatus';
 import { hasLabTrack, requiresQcTrack } from './petitionRouting';
 import { isLabAwaitingSgConfirmation } from './sgConfirmation';
-import { itemSampleLabelNumbers } from './petitionSampler';
+import { itemSampleLabelNumbers, sampleLabelGroupKey } from './petitionSampler';
 import { hasPartialLabelReceipt } from './labelReceipt';
 
 const OPEN_TESTING_STATUSES: readonly Petition['status'][] = ['sampleSent', 'pendingReview', 'inProgress'];
@@ -94,7 +94,7 @@ export function isSendDateReached(petition: Petition, now: Date = new Date()): b
   return !day || day <= bangkokDayKey(now);
 }
 
-export type SendDayPetition = Petition & { sendDayKey?: string; labLabelKey?: string };
+export type SendDayPetition = Petition & { sendDayKey?: string; labLabelKey?: string; qcSlipKey?: string; qcSlipLabel?: string };
 
 /**
  * แยกคำร้องเป็นหลาย card ตามวันที่ส่งตัวอย่าง: ตัวอย่างที่ส่งวันเดียวกันรวมใน card เดียว
@@ -144,5 +144,35 @@ export function splitPetitionBySendDayAndLabLabel(petition: Petition): SendDayPe
       items: index === 0 ? [...unlabeled, ...byLabel.get(label)!].sort((a, b) => a.seq - b.seq) : byLabel.get(label)!,
       labLabelKey: label,
     }));
+  });
+}
+
+
+/** กุญแจใบนำส่ง P ของรายการ (batch|ส่วน) — '' เมื่อคำร้องไม่มีเลขกลุ่ม หรือกลุ่มนั้นไม่มีเลข P */
+export function qcSlipKeyOf(petition: Pick<Petition, 'sampleLabelNumbers'>, item: Petition['items'][number]): string {
+  const key = sampleLabelGroupKey(item);
+  return petition.sampleLabelNumbers?.groups?.some((group) => group.key === key && group.qc) ? key : '';
+}
+
+/**
+ * หน้า QC: 1 card = 1 ใบนำส่ง P (batch + ส่วน) เรียงตามเลข P
+ * คำร้องเก่าที่ไม่มีเลขกลุ่ม แยกตามวันที่ส่งแบบเดิม; รายการฝั่ง QC ที่ไม่มีเลข P อยู่กับใบแรก
+ */
+export function splitPetitionByQcSlip(petition: Petition): SendDayPetition[] {
+  const items = (petition.items ?? []).filter((item) => item.sendToQc !== false);
+  const bySlip = new Map<string, typeof items>();
+  items.forEach((item) => {
+    const key = qcSlipKeyOf(petition, item);
+    bySlip.set(key, [...(bySlip.get(key) ?? []), item]);
+  });
+  const keys = [...bySlip.keys()].filter(Boolean);
+  if (!keys.length) return splitPetitionBySendDay(petition);
+  const labelOf = (key: string) => itemSampleLabelNumbers(petition, bySlip.get(key)![0], ['qc'])[0] ?? key;
+  keys.sort((a, b) => labelOf(a).localeCompare(labelOf(b), undefined, { numeric: true }));
+  const unlabeled = bySlip.get('') ?? [];
+  return keys.map((key, index) => {
+    const slipItems = index === 0 ? [...unlabeled, ...bySlip.get(key)!].sort((a, b) => a.seq - b.seq) : bySlip.get(key)!;
+    const days = slipItems.map((item) => toDayKey(item.labelSampledDate)).filter((day): day is string => !!day).sort();
+    return { ...petition, items: slipItems, qcSlipKey: key, qcSlipLabel: labelOf(key), ...(days[0] ? { sendDayKey: days[0] } : {}) };
   });
 }

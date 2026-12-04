@@ -34,6 +34,7 @@ export const petitionItemSchema = z.object({
   labelQuantitySides: z.array(z.enum(['qc', 'lab'])).optional(),
   part: z.string().optional(),
   lineRef: z.string().optional(),
+  labelGroup: z.string().optional(),
   labelSampledBy: z.string().optional().default(''),
   labelSampledDate: z.string().optional().default(''),
   collectDate: z.string().optional(),

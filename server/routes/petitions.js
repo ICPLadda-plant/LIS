@@ -18,7 +18,7 @@ const StandardTime = require('../models/StandardTime');
 const LabFreeAssign = require('../models/LabFreeAssign');
 const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } = require('../lib/petitionStatusLog');
 const { isLabAwaitingSgConfirmation, labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
-const { refreshLabExpected } = require('../lib/petitionEstimate');
+const { refreshLabExpected, isLabRecheckPending, isLabRecheckOpenForReassign } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
@@ -41,7 +41,7 @@ const {
   validatePetitionSubmission,
 } = require('../lib/petitionSubmissionRules');
 const { canEditWholePetition } = require('../lib/productionPetitionEdit');
-const { assignMissingSampleLabelNumbers, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, withSampleLabelGroups, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups, sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
 const { sendProductionCancel } = require('../lib/productionCallback');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
@@ -182,11 +182,11 @@ async function replaceProductionPetition(body, res) {
     return res.status(409).json({ error: { message: 'รับตัวอย่างแล้ว แก้ไขรายการไม่ได้' } });
   }
   const previous = petition.toObject().items || [];
-  const items = normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
+  const items = withSampleLabelGroups(normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
     .map((item, index) => {
       const old = previous[index];
       return old?.sampleId && Number(old.seq) === Number(item.seq) ? { ...item, sampleId: old.sampleId, sampleIdAt: old.sampleIdAt } : item;
-    });
+    }), petition.toObject());
   const update = { items, routeTargets: routeTargetsForSubmission(body, items) ?? [] };
   if (Array.isArray(body.prodOrderNos)) update.prodOrderNos = body.prodOrderNos;
   const sampleLabelNumbers = await assignMissingSampleLabelNumbers({ ...petition.toObject(), ...update });
@@ -258,13 +258,31 @@ function isSameActor(names, other) {
   return names.some((name) => normalizeActorName(name) === target);
 }
 
+// field สถานะ/ผลที่ระบบควบคุม — ห้ามตั้งจาก body ตอนสร้างคำร้อง (POST /) ทั้งหน้าเว็บและ Production integration
+const SYSTEM_MANAGED_CREATE_FIELDS = [
+  'assignedTo', 'substanceAssignments', 'assignedMachines', 'labExpected',
+  'qcCompletedAt', 'qcCompletedBy', 'qcCompletedSlips', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy',
+  'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount',
+  'completedAt', 'approvedAt', 'rejectedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy',
+  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'finalResultSets', 'reviewHistory',
+  'currentPhase', 'phase2UnlockedAt', 'phase2TriggeredBy', 'deletedAt', 'deletedBy', 'cancellation', '_id', '__v',
+];
+
+function withoutSystemManagedFields(body) {
+  const out = { ...body };
+  for (const key of SYSTEM_MANAGED_CREATE_FIELDS) delete out[key];
+  for (const key of Object.keys(out)) if (key.startsWith('$') || key.includes('.')) delete out[key];
+  return out;
+}
+
 async function additionalActor(req, res, petition, side, headOnly = false) {
-  if (!petition.additionalSampleRequests?.length) return req.body?.actor || 'system';
+  // ทุกเส้นทางที่ใช้ helper นี้เปลี่ยนสถานะผล (complete/lab-approve/lab-reject/approve) — ต้อง login เสมอ ไม่เชื่อ actor จาก body
   const user = await currentUser(req);
   if (!user) {
     res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
     return null;
   }
+  if (!petition.additionalSampleRequests?.length) return user.name || user.email;
   const allowed = headOnly ? normalizeRoles(user).some(role => role === 'admin' || role === side + '-head') : canTestSide(user, petition, side);
   if (!allowed) {
     res.status(403).json({ error: { message: 'ไม่มีสิทธิ์ยืนยันผลให้ฝ่ายนี้' } });
@@ -415,8 +433,10 @@ router.get('/', async (req, res) => {
       const completedTrack = {
         $or: [
           { qcCompletedAt: { $ne: null } },
-          // ผล Lab เข้าคิว QC เมื่อหัวหน้า Lab ออกผลแล้ว
+          { 'qcCompletedSlips.0': { $exists: true } },
+          // ผล Lab เข้าคิว QC เมื่อหัวหน้า Lab ออกผลแล้ว (ทั้งคำร้อง หรือบางใบ L)
           { labCompletedAt: { $ne: null }, labApprovedAt: { $ne: null } },
+          { labCompletedSlips: { $elemMatch: { approvedAt: { $ne: null } } } },
         ],
       };
       if (q.$or) {
@@ -930,6 +950,14 @@ router.post('/status-petition-log', serializePetitionWrite(async (req, res) => {
     if (!hasLabTrack(petition) || ['approved', 'rejected'].includes(petition.status)) {
       return res.status(409).json({ error: { message: 'คำร้องนี้ขอตรวจสอบซ้ำฝั่ง Lab ไม่ได้' } });
     }
+    // เงื่อนไขเดียวกับ /:id/lab-recheck: ต้องบันทึกผลแล้วและยังไม่ออกผล — ไม่ให้ตั้งธง Re-check บนงานที่ยังไม่มีผล
+    // (ธงนี้ทำให้บอร์ด assign ย้ายงานที่เริ่มแล้วได้และรีเซ็ตเวลาเป้า) และไม่ตั้งซ้ำเมื่อมีธงค้างอยู่แล้ว
+    if (!petition.labCompletedAt || petition.labApprovedAt || petition.status === 'success') {
+      return res.status(409).json({ error: { message: 'ขอตรวจสอบซ้ำได้เฉพาะงาน Lab ที่บันทึกผลแล้วและยังไม่ออกผล' } });
+    }
+    if (isLabRecheckPending(petition)) {
+      return res.status(409).json({ error: { message: 'งานนี้อยู่ระหว่างตรวจสอบซ้ำแล้ว' } });
+    }
     const actor = user.name || user.email;
     petition.labRecheckRequestedAt = new Date();
     petition.labRecheckRequestedBy = actor;
@@ -1030,6 +1058,43 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       });
     }
     if (side === 'qc') recordQcHandlerFromRequest(req, doc._id, actor);
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
+
+// POST /api/petitions/:id/qc-slip-complete { key } → QC บันทึกผลเฉพาะใบนำส่ง P ที่รับแล้ว (ใบอื่นยังไม่ส่ง/ยังไม่รับ)
+// ใบสุดท้ายรับครบแล้วใช้ /complete side=qc ตามเดิม
+router.post('/:id/qc-slip-complete', serializePetitionWrite(async (req, res) => {
+  try {
+    const key = String(req.body?.key ?? '');
+    const doc = await Petition.findById(req.params.id);
+    if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const actor = await additionalActor(req, res, doc, 'qc');
+    if (!actor) return;
+    if (['approved', 'rejected'].includes(doc.status) || doc.qcCompletedAt) {
+      return res.status(409).json({ error: { message: 'บันทึกผล QC ของคำร้องนี้แล้ว' } });
+    }
+    if (!requiresQcTrack(doc)) return badRequest(res, 'คำขอ R&D ไม่ต้องส่ง QC');
+    const group = sideLabelGroups(doc, 'qc').find((g) => g.key === key);
+    if (!group) return badRequest(res, 'ไม่พบใบนำส่งฝั่ง QC นี้');
+    if (!doc.qcReceivedAt && !(doc.labelReceipts || []).some((r) => r.side === 'qc' && r.key === key)) {
+      return res.status(409).json({ error: { message: `ยังไม่ได้รับป้าย ${group.label} ฝั่ง QC` } });
+    }
+    if (doc.qcReturnNote) return badRequest(res, 'งานถูกส่งกลับให้แก้ กรุณาบันทึกผลทั้งคำร้อง');
+    const additionalError = await additionalCompletionError(doc, ['qc']);
+    if (additionalError) return res.status(409).json({ error: { message: additionalError } });
+    const itemSeqs = (doc.items || []).filter((it) => sampleLabelGroupKey(it) === key).map((it) => Number(it.seq));
+    const slips = (doc.qcCompletedSlips || []).filter((s) => s.key !== key);
+    slips.push({ key, slip: group.label, itemSeqs, completedAt: new Date(), completedBy: actor });
+    doc.qcCompletedSlips = slips;
+    await doc.save();
+    logAudit(doc, {
+      event: 'updated', toStatus: doc.status, actor,
+      note: `QC บันทึกผลใบนำส่ง ${group.label}`, metadata: { side: 'qc', kind: 'qcSlipCompleted', slip: group.label, key, itemSeqs },
+    });
+    recordQcHandlerFromRequest(req, doc._id, actor);
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
@@ -1280,6 +1345,7 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     const before = await clearLabResults(doc._id);
     const previousAssignee = doc.assignedTo ? { ...doc.assignedTo.toObject?.() ?? doc.assignedTo } : null;
     const previousMachines = (doc.assignedMachines || []).map((m) => m.toObject?.() ?? m);
+    const previousSubstanceAssignments = (doc.substanceAssignments || []).map((e) => e.toObject?.() ?? e);
     const round = (doc.labRecheckCount || 0) + 1;
 
     doc.labEditSession = null;
@@ -1289,6 +1355,8 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     doc.labApprovedAt = null;
     doc.labApprovedBy = undefined;
     doc.assignedTo = undefined;
+    // กลับเข้าคิวรอมอบหมายทั้งใบ: ล้างผู้รับรายกลุ่มด้วย (ไม่ให้การ์ดค้างคอลัมน์คนเดิม/ผู้รับเดิม accept-claim 409)
+    doc.substanceAssignments = [];
     doc.assignedMachines = [];
     doc.labRecheckRequestedAt = now;
     doc.labRecheckRequestedBy = actor;
@@ -1304,7 +1372,7 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
       note: `หัวหน้า Lab สั่ง Re-check รอบที่ ${round}: ${reason}`,
       metadata: {
         side: 'lab', reason, round, before, after: [],
-        previousAssignee, previousMachines,
+        previousAssignee, previousMachines, previousSubstanceAssignments,
         recipients: ['qc-head', 'requester'],
         recipientEmployeeIds: doc.submittedBy?.employeeId ? [String(doc.submittedBy.employeeId)] : [],
       },
@@ -1500,10 +1568,10 @@ router.post('/', async (req, res) => {
     }
     const petitionNo = adminOnly ? await nextAdminPetitionNo() : await nextPetitionNo();
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
-    const items = normalizePetitionItems(body.items, {
+    const items = withSampleLabelGroups(normalizePetitionItems(body.items, {
       department: body.submittedBy?.department,
       petitionNo,
-    });
+    }));
     const submittedBy = await resolveEmployeeActor(body.submittedBy);
     const deliveredBy = body.deliveredBy?.name ? await resolveEmployeeActor(body.deliveredBy) : body.deliveredBy;
     const sampledBy = normalizeSampledBy(body.sampledBy);
@@ -1535,7 +1603,7 @@ router.post('/', async (req, res) => {
       return start;
     })() : {};
     const doc = await Petition.create({
-      ...body,
+      ...withoutSystemManagedFields(body),
       ...adminStart,
       submittedBy,
       deliveredBy,
@@ -1629,7 +1697,7 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
   try {
     const id = req.params.id;
     const q = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { petitionNo: id };
-    const before = await Petition.findOne(q).lean();
+    let before = await Petition.findOne(q).lean();
     if (!before) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (req.body?.additionalSampleId || req.body?.additionalSampleCode) return await changeAdditionalSampleState(req, res, before, 'receive');
     // บล็อกเฉพาะสถานะที่ปิดงานแล้ว — ฝั่งที่สอง (Lab/QC) ยังรับได้แม้ status เป็น pendingReview/inProgress
@@ -1638,6 +1706,15 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     }
     const actor = req.body?.actor || 'system';
     const side = req.body?.side === 'lab' ? 'lab' : 'qc';
+    // รับตัวอย่าง Lab (รอบปกติ): ต้อง login; คนที่ไม่ใช่หัวหน้ารับได้เฉพาะช่วงมอบหมายอิสระ
+    if (side === 'lab') {
+      const user = await currentUser(req);
+      if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+      if (!isLabAssignHead(user)) {
+        if (!canClaimLabWork(user)) return res.status(403).json({ error: { message: 'คุณไม่มีสิทธิ์รับตัวอย่างฝั่ง LAB' } });
+        if (!(await readLabFreeAssign()).active) return res.status(403).json({ error: { message: 'หัวหน้า Lab ยังไม่ได้เปิดมอบหมายอิสระ หรือหมดเวลาแล้ว' } });
+      }
+    }
     if (pendingAdditionalSamples(before, side).length) return res.status(409).json({ error: { message: 'กรุณาสแกน QR ใบนำส่งตัวอย่างเพิ่มของรอบนี้' } });
     if (before.additionalSampleRequests?.some(round => round.side === side)) return res.status(409).json({ error: { message: 'รับตัวอย่างเดิมแล้ว กรุณาใช้ QR รอบตัวอย่างเพิ่ม' } });
     if (side === 'qc' && !requiresQcTrack(before)) return badRequest(res, 'คำขอ R&D ไม่ต้องส่ง QC');
@@ -1647,6 +1724,24 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     if (side === 'lab') {
       const reviewError = await labAgreementReviewError(before);
       if (reviewError) return res.status(409).json({ error: { message: reviewError, code: 'LAB_AGREEMENT_REVIEW_REQUIRED' } });
+    }
+    // ทุกคนที่รับฝั่ง Lab ต้องมีเลขตัวอย่างครบทุกรายการที่กำลังรับ (ส่งมาพร้อม body ได้)
+    if (side === 'lab') {
+      const plan = planLabelReceipt(before, side, req.body || {});
+      const receiving = labItems(before).filter((item) => !plan?.keys || plan.keys.includes(sampleLabelGroupKey(item)));
+      const provided = new Map((Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : []).map((row) => [Number(row?.itemSeq), normalizeLabSampleNumber(row?.sampleId)]));
+      if (receiving.some((item) => !provided.get(Number(item.seq)) && !String(item.sampleId || '').trim())) {
+        return res.status(409).json({ error: { message: 'กรุณาเลือกเลขตัวอย่างให้ครบก่อนรับ', code: 'LAB_SAMPLE_NUMBER_REQUIRED' } });
+      }
+      // รับพร้อมเลข: บันทึกเฉพาะรายการที่ยังไม่มีเลข (แก้เลขเดิมต้องให้หัวหน้าทำผ่าน /lab-sample-numbers)
+      const fresh = receiving.filter((item) => provided.get(Number(item.seq)) && !String(item.sampleId || '').trim())
+        .map((item) => ({ itemSeq: item.seq, sampleId: provided.get(Number(item.seq)) }));
+      if (fresh.length && !plan?.error) {
+        const numbered = await Petition.findOne(q);
+        await setLabSampleNumbers(numbered, fresh, { receiving: true });
+        await numbered.save();
+        before = await Petition.findOne(q).lean();
+      }
     }
     const now = new Date();
     const sideLabel = side === 'lab' ? 'Lab' : 'QC';
@@ -1741,6 +1836,13 @@ function labNotReceived(doc) {
 const LAB_SAMPLE_NUMBER_START = 3450;
 const ADMIN_SAMPLE_NUMBER_PREFIX = 'A';
 
+// ผู้ใช้มักพิมพ์ตามที่การ์ดแสดง (3701/69) หรือมีช่องว่าง — เก็บเฉพาะเลขตัวอย่าง
+function normalizeLabSampleNumber(value) {
+  const text = String(value || '').trim().replace(/\s+/g, '');
+  const match = text.match(/^(\d+)\/\d{2}$/);
+  return match ? match[1] : text.toUpperCase();
+}
+
 function isValidLabSampleNumber(sampleId, adminOnly) {
   if (adminOnly) return /^A[1-9]\d*$/.test(sampleId);
   return /^\d+$/.test(sampleId) && Number(sampleId) >= LAB_SAMPLE_NUMBER_START;
@@ -1750,9 +1852,10 @@ function labItems(doc) {
   return (doc.items || []).filter((item) => shouldSendItemToLab(item));
 }
 
-async function setLabSampleNumbers(doc, mappings) {
-  if (!doc.sampleSentAt && !(doc.labelDeliveries ?? []).length) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
-  const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), String(row.sampleId || '').trim()]));
+async function setLabSampleNumbers(doc, mappings, { receiving = false } = {}) {
+  // ตอนรับตัวอย่าง: ตัวอย่างอยู่ในมือ Lab แล้ว ไม่ต้องรอสถานะส่ง
+  if (!receiving && !doc.sampleSentAt && !(doc.labelDeliveries ?? []).length) throw new Error('ต้องส่งตัวอย่างก่อนเลือกเลขตัวอย่างและ Assign งาน');
+  const bySeq = new Map((Array.isArray(mappings) ? mappings : []).map((row) => [Number(row.itemSeq), normalizeLabSampleNumber(row.sampleId)]));
   const items = labItems(doc);
   if (!items.length) throw new Error('คำร้องนี้ไม่มีตัวอย่าง Lab');
   // รับทีละป้าย/ทีละวัน: ตรวจเฉพาะรายการที่ส่งเลขมาหรือมีเลขแล้ว รายการวันอื่นใส่ตอนรับรอบนั้น
@@ -1760,10 +1863,11 @@ async function setLabSampleNumbers(doc, mappings) {
     .map((item) => ({ item, sampleId: bySeq.get(Number(item.seq)) || String(item.sampleId || '').trim() }))
     .filter(({ item, sampleId }) => bySeq.has(Number(item.seq)) || sampleId);
   if (!picked.length) throw new Error('กรุณาเลือกเลขตัวอย่าง');
-  if (picked.some(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly))) {
+  const invalid = picked.find(({ sampleId }) => !isValidLabSampleNumber(sampleId, doc.adminOnly));
+  if (invalid) {
     throw new Error(doc.adminOnly
       ? 'กรุณาเลือกเลขตัวอย่าง Admin (A1, A2, ...) ให้ครบทุกตัวอย่าง'
-      : `กรุณาเลือกเลขตัวอย่างตั้งแต่ ${LAB_SAMPLE_NUMBER_START} ให้ครบทุกตัวอย่าง`);
+      : `เลขตัวอย่าง "${invalid.sampleId}" ไม่ถูกต้อง กรุณาเลือกเลขตัวอย่างตั้งแต่ ${LAB_SAMPLE_NUMBER_START} ให้ครบทุกตัวอย่าง`);
   }
   if (new Set(picked.map(({ sampleId }) => sampleId)).size !== picked.length) throw new Error('เลขตัวอย่างต้องไม่ซ้ำกัน');
   const duplicate = await Petition.findOne({ _id: { $ne: doc._id }, deletedAt: null, 'items.sampleId': { $in: picked.map(({ sampleId }) => sampleId) } }).lean();
@@ -1779,9 +1883,22 @@ router.patch('/:id/lab-sample-numbers', serializePetitionWrite(async (req, res) 
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
-    if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
+    if (!canClaimLabWork(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    if (!isLabAssignHead(user)) {
+      if (doc.adminOnly) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+      // เจ้าหน้าที่ Lab: ตั้งเลขได้เฉพาะงานที่ตนรับ/ถูก assign (หรือยังไม่มีผู้รับ) และเฉพาะรายการที่ยังไม่มีเลข — แก้เลขเดิมเป็นสิทธิ์หัวหน้า
+      const holders = [doc.assignedTo, ...(doc.substanceAssignments || [])].filter((row) => row?.employeeId);
+      if (holders.length && !holders.some((row) => String(row.employeeId) === String(user.employeeId || ''))) {
+        return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
+      }
+      const existing = new Map(labItems(doc).map((item) => [Number(item.seq), String(item.sampleId || '').trim()]));
+      const rows = Array.isArray(req.body?.sampleNumbers) ? req.body.sampleNumbers : [];
+      if (rows.some((row) => { const old = existing.get(Number(row?.itemSeq)); return old && old !== normalizeLabSampleNumber(row?.sampleId); })) {
+        return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่เลือกเลขตัวอย่างได้' } });
+      }
+    }
     await setLabSampleNumbers(doc, req.body?.sampleNumbers);
     await doc.save();
     res.json(doc);
@@ -1897,7 +2014,7 @@ function invalidGroupKeys(doc, keys) {
   });
 }
 
-async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor, force = false, note }) {
+async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, { actor, force = false, note, clearStartOnMove = false }) {
   const keys = [...new Set(groupKeys.map((k) => String(k)))];
   const all = [...new Set([...allGroupKeys, ...keys].map((k) => String(k)))];
   const now = new Date();
@@ -1918,11 +2035,12 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
   }
   const targetId = String(assignee.employeeId).trim();
   // entry ที่ถูกแทนที่ = key ตรงกัน หรือ key เก่าที่ครอบกลุ่มที่ส่งมา (กติกาเดียวกับแอป assignmentKeyCovers)
-  const replaced = entries.filter((e) => keys.some((k) => e.groupKey === k || assignmentKeyCovers(e.groupKey, k)));
+  // key เก่าที่ครอบ = key ที่ไม่ใช่กลุ่มจริงในชุดปัจจุบัน (ไม่อยู่ใน allGroupKeys) เท่านั้น — key กลุ่มจริงอื่น (เช่น `k$$1`) ไม่ถือว่าถูกแทน
+  const replaced = entries.filter((e) => keys.some((k) => e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
   const moved = replaced.filter((e) => e.employeeId !== targetId);
   // ห้ามย้ายกลุ่ม/ใบนำส่งที่ผู้รับกดเริ่มงานแล้ว (ตรวจรายกลุ่ม: งานวันอื่นที่ยังไม่เริ่มย้ายได้) — /reassign ใช้ force
   const startedMoved = force ? [] : [
-    ...moved.filter((e) => keys.some((k) => (e.groupKey === k || assignmentKeyCovers(e.groupKey, k)) && isGroupStarted(doc, k))),
+    ...moved.filter((e) => keys.some((k) => (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))) && isGroupStarted(doc, k))),
   ];
   if (startedMoved.length) {
     const err = new Error(`${startedMoved[0].name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`);
@@ -1932,12 +2050,27 @@ async function applySubstanceAssignment(doc, assignee, groupKeys, allGroupKeys, 
     throw err;
   }
   // คนเดิมได้กลุ่มเดิมซ้ำ: คง acceptedAt/assignedAt เดิมไว้ (ไม่ล้างสถานะเริ่มงาน)
-  const keepStarted = new Map(replaced.filter((e) => e.employeeId === targetId && e.acceptedAt).map((e) => [e.groupKey, e]));
-  entries = entries.filter((e) => !keys.includes(e.groupKey));
-  keys.forEach((k) => {
-    const prev = keepStarted.get(k);
-    entries.push(prev ? { ...prev } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined));
+  // คนเดิมได้กลุ่มเดิมซ้ำ (key ตรงหรือ key เก่าที่ครอบ): คง acceptedAt/assignedAt เดิมไว้ใน entry ใหม่ (ไม่ล้างสถานะเริ่มงาน)
+  const keepStartedFor = (k) => replaced.find((e) => e.employeeId === targetId && e.acceptedAt && (e.groupKey === k || (!all.includes(e.groupKey) && assignmentKeyCovers(e.groupKey, k))));
+  const nextFor = new Map(keys.map((k) => {
+    const prev = keepStartedFor(k);
+    return [k, prev ? { ...prev, groupKey: k } : toEntry(assignee, k, now, actor ? String(actor).trim() : undefined)];
+  }));
+  // ตัด entry ที่ key ตรง และ key เก่าที่ครอบกลุ่มที่ถูกแทน เฉพาะเมื่อ key เก่านั้นไม่ครอบกลุ่มอื่นที่ยังไม่ถูกแทน
+  const untouched = all.filter((k) => !keys.includes(k));
+  const legacyKept = [];
+  entries = entries.filter((e) => {
+    if (keys.includes(e.groupKey)) return false;
+    // key ที่เป็นกลุ่มจริงในชุดปัจจุบัน (อยู่ใน allGroupKeys) ไม่ใช่ key เก่า — คงไว้
+    if (all.includes(e.groupKey)) return true;
+    const coversReplaced = keys.some((k) => assignmentKeyCovers(e.groupKey, k));
+    if (!coversReplaced) return true;
+    const stillCovers = untouched.filter((k) => assignmentKeyCovers(e.groupKey, k) && !entries.some((x) => x.groupKey === k));
+    // key เก่ายังครอบกลุ่มอื่นอยู่ → แตกเป็น entry exact ของกลุ่มที่เหลือ (คงผู้รับ/สถานะเดิม)
+    stillCovers.forEach((k) => legacyKept.push({ ...e, groupKey: k }));
+    return false;
   });
+  entries.push(...legacyKept, ...nextFor.values());
   const holders = new Set(entries.map((e) => e.employeeId));
   const prevStatus = doc.status;
   const primaryId = doc.assignedTo?.employeeId;
@@ -2027,18 +2160,39 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
     if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
+    // Re-check จริง = สั่งผ่าน /lab-recheck (นับรอบ labRecheckCount) — เหมือน recheckAssignmentContext
+    const recheck = isLabRecheckOpenForReassign(doc);
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length > 0) {
       const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
       const invalidKey = invalidGroupKeys(doc, [...groupKeys, ...allGroupKeys]);
       if (invalidKey.length) return badRequest(res, `ไม่พบรายการ ${invalidKey[0]} ในคำร้องนี้`);
+      // Re-check ที่ยังไม่ออกผล: หัวหน้าเปลี่ยนผู้รับได้แม้เริ่มงานแล้ว (ผู้ใช้ยืนยัน) — ผู้รับใหม่ต้องกดเริ่มงานเอง
       await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
         actor: user.name || user.email,
+        force: recheck,
+        // มอบคนเดิมไม่ล้าง acceptedAt; ย้ายไปคนอื่นจึงล้าง (ผู้รับใหม่ต้องกดเริ่มเอง)
+        clearStartOnMove: recheck,
       });
     } else {
       // มอบหมายทั้งใบ: ห้ามเปลี่ยนคนเมื่อผู้รับเดิมเริ่มงานแล้ว
-      if (anyGroupStarted(doc) && doc.assignedTo?.employeeId && (doc.assignedTo.employeeId !== String(employeeId).trim() || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== String(employeeId).trim()))) {
-        return res.status(409).json({ error: { message: `${doc.assignedTo.name} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
+      const target = String(employeeId).trim();
+      const startedOther = (doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId && doc.assignedTo.employeeId !== target)
+        || (doc.substanceAssignments || []).some((e) => e.acceptedAt && e.employeeId !== target);
+      // ผู้รับหลักคนเดิมเริ่มแล้ว (ไม่มี entries) → ไม่ทับ assignedTo (กันล้าง acceptedAt)
+      const startedSelf = !startedOther && doc.assignedTo?.acceptedAt && doc.assignedTo.employeeId === target;
+      // ไม่ใช่ Re-check และมีกลุ่มที่เริ่มงานแล้ว (ทั้งหมดเป็นของคนนี้อยู่แล้ว) → ไม่ทับ/ไม่ล้าง substanceAssignments
+      // (applyLabAssignment จะเขียน assignedTo ใหม่ไม่มี acceptedAt และล้าง entry ที่เริ่มแล้ว) — คืนเอกสารเดิม
+      // มอบคนเดิม (ทุกกลุ่มที่เริ่มแล้วเป็นของคนนี้) → ไม่ทับ/ไม่ล้าง acceptedAt — รวมกรณี Re-check ด้วย
+      if (!startedOther && (startedSelf || (doc.substanceAssignments || []).some((e) => e.acceptedAt))) {
+        if (Array.isArray(machines) && machines.length) {
+          return res.status(409).json({ error: { message: 'งานนี้เริ่มแล้ว เปลี่ยนเครื่องผ่านหน้าการทดสอบ Lab', code: 'ASSIGNMENT_STARTED' } });
+        }
+        return res.json(doc);
+      }
+      if (startedOther && !recheck) {
+        const who = (doc.assignedTo?.acceptedAt && doc.assignedTo.name) || (doc.substanceAssignments || []).find((e) => e.acceptedAt)?.name || 'ผู้รับงาน';
+        return res.status(409).json({ error: { message: `${who} เริ่มงานแล้ว จึงย้ายไปให้คนอื่นไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
       }
       await applyLabAssignment(doc, { employeeId, name, department, position }, machines, {
         actor: user.name || user.email,
@@ -2070,6 +2224,9 @@ router.patch('/:id/reassign', serializePetitionWrite(async (req, res) => {
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
     const allGroupKeys = Array.isArray(req.body?.allGroupKeys) ? req.body.allGroupKeys.filter((k) => typeof k === 'string' && k) : [];
     if (groupKeys.length === 0) return badRequest(res, 'ไม่พบรายการที่จะเปลี่ยนผู้รับงาน');
+    if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
+    const invalidKey = invalidGroupKeys(doc, [...groupKeys, ...allGroupKeys]);
+    if (invalidKey.length) return badRequest(res, `ไม่พบรายการ ${invalidKey[0]} ในคำร้องนี้`);
     await applySubstanceAssignment(doc, { employeeId, name, department, position }, groupKeys, allGroupKeys, {
       actor: user.name || user.email,
       force: true,
@@ -2159,8 +2316,11 @@ router.post('/:id/lab-receive/reset', serializePetitionWrite(async (req, res) =>
       return res.status(409).json({ error: { message: 'ส่งผลวิเคราะห์แล้ว ย้ายกลับไปยังไม่รับไม่ได้' } });
     }
     const previousAssignee = doc.assignedTo;
+    const previousSubstanceAssignments = (doc.substanceAssignments || []).map((e) => e.toObject?.() ?? e);
     doc.set('assignedTo', undefined);
     doc.markModified('assignedTo');
+    // reset = เริ่มรับใหม่ทั้งหมด: ล้างผู้รับรายกลุ่ม (รวม acceptedAt) ด้วย ไม่ให้ค้างบนบอร์ด
+    doc.substanceAssignments = [];
     doc.assignedMachines = [];
     doc.labReceivedAt = undefined;
     doc.labReceivedBy = undefined;
@@ -2182,7 +2342,7 @@ router.post('/:id/lab-receive/reset', serializePetitionWrite(async (req, res) =>
       toStatus: doc.status,
       actor: user.name || user.email,
       note: 'ยกเลิกการรับตัวอย่าง Lab (ย้ายกลับไปยังไม่รับ/ไม่ assign)',
-      metadata: { side: 'lab', previousAssignee },
+      metadata: { side: 'lab', previousAssignee, previousSubstanceAssignments },
     });
     res.json(doc);
   } catch (err) {
@@ -2322,8 +2482,9 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (doc.adminOnly && !normalizeRoles(user).includes('admin')) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
-    if (doc.assignedTo?.employeeId) {
-      return res.status(409).json({ error: { message: `มีผู้รับงานนี้แล้ว (${doc.assignedTo.name})` } });
+    const holder = doc.assignedTo?.employeeId ? doc.assignedTo : (doc.substanceAssignments || [])[0];
+    if (holder) {
+      return res.status(409).json({ error: { message: `มีผู้รับงานนี้แล้ว (${holder.name})` } });
     }
 
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
@@ -2345,7 +2506,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'finalResultSets', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;
@@ -2490,10 +2651,10 @@ router.patch('/:id', serializePetitionWrite(async (req, res) => {
     delete updates.revisionNote;
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
     if (Array.isArray(updates.items)) {
-      updates.items = normalizePetitionItems(updates.items, {
+      updates.items = withSampleLabelGroups(normalizePetitionItems(updates.items, {
         department: updates.submittedBy?.department ?? before.submittedBy?.department,
         petitionNo: before.petitionNo,
-      });
+      }), before.toObject ? before.toObject() : before);
       const nextBody = { ...(before.toObject ? before.toObject() : before), ...updates };
       const submissionError = validatePetitionSubmission(nextBody);
       if (submissionError) return badRequest(res, submissionError);
@@ -2644,3 +2805,4 @@ module.exports = router;
 module.exports.latestDeliverableRevision = latestDeliverableRevision;
 module.exports.withAssigneeFilter = withAssigneeFilter;
 module.exports.assigneeCondition = assigneeCondition;
+module.exports.withoutSystemManagedFields = withoutSystemManagedFields;

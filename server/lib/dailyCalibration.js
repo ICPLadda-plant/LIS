@@ -8,7 +8,8 @@
 const AREA_LABELS = ['Area Inj.1', 'Area Inj.2', 'Area Inj.3'];
 const CONTROL_LABELS = ['Control Sample', 'Control ช่วงต่ำสุด', 'Control ช่วงสูงสุด'];
 const STANDARD_NO_LABEL = 'เลขที่ Standard';
-const DAILY_LABELS = ['ค่า Correlation coefficient ( r ) ที่ได้', 'Mid-level Standard Conc. (mg/mL)', 'CCS Conc. (mg/mL)', STANDARD_NO_LABEL, ...AREA_LABELS, ...CONTROL_LABELS];
+// ช่วง Control ต่ำสุด/สูงสุด มาจากตารางเกณฑ์ตามชื่อยาเท่านั้น ไม่ใช่ค่าประจำวัน
+const DAILY_LABELS = ['ค่า Correlation coefficient ( r ) ที่ได้', 'Mid-level Standard Conc. (mg/mL)', 'CCS Conc. (mg/mL)', STANDARD_NO_LABEL, ...AREA_LABELS, 'Control Sample'];
 // ช่องที่ปุ่ม "ล้างค่า" ล้างได้ (ช่วง Control / เลขที่ Standard ไม่ล้าง)
 const CLEARABLE_LABELS = ['ค่า Correlation coefficient ( r ) ที่ได้', ...AREA_LABELS, 'Mid-level Standard Conc. (mg/mL)', 'CCS Conc. (mg/mL)', 'Control Sample'];
 const SUBSTANCE_ONLY = [STANDARD_NO_LABEL, ...AREA_LABELS, ...CONTROL_LABELS];

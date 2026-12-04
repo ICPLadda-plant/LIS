@@ -4,6 +4,7 @@ import FitToBox from "@/components/petition/FitToBox";
 import { CHEM_REPORT_SAMPLES_PER_SHEET, type ChemReportSheet } from "@/lib/chemAnalysisReport";
 import { A4_PRINT_FONT_FAMILY } from "@/lib/printConfig";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-root, .ca-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: 14pt; line-height: 1.15; }
 /* เครื่องพิมพ์พิมพ์ชิดขอบไม่ได้ (~5mm) จึงเว้นขอบล่างให้บรรทัด Rev ไม่หลุด; สูง 296mm กันล้นไปหน้า 2 */

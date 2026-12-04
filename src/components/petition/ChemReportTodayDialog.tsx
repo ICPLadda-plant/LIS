@@ -17,6 +17,7 @@ import { labReceivedAt } from '@/lib/receiveStatus';
 import { bangkokDayKey, petitionSendDayKey, toDayKey } from '@/lib/petitionQueueVisibility';
 import type { Petition, PetitionItem } from '@/types/petition.types';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
 // ยาตัวเดียวกัน % เดียวกัน = ชื่อยาตรงกันทุกตัวอักษร (ไม่สนช่องว่างซ้ำ/ตัวพิมพ์)
 const drugKey = (item: PetitionItem) => (item.commonName || item.sampleName || '').trim().replace(/\s+/g, ' ').toUpperCase();
@@ -170,7 +171,7 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
                         <label key={key} className="flex cursor-pointer items-start gap-2 text-sm">
                           <Checkbox className="mt-0.5" checked={!unchecked.has(key)} onCheckedChange={() => toggle(key)} />
                           <span className="min-w-0">
-                            <span className="font-medium text-foreground">{item.commonName || item.sampleName || '-'}</span>
+                            <span className="font-medium text-foreground">{displayDrugName(item.commonName || item.sampleName || '-')}</span>
                             <span className="block text-xs text-muted-foreground">
                               เลขที่ {formatLabSampleNo(petition, item.sampleId)} · Batch {item.batchNo || '-'}
                             </span>

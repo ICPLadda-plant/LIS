@@ -27,8 +27,11 @@ import type { LabAgreementReview, LabRequest } from '@/types/labRequest.types';
 import { toast } from 'sonner';
 import { readPetitionLabelCodeFromImage } from '@/lib/aiApi';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const READER_ID = 'lab-accept-qr-reader';
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
+// ทุกคนที่รับงาน Lab ได้ต้องเลือกเลขตัวอย่างก่อนรับ
+const LAB_RECEIVER_ROLES = new Set(['admin', 'lab-head', 'lab-analyze']);
 
 function apiErrorMessage(err: unknown, fallback: string) {
   const data = (err as { response?: { data?: { message?: string; error?: { message?: string } } } })?.response?.data;
@@ -68,6 +71,7 @@ function labSampleItemsForReceipt(petition: Petition, labelChoices: SideLabel[] 
 export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOnly = false, claimOnReceive = false, initialCode, pendingPetitions, editSampleNumbers = false }: Props) {
   const { user } = useAuth();
   const isFullAccess = normalizeRoles(user).some((r) => FULL_ACCESS_ROLES.has(r));
+  const canPickSampleNumbers = normalizeRoles(user).some((r) => LAB_RECEIVER_ROLES.has(r));
 
   const [phase, setPhase] = useState<Phase>('scanning');
   const [petition, setPetition] = useState<Petition | null>(null);
@@ -128,7 +132,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       setLabelChoices(null);
       setLabelKeys([]);
       const sampleItems = (found.items ?? []).filter(shouldSendItemToLab);
-      if (!request && isFullAccess && sampleItems.length) {
+      if (!request && canPickSampleNumbers && sampleItems.length) {
         setSampleNumbers(Object.fromEntries(sampleItems.map((item) => [item.seq, item.sampleId ?? ''])));
         const options = await api.get<string[]>(`/petitions/lab-sample-number-options${found.adminOnly ? '?adminOnly=1' : ''}`).catch(() => null);
         setSampleNumberOptions(options?.data.data ?? []);
@@ -191,7 +195,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
       setErrorMsg(apiErrorMessage(err, 'ไม่พบข้อมูลคำร้อง'));
       setPhase('error');
     }
-  }, [claimOnReceive, editSampleNumbers, isFullAccess, onAccepted, user]);
+  }, [canPickSampleNumbers, claimOnReceive, editSampleNumbers, isFullAccess, onAccepted, user]);
 
   // ใช้ ref เพื่อไม่ให้กล้องถูกปิด/เปิดใหม่ทุกครั้งที่ parent re-render (fetchAndCheck เปลี่ยน identity)
   const fetchAndCheckRef = useRef(fetchAndCheck);
@@ -292,37 +296,27 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
   async function confirmAccept() {
     const id = petition?._id || pendingId;
     const sampleItems = petition ? labSampleItemsForReceipt(petition, labelChoices, labelKeys) : [];
-    const needsSampleNumbers = isFullAccess && !additionalRequest && sampleItems.length > 0;
+    const needsSampleNumbers = canPickSampleNumbers && !additionalRequest && sampleItems.length > 0;
     if (!id || receiveBusy.current || phase !== 'confirming' || (labelChoices && !labelKeys.length) || (needsSampleNumbers && sampleItems.some((item) => !sampleNumbers[item.seq]?.trim()))) return;
     receiveBusy.current = true;
     setPhase('loading');
     try {
       let updated = petition as Petition;
       const shouldReceive = additionalRequest || !petition?.labReceivedAt;
-      const receiveBeforeSampleNumbers = needsSampleNumbers && shouldReceive && !petition?.sampleSentAt;
-      if (receiveBeforeSampleNumbers) {
+      const pickedNumbers = needsSampleNumbers ? sampleItems.map((item) => ({ itemSeq: item.seq, sampleId: sampleNumbers[item.seq].trim() })) : null;
+      if (shouldReceive) {
+        // ส่งเลขตัวอย่างไปพร้อมการรับ — server บังคับให้ครบก่อนรับ
         const received = await api.patch<Petition>(`/petitions/${id}/receive`, {
           actor: user?.name || user?.email,
           side: 'lab',
           ...additionalSamplePayload(additionalRequest),
           ...(labelChoices ? { labelKeys } : {}),
+          ...(pickedNumbers ? { sampleNumbers: pickedNumbers } : {}),
         });
         updated = received.data.data;
-      }
-      if (needsSampleNumbers) {
-        const saved = await api.patch<Petition>(`/petitions/${id}/lab-sample-numbers`, {
-          sampleNumbers: sampleItems.map((item) => ({ itemSeq: item.seq, sampleId: sampleNumbers[item.seq].trim() })),
-        });
+      } else if (pickedNumbers) {
+        const saved = await api.patch<Petition>(`/petitions/${id}/lab-sample-numbers`, { sampleNumbers: pickedNumbers });
         updated = saved.data.data;
-      }
-      if (shouldReceive && !receiveBeforeSampleNumbers) {
-        const received = await api.patch<Petition>(`/petitions/${id}/receive`, {
-          actor: user?.name || user?.email,
-          side: 'lab',
-          ...additionalSamplePayload(additionalRequest),
-          ...(labelChoices ? { labelKeys } : {}),
-        });
-        updated = received.data.data;
       }
       // รับทีละป้าย: รอรับครบทุกป้ายก่อนจึงกดรับงาน (claim)
       if (claimOnReceive && !updated.assignedTo?.employeeId && updated.labReceivedAt) {
@@ -400,7 +394,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
 
   const labItemCount = petition ? labReceivableItems(petition).length : 0;
   const sampleItems = petition ? labSampleItemsForReceipt(petition, labelChoices, labelKeys) : [];
-  const needsSampleNumbers = isFullAccess && !additionalRequest && sampleItems.length > 0;
+  const needsSampleNumbers = canPickSampleNumbers && !additionalRequest && sampleItems.length > 0;
   const labelStatus = labelChoices ? labelReceiptStatus(labelChoices, labelKeys) : null;
   const labHeadline = petition
     ? (labelChoices ? labelChoices.filter((label) => labelKeys.includes(label.key)).map((label) => label.label).join(', ') : sideLabelText(petition, 'lab'))
@@ -519,7 +513,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
                   <p className="text-sm font-semibold text-foreground">เลือกเลขตัวอย่าง Lab</p>
                   {sampleItems.map((item) => (
                     <label key={item.seq} className="grid gap-1.5 text-sm">
-                      <span className="font-medium">{nameWithSamplePart(item.sampleName, item.part)} · {item.batchNo || `รายการ ${item.seq}`}</span>
+                      <span className="font-medium">{displayDrugName(nameWithSamplePart(item.sampleName, item.part))} · {item.batchNo || `รายการ ${item.seq}`}</span>
                       <Input
                         placeholder="พิมพ์เลขตัวอย่าง"
                         value={sampleNumbers[item.seq] ?? ''}

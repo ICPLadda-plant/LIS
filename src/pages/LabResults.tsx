@@ -10,6 +10,7 @@ import { fullThaiTitle } from "@/lib/labReport";
 import { formatLabSampleNo, labLabelNumbersForItems } from "@/lib/petitionSampler";
 import { ResponsiveDataTable, useViewportBand, type ResponsiveDataTableColumn } from "@/components/lis/ResponsiveDataTable";
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 const resultItems = (petition: Petition) => (petition.items ?? [])
   .filter((item) => shouldSendItemToLab(item) && item.sampleId?.trim())
   .sort((a, b) => (Number(a.sampleId) || 0) - (Number(b.sampleId) || 0));
@@ -43,7 +44,7 @@ const MOBILE_COLUMNS: ResponsiveDataTableColumn<Petition>[] = [
         {resultItems(p).map((item) => (
           <div key={item.seq} className="min-w-0">
             <div className="font-semibold text-primary">{formatLabSampleNo(p, item.sampleId)}</div>
-            <div className="break-words font-medium text-foreground">{item.sampleName || item.commonName || "-"}</div>
+            <div className="break-words font-medium text-foreground">{displayDrugName(item.sampleName || item.commonName || "-")}</div>
             <div className="text-xs text-muted-foreground">Batch: {item.batchNo || "-"}</div>
           </div>
         ))}
@@ -65,7 +66,7 @@ export default function LabResults() {
     const q = search.trim().toLowerCase();
     if (!q) return items.sort((a, b) => maxSampleNo(b) - maxSampleNo(a));
     const matches = items.filter((p) => {
-      const sampleText = resultItems(p).map((item) => `${item.sampleName} ${item.commonName ?? ""} ${item.batchNo} ${item.sampleId}`).join(" ");
+      const sampleText = resultItems(p).map((item) => `${displayDrugName(item.sampleName)} ${displayDrugName(item.commonName ?? "")} ${item.batchNo} ${item.sampleId}`).join(" ");
       return `${p.petitionNo} ${labLabelNumbersForItems(p, resultItems(p)).join(" ")} ${p.submittedBy?.name ?? ""} ${p.labCompletedBy ?? p.assignedTo?.name ?? ""} ${sampleText}`.toLowerCase().includes(q);
     });
     return rankSearchResults(matches, search, (petition) => {
@@ -147,7 +148,7 @@ export default function LabResults() {
                     <div className="space-y-2">
                       {resultItems(p).map((item) => (
                         <div key={item.seq}>
-                          <div className="font-medium text-foreground">{item.sampleName || item.commonName || "-"}</div>
+                          <div className="font-medium text-foreground">{displayDrugName(item.sampleName || item.commonName || "-")}</div>
                           <div className="text-xs text-muted-foreground">Batch: {item.batchNo || "-"}</div>
                         </div>
                       ))}

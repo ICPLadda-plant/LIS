@@ -32,7 +32,7 @@ import { hasAssignableLabParameter } from '@/lib/petitionTestItems';
 import { hasLabTrack } from '@/lib/statusBadge';
 import { shouldSendItemToLab } from '@/lib/petitionRouting';
 import { itemSubmissionNoText } from '@/lib/petitionSampler';
-import { isLabRecheckPending, isLabWorkAccepted, labAssignBoardStatusBadge, labReceivedAt } from '@/lib/receiveStatus';
+import { isLabRecheckOpenForReassign, isLabRecheckPending, isLabWorkAccepted, labAssignBoardStatusBadge, labReceivedAt } from '@/lib/receiveStatus';
 import { anyGroupStarted, groupAssignee, groupDayKey, isGroupStarted } from '@/lib/assignmentStart';
 
 const createdTime = (p: Petition) => Date.parse(p.createdAt) || 0;
@@ -86,6 +86,7 @@ import {
 } from '@/lib/labSubstanceGroups';
 import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 interface EmployeeAssignee {
   id: number;
   employeeId: string;
@@ -319,10 +320,19 @@ export default function PetitionAssignPage() {
     }));
   }, [allPetitions, search]);
   // คำร้องที่ Lab ยังไม่รับตัวอย่าง (ทั้งที่ assign แล้วและยังไม่ assign) ใช้เป็นรายการให้สแกนรับ
-  const awaitingReceive = useMemo(
-    () => visiblePetitions.filter((petition) => !labReceivedAt(petition)),
-    [visiblePetitions],
-  );
+  // ดึงจากรายการดิบ ไม่ใช่คิวบอร์ด: คำร้องที่ผู้รับงานเริ่มงานแล้ว (ใบแรก) หลุดจากบอร์ด แต่ใบนำส่งที่มาทีหลังยังต้องรับได้
+  const awaitingReceive = useMemo(() => {
+    const byId = new Map<string, Petition>();
+    [
+      ...(pendingData?.items ?? []),
+      ...(inProgressData?.items ?? []),
+      ...(staleReceivedData?.items ?? []),
+    ].forEach((petition) => { if (!byId.has(petition._id)) byId.set(petition._id, petition); });
+    return prioritizeUrgentPetitions([...byId.values()].filter((petition) =>
+      isVisibleInAssignQueue(petition)
+      && !labReceivedAt(petition)
+      && hasAssignableLabParameter(petition, labParameters, groupMembership)));
+  }, [pendingData?.items, inProgressData?.items, staleReceivedData?.items, labParameters, groupMembership]);
 
   // ต้องส่งตัวอย่างและจับคู่เลขตัวอย่างก่อนมอบหมาย — เครื่องมือให้ผู้รับงานเลือกตอนกด "เริ่มงาน"
   async function assignPetition(petition: Petition, employeeId: string, claim = false, groupKeys?: string[]): Promise<boolean> {
@@ -740,7 +750,7 @@ function AssignBoard({
                   checked ? [...cur, g.groupKey] : cur.filter((k) => k !== g.groupKey)
                 ))}
               />
-              <span className="truncate">{g.substanceName || g.commonName || g.sampleName || '(ไม่มีชื่อ)'}</span>
+              <span className="truncate">{displayDrugName(g.substanceName || g.commonName || g.sampleName || '(ไม่มีชื่อ)')}</span>
               {sampleSeqLabel(g) && <span className="text-xs text-muted-foreground">#{sampleSeqLabel(g)}</span>}
             </label>
           ))}
@@ -788,6 +798,8 @@ function AssignBoard({
   // แบ่งทั้งบอร์ด (งานรอมอบหมาย + คอลัมน์เจ้าหน้าที่) ตามวันส่งของแต่ละการ์ด/ใบนำส่ง: วันนี้ / พรุ่งนี้ / ค้าง (ตั้งแต่เมื่อวานลงไป)
   const [poolTab, setPoolTab] = useState<BoardTab>('today');
   const tabOfCard = (petition: Petition, groups: SubstanceGroup[]): BoardTab => {
+    // งาน Recheck อยู่ tab วันนี้เสมอ ไม่ว่าวันส่งเดิมเป็นวันไหน
+    if (isLabRecheckPending(petition)) return 'today';
     const day = cardSendDay(petition, groups);
     if (day && day > todayKey) return 'tomorrow';
     if (day && day < todayKey) return 'overdue';
@@ -849,7 +861,7 @@ function AssignBoard({
         splitGroupsByDay(owned).forEach(({ dayKey, groups }) => {
           if (groups.length === 0) return;
           const tab = tabOfCard(petition, groups);
-          if (tab === 'overdue' && !isLabRecheckPending(petition) && isCardStarted(petition, groups)) return;
+          if (tab === 'overdue' && !isLabRecheckOpenForReassign(petition) && isCardStarted(petition, groups)) return;
           tabs[tab].push({ petition, dayKey, groups });
         });
       });
@@ -1034,8 +1046,8 @@ function AssignBoard({
                     </div>
                   ) : (
                     assigned.map(({ petition, dayKey, groups }) => {
-                      // เริ่มงานแล้วลากเปลี่ยนคนไม่ได้ (server ปฏิเสธ 409) — Recheck ทำงานเหมือนเดิม
-                      const locked = !isLabRecheckPending(petition) && isCardStarted(petition, groups);
+                      // เริ่มงานแล้วลากเปลี่ยนคนไม่ได้ (server ปฏิเสธ 409) — ยกเว้น Re-check รอบใหม่ที่ยังไม่มีคนเริ่ม (กติกาเดียวกับ server)
+                      const locked = !isLabRecheckOpenForReassign(petition) && isCardStarted(petition, groups);
                       return (
                       <PetitionCard
                         key={`${petition._id}-${dayKey ?? 'all'}`}
@@ -1139,7 +1151,11 @@ function PetitionCard({
   onTap,
   startedLock = false,
 }: PetitionCardProps) {
-  const statusCfg = labAssignBoardStatusBadge(petition, assigned);
+  const baseStatus = labAssignBoardStatusBadge(petition, assigned);
+  // ป้าย "เปลี่ยนผู้รับงานได้" เฉพาะ Re-check ที่ย้ายได้จริง; รอบใหม่เริ่มแล้วเหลือแค่ "Re-check"
+  const statusCfg = isLabRecheckPending(petition) && !isLabRecheckOpenForReassign(petition)
+    ? { ...baseStatus, label: 'Re-check' }
+    : baseStatus;
   const showStatusBadge = hasLabTrack(petition);
   // เลขใบนำส่งเป็นเลขหลักบนการ์ด (ยังไม่มีให้ใช้เลขคำร้องแทน)
   const items = cardItems ?? petition.items ?? [];
@@ -1235,7 +1251,7 @@ function PetitionCard({
               title={group.substanceName || group.commonName || group.sampleName}
             >
               <span className="whitespace-normal break-words">
-                {group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
+                {displayDrugName(group.substanceName || group.commonName || group.sampleName || '(ไม่มีชื่อ)')}
               </span>
               {(() => {
                 // กลุ่มที่ไม่มีวันที่ส่งของตัวเอง ใช้วันที่ส่งของคำร้องแทน ให้ทุกการ์ดแสดงวันที่ส่ง

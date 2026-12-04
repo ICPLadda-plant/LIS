@@ -30,6 +30,7 @@ import { machineMatchesMethod } from '@/lib/methodRegistry';
 import { rankSearchResults } from '@/lib/searchRanking';
 import type { Petition, PetitionAssignedMachine } from '@/types/petition.types';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 function machineLabel(machine: MachineItem) {
   return machine.code ? `${machine.code} - ${machine.name}` : machine.name;
 }
@@ -241,7 +242,7 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
                     <div key={group.groupKey} className="rounded-lg border border-border bg-card p-3 text-card-foreground">
                       <div className="mb-2 flex items-center gap-2">
                         <span className="font-medium text-foreground">
-                          {group.commonName || group.sampleName || '(ไม่มีชื่อ)'}
+                          {displayDrugName(group.commonName || group.sampleName || '(ไม่มีชื่อ)')}
                         </span>
                         {seqLabel && <span className="text-xs text-muted-foreground">ตัวอย่าง #{seqLabel}</span>}
                       </div>

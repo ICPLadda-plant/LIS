@@ -22,11 +22,12 @@ import ghsOxidizer from '@/assets/ghs/oxidizer.png?inline';
 import ghsToxic from '@/assets/ghs/toxic.png?inline';
 import ghsExclamation from '@/assets/ghs/exclamation.png?inline';
 
+import { displayDrugName } from '@/lib/drugDisplayName';
 // sampleName กับ commonName ของงานผลิตมักเป็นค่าเดียวกัน — ถ้าต่อกันดื้อๆ ชื่อจะซ้ำสองรอบ
 // แล้วดันบรรทัดล้นกรอบฉลาก 50mm จนบรรทัดท้าย (F-LAB) ถูกตัดทิ้ง
 function productLine(item: Petition['items'][number]): string {
   const names = [item.sampleName, item.commonName]
-    .map((name) => name?.trim())
+    .map((name) => displayDrugName(name?.trim()))
     .filter((name): name is string => !!name);
   const unique = names.filter(
     (name, index) => names.findIndex((other) => other.toLowerCase() === name.toLowerCase()) === index,

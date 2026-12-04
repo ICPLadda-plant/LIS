@@ -7,7 +7,7 @@ const LabRequest = require('../models/LabRequest');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { resolveEmployeeActor } = require('../lib/employeeResolver');
 const { softDeletePetitionTree } = require('../lib/petitionSoftDelete');
-const { assignMissingSampleLabelNumbers } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, withSampleLabelGroups } = require('../lib/sampleLabelNumber');
 const {
   applyItemNotes,
   buildEditedItems,
@@ -149,12 +149,12 @@ router.put('/petitions/:petitionNo', async (req, res) => {
       }
       const rows = Array.isArray(req.body?.items) ? req.body.items : [];
       if (!rows.length) return res.status(400).json({ error: { message: 'ต้องมีตัวอย่างอย่างน้อย 1 รายการ' } });
-      const items = buildEditedItems(petition.toObject().items, rows, {
+      const items = withSampleLabelGroups(buildEditedItems(petition.toObject().items, rows, {
         note,
         priority: req.body?.priority,
         department: petition.submittedBy?.department,
         petitionNo: petition.petitionNo,
-      });
+      }), petition.toObject());
       if (items.some((item) => !item.sampleName || !item.batchNo)) {
         return res.status(400).json({ error: { message: 'กรุณาระบุชื่อตัวอย่างและ Batch ให้ครบ' } });
       }
