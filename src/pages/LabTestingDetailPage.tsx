@@ -887,7 +887,8 @@ export default function LabTestingDetailPage() {
   }, [id, loadResults, allParameters.length]);
 
   const pendingDensity = !!petition && !isResearchAndDevelopmentPetition(petition) &&
-    (petition.items ?? []).filter(shouldSendItemToLab).some((item) => {
+    // เช็กเฉพาะรายการที่แสดงบนหน้า — ใบนำส่งที่ยังไม่รับ (ยังไม่มีค่า ถพ.) ต้องไม่ล็อกใบที่รับแล้ว
+    (petition.items ?? []).filter((item) => shouldSendItemToLab(item) && !isItemLabelPending(petition, item, 'lab')).some((item) => {
       const matched = matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources);
       // ตัวอย่างที่ไม่มีพารามิเตอร์ ถพ. → Lab กรอกได้ทันที โดยใช้ ถพ. = 1.00
       // ยกเว้นยาน้ำ: ต้องใช้ค่า ถพ. จริงเสมอ ห้ามใช้ค่า default
