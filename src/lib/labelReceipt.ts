@@ -2,6 +2,7 @@ import type { Petition } from '@/types/petition.types';
 import { expandItemsBySampleQuantity } from '@/lib/petitionPrintItems';
 import { sampleLabelCopySide, sampleLabelGroupKey, type SampleLabelSide } from '@/lib/petitionSampler';
 import { toDayKey } from '@/lib/petitionQueueVisibility';
+import { productionItemNote } from '@/lib/samplePart';
 
 export type SideLabel = { key: string; label: string; received: boolean };
 
@@ -19,15 +20,25 @@ export function sideLabels(petition: Petition, side: SampleLabelSide): SideLabel
   }
   const year = numbers?.year ? String(numbers.year % 100).padStart(2, '0') : '';
   const receipts = petition.labelReceipts ?? [];
-  return stored.flatMap((group) => {
-    const seq = group[side];
-    if (!seq || !active.has(group.key)) return [];
-    return [{
+  const groups = stored.filter((group) => group[side] && active.has(group.key));
+  // คำขอเก่าที่แยกชุดตามหมายเหตุใช้เลขเดิมร่วมกัน → ต่อท้ายหมายเหตุให้แยกได้ เช่น "L193/69 (ตัวอย่างบน)"
+  const shared = new Set(groups.map((group) => group[side]).filter((seq, index, all) => all.indexOf(seq) !== index));
+  return groups.map((group) => {
+    const seq = group[side]!;
+    const base = year ? `${seq}/${year}` : seq;
+    const note = shared.has(seq) ? labelGroupNote(petition, group.key) : '';
+    return {
       key: group.key,
-      label: year ? `${seq}/${year}` : seq,
+      label: note ? `${base} (${note})` : base,
       received: receipts.some((receipt) => receipt.side === side && receipt.key === group.key),
-    }];
+    };
   });
+}
+
+/** หมายเหตุจากฝ่ายผลิตของชุดตัวอย่าง (รายการแรกของกลุ่ม) — ใช้แยกบน/ล่างที่เขียนในหมายเหตุ */
+export function labelGroupNote(petition: Petition, key: string): string {
+  const item = (petition.items ?? []).find((entry) => sampleLabelGroupKey(entry) === key);
+  return item ? productionItemNote(item.note) : '';
 }
 
 /** ป้ายของฝั่งนี้ที่ต้องรับทีละป้าย หรือ null เมื่อรับแบบเดิมทั้งคำขอ (มีเลขเดียว / รับครบแล้ว) */
@@ -82,7 +93,7 @@ function labelNum(label: string): number {
 /** เลขนำส่งของฝั่งนี้สำหรับหัวข้อ เช่น "P04/69, P05/69" — คำขอเก่าที่ไม่มีเลขคืน "" */
 export function sideLabelText(petition: Petition, side: SampleLabelSide): string {
   const labels = sideLabels(petition, side);
-  if (labels.length) return labels.map((label) => label.label).join(', ');
+  if (labels.length) return [...new Set(labels.map((label) => label.label.split(' (')[0]))].join(', ');
   const numbers = petition.sampleLabelNumbers;
   const seq = numbers?.[side];
   if (!seq) return '';
@@ -151,10 +162,12 @@ export function pickScannedLabels(
   const labels = labelReceiptChoices(petition, side);
   if (!labels) return null;
   if (typed && itemSeq == null) {
-    const label = labels.find((entry) => labelNum(entry.label) === typed.num);
-    if (!label) return { error: 'ไม่พบป้าย ' + code + ' ฝั่ง ' + sideName };
-    if (label.received) return { error: 'ป้าย ' + label.label + ' รับฝั่ง ' + sideName + ' แล้ว' };
-    return { labels, keys: [label.key] };
+    // คำขอเก่าที่แยกชุดใช้เลขเดิมร่วมกัน → เลือกทุกชุดของเลขนั้นที่ยังไม่รับ
+    const matched = labels.filter((entry) => labelNum(entry.label) === typed.num);
+    if (!matched.length) return { error: 'ไม่พบป้าย ' + code + ' ฝั่ง ' + sideName };
+    const pending = matched.filter((entry) => !entry.received);
+    if (!pending.length) return { error: 'ป้าย ' + matched[0].label + ' รับฝั่ง ' + sideName + ' แล้ว' };
+    return { labels, keys: pending.map((entry) => entry.key) };
   }
   if (itemSeq == null) return { labels, keys: labels.filter((label) => !label.received).map((label) => label.key) };
   const item = (petition.items ?? []).find((entry) => Number(entry.seq) === itemSeq);

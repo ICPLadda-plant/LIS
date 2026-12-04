@@ -255,7 +255,7 @@ export function pickQcLabSideItems<T extends QcLabSampleItem>(
  * คำร้องส่งทั้ง QC และ LAB: ตัวอย่างเดียวกัน (ชื่อ + batch) ถือเป็นรายการเดียว
  * คำร้องเก่าที่กรอกแยก 2 รายการจะแสดง/กรอกผลเฉพาะรายการแรก
  */
-export function mergeQcLabDuplicateItems<T extends { sampleName?: string; commonName?: string; batchNo?: unknown }>(
+export function mergeQcLabDuplicateItems<T extends { sampleName?: string; commonName?: string; batchNo?: unknown; part?: string; labelGroup?: string }>(
   petition: Pick<Petition, "submittedBy" | "items" | "routeTargets" | "labReceivedAt" | "labCompletedAt" | "labApprovedAt"> | null | undefined,
   items: T[],
 ): T[] {
@@ -265,7 +265,8 @@ export function mergeQcLabDuplicateItems<T extends { sampleName?: string; common
   return items.filter((item) => {
     const batch = String(item.batchNo ?? "").trim().toUpperCase();
     if (!batch) return true;
-    const key = [String(item.sampleName ?? item.commonName ?? "").trim().toUpperCase(), batch].join("|");
+    // คนละส่วน (บน/ล่าง) หรือคนละชุดตัวอย่าง (labelGroup) = คนละใบนำส่ง ไม่ซ่อนรวมกัน
+    const key = [String(item.sampleName ?? item.commonName ?? "").trim().toUpperCase(), batch, normalizeSamplePart(item.part), String(item.labelGroup ?? "").trim()].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;

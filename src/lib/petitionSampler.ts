@@ -37,11 +37,13 @@ export function sampleLabelCopySide(
 }
 
 /** กุญแจกลุ่มเลขป้าย batch + ส่วน (mirror server/lib/sampleLabelNumber.js sampleLabelGroupKey) */
-type SampleLabelGroupItem = Partial<Pick<Petition["items"][number], "batchNo" | "part">>;
+type SampleLabelGroupItem = Partial<Pick<Petition["items"][number], "batchNo" | "part" | "labelGroup">>;
 
 export function sampleLabelGroupKey(item: SampleLabelGroupItem | null | undefined): string {
   const batch = String(item?.batchNo ?? "").trim().replace(/\s+/g, " ").toUpperCase();
-  return `${batch}|${normalizeSamplePart(item?.part)}`;
+  // labelGroup = ชุดตัวอย่างใน batch + ส่วนเดียวกันที่หมายเหตุต่างกัน (เช่น ตัวอย่างบน/ล่าง) → คนละใบนำส่ง
+  const group = String(item?.labelGroup ?? "").trim();
+  return `${batch}|${normalizeSamplePart(item?.part)}${group ? `|#${group}` : ""}`;
 }
 
 /**
@@ -87,7 +89,7 @@ export function formatSampleLabelDocumentNumber(petitionNo: string | null | unde
  */
 export function serviceRequestSubmissionNo(
   petition: Pick<Petition, "petitionNo" | "sampleLabelNumbers">,
-  item: Pick<Petition["items"][number], "submissionNo"> & Partial<Pick<Petition["items"][number], "batchNo" | "part">>,
+  item: Pick<Petition["items"][number], "submissionNo"> & Partial<Pick<Petition["items"][number], "batchNo" | "part" | "labelGroup">>,
 ): string {
   const entered = String(item.submissionNo ?? "").trim();
   if (entered && entered !== petition.petitionNo) return entered;

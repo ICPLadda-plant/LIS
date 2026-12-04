@@ -6,10 +6,20 @@ const { requiresQcTrack } = require('./petitionSubmissionRules');
 const { itemRequiresSide, itemSideStatus, findItemApproval } = require('./itemApprovals');
 const { isSgParameter, readSgReading } = require('./sgConfirmation');
 const { aiFromQcResults } = require('./coaErp');
-const { sideLabelGroups, sampleLabelGroupKey } = require('./sampleLabelNumber');
+const { sideLabelGroups, sampleLabelGroupKey, productionItemNote } = require('./sampleLabelNumber');
 
 // ส่วนตัวอย่าง (บน/กลาง/ล่าง) — '' = ทั่วไป/รวม
 const partOf = (item) => String(item?.part ?? '').trim();
+// ชุดตัวอย่างใน batch + ส่วนเดียวกันที่แยกตามหมายเหตุ (labelGroup) — ส่งหมายเหตุ + รหัสบรรทัดให้ Production จับคู่แถว
+const groupFields = (items) => {
+  const first = items.find((item) => item?.labelGroup);
+  if (!first) return { label_group: '', note: '', line_refs: [] };
+  return {
+    label_group: String(first.labelGroup),
+    note: productionItemNote(first.note),
+    line_refs: [...new Set(items.map((item) => String(item.lineRef || '').trim()).filter(Boolean))],
+  };
+};
 
 const DEFAULT_URL = 'https://app-plant.icpladda.com/production-react/api/lis_result_callback.php';
 const LIS_BASE = 'https://app-plant.icpladda.com/LIS';
@@ -72,12 +82,12 @@ function batchResults(petition, qcResults = [], sgParameterIds = null) {
     const batchNo = String(item.batchNo || '').trim();
     // สารเดียว batch เดียวกันแต่คนละส่วน = คนละใบนำส่ง แยกผลกัน
     const key = batchNo ? sampleLabelGroupKey(item) : `#${item.seq}`;
-    if (!groups.has(key)) groups.set(key, { batchNo, part: partOf(item), items: [] });
+    if (!groups.has(key)) groups.set(key, { key, batchNo, part: partOf(item), items: [] });
     groups.get(key).items.push(item);
   }
   const resultsFor = (seq) => (qcResults || []).filter((r) => Number(r.itemSeq) === Number(seq));
   const isSgResult = (r) => (sgParameterIds ? sgParameterIds.has(String(r.parameterId)) : true);
-  return [...groups.values()].map(({ batchNo, part, items }) => {
+  return [...groups.values()].map(({ key, batchNo, part, items }) => {
     const qcItems = items.filter((item) => itemRequiresSide(petition, item, 'qc'));
     const labItems = items.filter((item) => itemRequiresSide(petition, item, 'lab'));
     const qcStatuses = qcItems.map((item) => itemSideStatus(petition, item, 'qc'));
@@ -104,8 +114,10 @@ function batchResults(petition, qcResults = [], sgParameterIds = null) {
       }
     }
     return {
+      key,
       batch_no: batchNo,
       part,
+      ...groupFields(items),
       item_seqs: items.map((item) => item.seq),
       sg, sg_temp: sgTemp, physical, ai, ai_status: aiStatus,
     };
@@ -119,9 +131,9 @@ function deliveryLabels(petition) {
   const lab = new Map(sideLabelGroups(petition, 'lab').map((g) => [g.key, g.label]));
   const keys = [...new Set([...qc.keys(), ...lab.keys()])];
   return keys.map((key) => {
-    const batches = [...new Set((petition.items || []).filter((item) => sampleLabelGroupKey(item) === key).map((item) => String(item.batchNo || '').trim()).filter(Boolean))];
-    const groupItem = (petition.items || []).find((item) => sampleLabelGroupKey(item) === key);
-    return { key, batch_no: batches.join(', ') || null, part: partOf(groupItem), qc: qc.get(key) || null, lab: lab.get(key) || null };
+    const groupItems = (petition.items || []).filter((item) => sampleLabelGroupKey(item) === key);
+    const batches = [...new Set(groupItems.map((item) => String(item.batchNo || '').trim()).filter(Boolean))];
+    return { key, batch_no: batches.join(', ') || null, part: partOf(groupItems[0]), ...groupFields(groupItems), qc: qc.get(key) || null, lab: lab.get(key) || null };
   });
 }
 

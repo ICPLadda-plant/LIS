@@ -29,6 +29,8 @@ const PetitionItemSchema = new mongoose.Schema(
     part: String,
     // รหัสบรรทัดจาก Production: รหัสต่างกัน = คนละตัวอย่าง (ไม่รวมแถวให้)
     lineRef: String,
+    // ชุดตัวอย่างใน batch + ส่วนเดียวกันที่หมายเหตุต่างกัน (1, 2, ...) — คนละใบนำส่ง (sampleLabelGroupKey)
+    labelGroup: String,
     labelSampledBy: String,
     labelSampledDate: String,
     collectDate: String,
