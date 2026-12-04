@@ -634,7 +634,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
         if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions)];
-        const sampleSource = { ...source, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
+        const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (
           manualText(row.item_no || row.itemNo).toUpperCase() === manualText(sample.sampleId).toUpperCase()
@@ -693,7 +693,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
             productionDate: batchNo
               ? inventoryBatch
                 ? batch.productionDate
-                : confirmedLabelDate || batch.productionDate || sample.productionDate || requestedInventoryDate
+                : confirmedLabelDate || resolved.productionDate || batch.productionDate || sample.productionDate || requestedInventoryDate
               : undefined,
           };
         });
@@ -1366,6 +1366,9 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       ? sample
       : { ...sample, batchNo: '', lotNo: '' };
     let legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
+    let legacyAiMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
+      requireAi: true, allowPreviousBatch: true,
+    });
     const legacyHistoryMatch = authoritativeBatch
       ? findBestLegacyLabResult(legacyLabRows, sampleSource, { ...sample, batchNo: '', lotNo: '' })
       : legacyMatch;
@@ -1383,6 +1386,9 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
           authoritativeBatch = densityBatchMatch.batchNo;
           legacyLookupSample = sample;
           legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
+          legacyAiMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
+            requireAi: true, allowPreviousBatch: true,
+          });
         }
       }
     }
@@ -1404,7 +1410,9 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     ]);
     const resultData = resultRowsFromQc(qcResults, sample.commonName, { includeAi: false });
     const legacyResultData = resultRowsFromLegacyLab(legacyMatch?.row, sample.commonName);
-    const legacyBatchResultData = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, sample.commonName);
+    const legacyBatchResultData = resultRowsFromLegacyLabs(
+      (legacyAiMatch || legacyMatch)?.matchingRows, sample.commonName,
+    );
     const aiResultData = legacyBatchResultData.ai ? legacyBatchResultData : aiLabData.resultData;
     resultData.rows = mergeResultRows(
       resultData.rows,
@@ -1430,6 +1438,8 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     const analysisMatch = aiLabData.best || lab.best;
     if (analysisMatch && analysisMatch.matchKind !== 'exact') {
       sample.analysisBatchNo = manualText(analysisMatch.item?.batchNo || analysisMatch.item?.lotNo);
+    } else if (legacyAiMatch && legacyAiMatch.matchKind !== 'exactBatch') {
+      sample.analysisBatchNo = legacyAiMatch.batchNo;
     } else if (legacyMatch?.matchKind === 'productHistory' && authoritativeBatch) {
       sample.analysisBatchNo = legacyMatch.batchNo;
     }
@@ -1549,16 +1559,16 @@ router.get('/lab-ai-lookup', async (req, res) => {
         'items.commonName': commonNameRegex(commonName),
         status: { $ne: 'rejected' },
       }).sort({ updatedAt: -1 }).limit(200).lean(),
-      LegacyLabResult.find({
-        batch_no: new RegExp(`(?:^|-)${escapeRegex(batchNo)}(?:(?:\\s+|-)P\\d+)?\\s*$`, 'i'),
-      }).lean(),
+      LegacyLabResult.find({ sample_name: commonNameRegex(commonName) }).lean(),
     ]);
     const lab = await latestAiLabData(petitions, { batchNo, commonName, sampleName });
     const legacySource = {
       sampleSnapshots: [{ sampleName, commonName }],
       externalCoaRequest: {},
     };
-    const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName });
+    const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName }, {
+      requireAi: true, allowPreviousBatch: true,
+    });
     const legacyResultData = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
     const resultData = legacyResultData.ai ? legacyResultData : lab.resultData;
     const ai = resultData.rows.find((row) => isAiContentTestItem(row.testItem)) || null;
@@ -1568,6 +1578,7 @@ router.get('/lab-ai-lookup', async (req, res) => {
       petitionNo: 'ผล Lab เดิม',
       itemSeq: 1,
       batchNo: legacyMatch.batchNo,
+      matchKind: legacyMatch.matchKind === 'exactBatch' ? 'exact' : 'previous',
     } : lab.best ? {
       petitionId: String(lab.best.petition._id),
       petitionNo: lab.best.petition.petitionNo,

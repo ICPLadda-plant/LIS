@@ -229,6 +229,27 @@ test('legacy Lab AI ranges become center plus-minus criteria without a percentag
   assert.equal(result.rows[1].criteria, '20% ± 1.20');
 });
 
+test('legacy Lab AI falls back to the nearest previous Batch with an AI result', () => {
+  const source = {
+    sampleSnapshots: [{ sampleName: 'กะรัต 35', commonName: 'CYPERMETHRIN 35% W/V EC' }],
+    externalCoaRequest: { shipmentDate: '2026-11-17' },
+  };
+  const match = findBestLegacyLabResult([{
+    sample_name: 'CYPERMETHRIN 35% W/V EC', batch_no: '26S-CY35-084',
+    production_date: '15/11/2569', test_date: '16/11/2569',
+    tests: [{ test_name: 'Density', result: '0.989' }],
+  }, {
+    sample_name: 'CYPERMETHRIN 35% W/V EC', batch_no: '26S-CY35-081',
+    production_date: '10/11/2569', test_date: '11/11/2569',
+    tests: [{ test_name: 'Cypermethrin', result: '35.20 % W/V', criteria: '33.25-36.75' }],
+  }], source, { batchNo: '26S-CY35-084', commonName: 'CYPERMETHRIN 35% W/V EC' }, {
+    requireAi: true, allowPreviousBatch: true,
+  });
+
+  assert.equal(match.batchNo, '26S-CY35-081');
+  assert.equal(match.matchKind, 'previousBatch');
+});
+
 test('legacy Lab matching rejects a different chemical with a similar name', () => {
   const source = {
     sampleSnapshots: [{ commonName: 'PHOSPHONIC ACID 40% W/V SL' }],
@@ -662,7 +683,7 @@ test('FG request uses the production date encoded in the matching inventory Batc
   assert.equal(result.sample.productionDate, '2026-11-21');
 });
 
-test('ERP COA request keeps the requested Batch but uses inventory registering date', () => {
+test('ERP COA request keeps the requested Batch date instead of inventory registering date', () => {
   const source = {
     status: 'requested',
     selectedItemSeqs: [10000],
@@ -680,7 +701,7 @@ test('ERP COA request keeps the requested Batch but uses inventory registering d
   });
 
   assert.equal(result.sample.batchNo, '26S-ANF1.5+24D3.76-458');
-  assert.equal(result.sample.productionDate, '2026-11-28');
+  assert.equal(result.sample.productionDate, '2026-11-26');
 });
 
 test('finished-good COA request can use the matching bulk production batch and date by common name', () => {
@@ -711,6 +732,28 @@ test('finished-good COA request can use the matching bulk production batch and d
   assert.equal(requestMatch.item.batchNo, '074-079');
   assert.equal(result.sample.batchNo, '074-079');
   assert.equal(result.sample.productionDate, '2026-11-04');
+});
+
+test('finished-good production date uses the nearest closed MF before Stock registration', () => {
+  const result = sampleFromSources({
+    strictLotDescriptionDate: true,
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{
+      itemSeq: 10000, sampleName: 'กะรัต 35', commonName: 'CYPERMETHRIN 35% W/V EC',
+      batchNo: '26S-CY35-084', productionDate: '2026-11-28', sampleId: 'F-KRT35-200',
+    }],
+    externalCoaRequest: { itemNo: 'F-KRT35-200', shipmentDate: '2026-11-17' },
+  }, [{
+    item_no: 'RS-CY35-V', lot_no: 'RM261128-008', registering_date: '2026-11-30', stock_qty: 2000,
+  }], [{
+    __mfClosed: true, item_no: 'F-KRT35-200', prod_descript: 'กะรัต 35',
+    common_name: 'CYPERMETHRIN 35% W/V EC', create_date: '2026-11-16',
+  }], {
+    itemNo: 'F-KRT35-200', batchNo: '26S-CY35-084', productionDate: '2026-11-28',
+  });
+
+  assert.equal(result.sample.batchNo, '26S-CY35-084');
+  assert.equal(result.sample.productionDate, '2026-11-16');
 });
 
 test('label withdrawal date overrides an RM stock lot date for a finished-good COA', () => {
