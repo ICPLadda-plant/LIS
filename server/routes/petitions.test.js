@@ -1186,9 +1186,13 @@ test('lab-slip-complete/approve: เลข L เดียวกันแต่�
   const originals = { findById: Petition.findById, auditCreate: PetitionAuditLog.create };
   const top = 'L179/69 (ตัวอย่างบน)';
   const bottom = 'L179/69 (ตัวอย่างล่าง)';
+  const labSlipAbnormal = require('../lib/labSlipAbnormal');
+  const origAbnormal = labSlipAbnormal.isLabSlipAbnormal;
+  labSlipAbnormal.isLabSlipAbnormal = async () => false;
+  test.after(() => { labSlipAbnormal.isLabSlipAbnormal = origAbnormal; });
   const doc = {
     _id: 'p1', petitionNo: 'P-1', status: 'inProgress', reviewHistory: [],
-    items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+    items: [{ seq: 1, sendToLab: true, labReportNo: 'R1' }, { seq: 2, sendToLab: true, labReportNo: 'R2' }],
     labCompletedSlips: [{ slip: top, itemSeqs: [1], completedAt: new Date(), completedBy: 'Analyst A' }],
     markModified() {}, async save() { return this; },
   };

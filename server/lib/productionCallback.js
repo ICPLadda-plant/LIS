@@ -122,8 +122,24 @@ function batchResults(petition, qcResults = [], sgParameterIds = null) {
       ...groupFields(items),
       item_seqs: items.map((item) => item.seq),
       sg, sg_temp: sgTemp, physical, ai, ai_status: aiStatus,
+      ...slipProgress(petition, key, items),
     };
   });
+}
+
+// สถานะรายใบนำส่ง (field ใหม่ — optional ฝั่ง Production): ใบไหนเสร็จก่อนแจ้งได้เลยโดยไม่รอใบอื่น
+// slip_status: analyzing → lab_approved (หัวหน้า Lab ออกผลใบ L แล้ว) → final (ออก Final Result ของใบแล้ว)
+function slipProgress(petition, key, items) {
+  const seqs = new Set(items.map((item) => Number(item.seq)));
+  const labSlips = (petition?.labCompletedSlips || []).filter((s) => (s.itemSeqs || []).some((seq) => seqs.has(Number(seq))));
+  const labItems = items.filter((item) => itemRequiresSide(petition, item, 'lab'));
+  const approvedSeqs = new Set(labSlips.filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs || []).map(Number));
+  const labApproved = labItems.length > 0 && (petition?.labApprovedAt || labItems.every((item) => approvedSeqs.has(Number(item.seq))));
+  const final = petition?.status === 'approved' || (petition?.finalResultSets || []).some((s) => s.key === key);
+  return {
+    slip_status: final ? 'final' : labApproved ? 'lab_approved' : 'analyzing',
+    lab_abnormal: labSlips.some((s) => s.approvedAt && s.abnormal) || Boolean(petition?.labApprovedAt && petition?.labApprovedAbnormal),
+  };
 }
 
 // ใบนำส่งแต่ละใบ (ต่อกลุ่ม batch + ส่วน) ให้ Production แสดง เช่น { qc: 'P361/69', lab: 'L177/69' }

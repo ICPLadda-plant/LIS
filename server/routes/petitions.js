@@ -42,7 +42,8 @@ const {
 } = require('../lib/petitionSubmissionRules');
 const { canEditWholePetition } = require('../lib/productionPetitionEdit');
 const { assignMissingSampleLabelNumbers, withSampleLabelGroups, planLabelReceipt, pendingSideLabels, planLabelDelivery, undeliveredLabelKeys, sideLabelGroups, sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
-const { sendProductionCancel } = require('../lib/productionCallback');
+const { sendProductionCancel, notifyProductionOnEvent } = require('../lib/productionCallback');
+const labSlipAbnormal = require('../lib/labSlipAbnormal');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
 const { nextLabReportNos, nextLabDailyRunNo } = require('../lib/labReportNumber');
@@ -261,7 +262,7 @@ function isSameActor(names, other) {
 // field สถานะ/ผลที่ระบบควบคุม — ห้ามตั้งจาก body ตอนสร้างคำร้อง (POST /) ทั้งหน้าเว็บและ Production integration
 const SYSTEM_MANAGED_CREATE_FIELDS = [
   'assignedTo', 'substanceAssignments', 'assignedMachines', 'labExpected',
-  'qcCompletedAt', 'qcCompletedBy', 'qcCompletedSlips', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy',
+  'qcCompletedAt', 'qcCompletedBy', 'qcCompletedSlips', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy', 'labApprovedAbnormal',
   'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount',
   'completedAt', 'approvedAt', 'rejectedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy',
   'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'finalResultSets', 'reviewHistory',
@@ -1196,19 +1197,70 @@ router.post('/:id/lab-slip-approve', serializePetitionWrite(async (req, res) => 
     const slipGate = labApproverGateError(user, await isLabHeadTester(entry.completedBy));
     if (slipGate) return res.status(403).json({ error: { message: slipGate } });
     const actor = user.name || user.email;
+    const decision = req.body?.decision == null ? 'approve' : String(req.body.decision);
+    if (!['approve', 'recheck'].includes(decision)) return badRequest(res, 'decision ต้องเป็น "approve" หรือ "recheck"');
+    const note = String(req.body?.note || '').trim();
+    if (note.length > 2000) return badRequest(res, 'เหตุผลยาวเกินไป');
+    const now = new Date();
+
+    // ตรวจซ้ำรายใบ: ส่งกลับผู้วิเคราะห์ (คงค่าผลไว้ให้แก้) — ใบอื่นไม่กระทบ
+    if (decision === 'recheck') {
+      if (!note) return badRequest(res, 'กรุณาระบุเหตุผลการตรวจซ้ำ');
+      doc.labCompletedSlips = (doc.labCompletedSlips || []).filter((s) => s.slip !== slip);
+      const slipItems = (doc.items || []).filter((it) => (entry.itemSeqs || []).map(Number).includes(Number(it.seq)));
+      slipAssignmentEntries(doc, slipItems, slip).forEach((a) => { a.completedAt = undefined; a.completedBy = undefined; });
+      doc.markModified('substanceAssignments');
+      doc.markModified('labCompletedSlips');
+      doc.reviewHistory.push({ action: 'lab-recheck', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${slip}: ${note}` });
+      await doc.save();
+      logAudit(doc, {
+        event: 'recheck', toStatus: doc.status, actor,
+        note: `หัวหน้า Lab สั่งตรวจซ้ำใบนำส่ง ${slip}: ${note}`,
+        metadata: { side: 'lab', kind: 'labSlipRecheck', slip, itemSeqs: entry.itemSeqs, reason: note, previousCompletedBy: entry.completedBy },
+      });
+      return res.json(doc);
+    }
+
     if (isSameActor([actor, user.name, user.email], entry.completedBy)) {
       return res.status(409).json({ error: { message: 'ผู้วิเคราะห์ไม่สามารถออกผล Lab ของงานตัวเองได้ กรุณาให้หัวหน้า Lab ท่านอื่นออกผล' } });
     }
-    const now = new Date();
+    // ผลผิดปกติ/นอกเกณฑ์: ต้องเลือกเองว่าอนุมัติตามค่า (confirmAbnormal) หรือตรวจซ้ำ — บังคับที่ server
+    const abnormal = await labSlipAbnormal.isLabSlipAbnormal(doc, entry.itemSeqs);
+    if (abnormal && req.body?.confirmAbnormal !== true) {
+      return res.status(409).json({ error: { message: `ผล Lab ใบนำส่ง ${slip} ผิดปกติ/นอกเกณฑ์ — กรุณาเลือก "ตรวจซ้ำ" หรือ "อนุมัติตามค่าที่ได้"`, code: 'LAB_ABNORMAL_DECISION_REQUIRED' } });
+    }
     entry.approvedAt = now;
     entry.approvedBy = actor;
+    entry.abnormal = abnormal || undefined;
+    entry.abnormalNote = abnormal && note ? note : undefined;
     doc.markModified('labCompletedSlips');
-    doc.reviewHistory.push({ action: 'lab-approve', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${slip}` });
+    const slipSeqs = new Set((entry.itemSeqs || []).map(Number));
+    const unnumbered = (doc.items || []).filter((item) => slipSeqs.has(Number(item.seq)) && shouldSendItemToLab(item) && !item.labReportNo);
+    if (unnumbered.length) {
+      const nos = await nextLabReportNos(unnumbered.length, now);
+      unnumbered.forEach((item, i) => { item.labReportNo = nos[i]; });
+    }
+    // ทุกใบ L อนุมัติครบ = งาน Lab ของคำขอจบ (ตัวรวม)
+    const approvedSeqs = new Set((doc.labCompletedSlips || []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs || []).map(Number));
+    const labItems = (doc.items || []).filter((item) => itemRequiresSide(doc, item, 'lab'));
+    const prevStatus = doc.status;
+    if (labItems.length && labItems.every((item) => approvedSeqs.has(Number(item.seq)))) {
+      if (!doc.labCompletedAt) { doc.labCompletedAt = now; doc.labCompletedBy = entry.completedBy; }
+      doc.labApprovedAt = now;
+      doc.labApprovedBy = actor;
+      if (isPetitionComplete(doc)) {
+        doc.status = 'success';
+        if (!doc.completedAt) doc.completedAt = now;
+      }
+    }
+    doc.reviewHistory.push({ action: 'lab-approve', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${slip}${abnormal ? ' (อนุมัติตามค่า — ผลผิดปกติ)' : ''}` });
     await doc.save();
     logAudit(doc, {
-      event: 'updated', toStatus: doc.status, actor,
-      note: `หัวหน้า Lab ออกผลใบนำส่ง ${slip}`, metadata: { side: 'lab', kind: 'labSlipApproved', slip, itemSeqs: entry.itemSeqs },
+      event: prevStatus !== doc.status ? 'statusChanged' : 'updated', fromStatus: prevStatus, toStatus: doc.status, actor,
+      note: `หัวหน้า Lab ออกผลใบนำส่ง ${slip}${abnormal ? ' — อนุมัติตามค่าที่ได้ (ผลผิดปกติ ให้ QC ตัดสิน)' : ''}`,
+      metadata: { side: 'lab', kind: 'labSlipApproved', slip, itemSeqs: entry.itemSeqs, abnormal: abnormal || undefined },
     });
+    notifyProductionOnEvent(doc);
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
@@ -1236,10 +1288,16 @@ router.post('/:id/lab-approve', serializePetitionWrite(async (req, res) => {
     }
     const additionalError = await additionalCompletionError(doc, ['lab']);
     if (additionalError) return res.status(409).json({ error: { message: additionalError } });
+    const labSeqs = (doc.items || []).filter((item) => itemRequiresSide(doc, item, 'lab')).map((item) => Number(item.seq));
+    const abnormal = await labSlipAbnormal.isLabSlipAbnormal(doc, labSeqs);
+    if (abnormal && req.body?.confirmAbnormal !== true) {
+      return res.status(409).json({ error: { message: 'ผล Lab ผิดปกติ/นอกเกณฑ์ — กรุณาเลือก "ตรวจซ้ำ" หรือ "อนุมัติตามค่าที่ได้"', code: 'LAB_ABNORMAL_DECISION_REQUIRED' } });
+    }
 
     const now = new Date();
     doc.labApprovedAt = now;
     doc.labApprovedBy = actor;
+    doc.labApprovedAbnormal = abnormal || undefined;
     const unnumbered = (doc.items || []).filter((item) => shouldSendItemToLab(item) && !item.labReportNo);
     if (unnumbered.length) {
       const nos = await nextLabReportNos(unnumbered.length, now);
@@ -1400,6 +1458,7 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     doc.labCompletedBy = undefined;
     doc.labApprovedAt = null;
     doc.labApprovedBy = undefined;
+    doc.labApprovedAbnormal = undefined;
     doc.assignedTo = undefined;
     // กลับเข้าคิวรอมอบหมายทั้งใบ: ล้างผู้รับรายกลุ่มด้วย (ไม่ให้การ์ดค้างคอลัมน์คนเดิม/ผู้รับเดิม accept-claim 409)
     doc.substanceAssignments = [];
