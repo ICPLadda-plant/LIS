@@ -283,9 +283,12 @@ async function additionalActor(req, res, petition, side, headOnly = false) {
     res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
     return null;
   }
-  // บันทึกผลฝั่ง qc/lab ต้องมีสิทธิ์ฝั่งนั้นเสมอ; headOnly (อนุมัติ) มีด่านสิทธิ์ของตัวเองแล้ว เช็กเพิ่มเฉพาะรอบขอตัวอย่างเพิ่ม
-  if (headOnly && !petition.additionalSampleRequests?.length) return user.name || user.email;
-  const allowed = headOnly ? normalizeRoles(user).some(role => role === 'admin' || role === side + '-head') : canTestSide(user, petition, side);
+  // บันทึกผลฝั่ง qc/lab ต้องมีสิทธิ์ฝั่งนั้นเสมอ; headOnly = admin/หัวหน้าฝั่ง (ฝั่ง lab รวม lab-approver ตาม labApproverGateError)
+  // 'gated' = route ตรวจสิทธิ์อนุมัติเองแล้ว (PATCH approve/reject ใช้ resolveApprovalTabs) เช็กเพิ่มเฉพาะรอบขอตัวอย่างเพิ่ม
+  if (headOnly === 'gated' && !petition.additionalSampleRequests?.length) return user.name || user.email;
+  const allowed = headOnly
+    ? normalizeRoles(user).some(role => role === 'admin' || role === side + '-head' || (side === 'lab' && role === LAB_APPROVER_ROLE))
+    : canTestSide(user, petition, side);
   if (!allowed) {
     res.status(403).json({ error: { message: 'ไม่มีสิทธิ์ยืนยันผลให้ฝ่ายนี้' } });
     return null;
@@ -2667,7 +2670,7 @@ router.patch('/:id', serializePetitionWrite(async (req, res) => {
 
     // Approve after either QC or Lab has confirmed results.
     if (updates.status === 'approved') {
-      actor = await additionalActor(req, res, before, 'qc', true);
+      actor = await additionalActor(req, res, before, 'qc', 'gated');
       if (!actor) return;
       const additionalError = await additionalCompletionError(before, ['qc', 'lab']);
       if (additionalError) return res.status(409).json({ error: { message: additionalError } });
@@ -2705,7 +2708,7 @@ router.patch('/:id', serializePetitionWrite(async (req, res) => {
 
     // Reject after either QC or Lab has confirmed results.
     if (updates.status === 'rejected') {
-      actor = await additionalActor(req, res, before, 'qc', true);
+      actor = await additionalActor(req, res, before, 'qc', 'gated');
       if (!actor) return;
       if (!hasCompletedTrack) {
         return res.status(409).json({ error: { message: 'ต้องมีผลจาก QC หรือ Lab ก่อนส่งกลับให้แก้ไข' } });

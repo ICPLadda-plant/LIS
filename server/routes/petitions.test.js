@@ -1192,6 +1192,7 @@ test('lab-slip-complete/approve: เลข L เดียวกันแต่�
   test.after(() => { labSlipAbnormal.isLabSlipAbnormal = origAbnormal; });
   const doc = {
     _id: 'p1', petitionNo: 'P-1', status: 'inProgress', reviewHistory: [],
+    assignedTo: { employeeId: 'E77', name: 'Analyst A' },
     items: [{ seq: 1, sendToLab: true, labReportNo: 'R1' }, { seq: 2, sendToLab: true, labReportNo: 'R2' }],
     labCompletedSlips: [{ slip: top, itemSeqs: [1], completedAt: new Date(), completedBy: 'Analyst A' }],
     markModified() {}, async save() { return this; },
