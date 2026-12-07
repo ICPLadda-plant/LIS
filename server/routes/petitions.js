@@ -17,7 +17,7 @@ const LabRequest = require('../models/LabRequest');
 const StandardTime = require('../models/StandardTime');
 const LabFreeAssign = require('../models/LabFreeAssign');
 const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } = require('../lib/petitionStatusLog');
-const { labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
+const { labSgPendingItems, labSgPendingMessage, withServerSgConfirmation } = require('../lib/sgConfirmation');
 const { refreshLabExpected, isLabRecheckPending, isLabRecheckOpenForReassign } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
@@ -182,7 +182,7 @@ async function replaceProductionPetition(body, res) {
     return res.status(409).json({ error: { message: 'รับตัวอย่างแล้ว แก้ไขรายการไม่ได้' } });
   }
   const previous = petition.toObject().items || [];
-  const items = withSampleLabelGroups(normalizePetitionItems(body.items, { department: petition.submittedBy?.department, petitionNo })
+  const items = withSampleLabelGroups(normalizePetitionItems(withServerSgConfirmation(body.items), { department: petition.submittedBy?.department, petitionNo })
     .map((item, index) => {
       const old = previous[index];
       return old?.sampleId && Number(old.seq) === Number(item.seq) ? { ...item, sampleId: old.sampleId, sampleIdAt: old.sampleIdAt } : item;
@@ -1615,7 +1615,7 @@ router.post('/', async (req, res) => {
     }
     const petitionNo = adminOnly ? await nextAdminPetitionNo() : await nextPetitionNo();
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
-    const items = withSampleLabelGroups(normalizePetitionItems(body.items, {
+    const items = withSampleLabelGroups(normalizePetitionItems(withServerSgConfirmation(body.items), {
       department: body.submittedBy?.department,
       petitionNo,
     }));
@@ -2697,7 +2697,7 @@ router.patch('/:id', serializePetitionWrite(async (req, res) => {
     delete updates.revisionNote;
     // เลขที่ใบนำส่ง: ใช้ค่าที่กรอก ถ้าเว้นว่าง default = เลขคำขอ
     if (Array.isArray(updates.items)) {
-      updates.items = withSampleLabelGroups(normalizePetitionItems(updates.items, {
+      updates.items = withSampleLabelGroups(normalizePetitionItems(withServerSgConfirmation(updates.items, before.items), {
         department: updates.submittedBy?.department ?? before.submittedBy?.department,
         petitionNo: before.petitionNo,
       }), before.toObject ? before.toObject() : before);
@@ -2757,7 +2757,7 @@ router.post('/:id/review', serializePetitionWrite(async (req, res) => {
       // merge per-seq
       for (const incoming of items) {
         const target = doc.items.find((it) => it.seq === incoming.seq);
-        if (target) Object.assign(target, incoming);
+        if (target) Object.assign(target, withServerSgConfirmation([incoming], [target])[0]);
       }
     }
     await doc.save();

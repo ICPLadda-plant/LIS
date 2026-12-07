@@ -90,6 +90,18 @@ function itemNeedsSgConfirmation(item, items = []) {
   return Boolean(sgSourceItem(item, items)) || sgPairedLabItems(item, items).length > 0;
 }
 
+// sgConfirmed* เขียนได้ทางเดียวคือ POST /qc-results/sg-confirm — ตัดค่าจาก body แล้วคงค่าเดิมใน DB ตาม seq
+const SG_CONFIRM_FIELDS = ['sgConfirmedAt', 'sgConfirmedBy', 'sgConfirmedValue', 'sgConfirmedTemperature'];
+function withServerSgConfirmation(items, previousItems = []) {
+  return (items || []).map((item) => {
+    const next = { ...item };
+    for (const key of SG_CONFIRM_FIELDS) delete next[key];
+    const old = (previousItems || []).find((it) => Number(it.seq) === Number(item.seq));
+    for (const key of SG_CONFIRM_FIELDS) if (old?.[key] != null) next[key] = old[key];
+    return next;
+  });
+}
+
 function itemAwaitingSgConfirmation(item, items = []) {
   return itemNeedsSgConfirmation(item, items) && !item.sgConfirmedAt;
 }
@@ -152,6 +164,15 @@ function readSgReading(result) {
   };
 }
 
+/** ตรวจค่าที่จะยืนยัน: ถพ. ต้องเป็นตัวเลข > 0, อุณหภูมิต้องเป็นตัวเลข; คืนข้อความไทยเมื่อไม่ผ่าน */
+function sgReadingError(reading) {
+  if (!reading?.value || !reading?.temperature) return 'กรุณากรอกค่า ถพ. และอุณหภูมิก่อนยืนยัน';
+  const value = Number(reading.value);
+  if (!Number.isFinite(value) || value <= 0) return 'ค่า ถพ. ต้องเป็นตัวเลขมากกว่า 0';
+  if (!Number.isFinite(Number(reading.temperature))) return 'อุณหภูมิต้องเป็นตัวเลข';
+  return '';
+}
+
 module.exports = {
   SG_PENDING_LABEL,
   SG_VALUE_LABEL,
@@ -161,6 +182,8 @@ module.exports = {
   itemNeedsSgConfirmation,
   itemAwaitingSgConfirmation,
   sgPairedLabItems,
+  sgReadingError,
+  withServerSgConfirmation,
   isLabAwaitingSgConfirmation,
   labSgPendingItems,
   labSgPendingMessage,

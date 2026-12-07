@@ -38,6 +38,7 @@ const {
   itemNeedsSgConfirmation,
   readSgReading,
   sgPairedLabItems,
+  sgReadingError,
 } = require('../lib/sgConfirmation');
 const {
   computeAbnormalFlags,
@@ -766,9 +767,8 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
     const parameters = parameterIds.length ? await Parameter.find({ _id: { $in: parameterIds } }).lean() : [];
     const sgParamIds = new Set(parameters.filter((p) => (p.scope ?? 'qc') === 'qc' && isSgParameter(p)).map((p) => String(p._id)));
     const reading = readSgReading(results.find((r) => sgParamIds.has(String(r.parameterId))));
-    if (!reading.value || !reading.temperature) {
-      return res.status(400).json({ error: 'กรุณากรอกค่า ถพ. และอุณหภูมิก่อนยืนยัน' });
-    }
+    const readingError = sgReadingError(reading);
+    if (readingError) return res.status(400).json({ error: readingError });
 
     const actor = user.name || user.email;
     const previous = item.sgConfirmedAt

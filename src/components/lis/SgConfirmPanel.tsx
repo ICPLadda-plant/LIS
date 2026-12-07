@@ -32,7 +32,8 @@ export default function SgConfirmPanel({
   confirming,
   onConfirm,
 }: SgConfirmPanelProps) {
-  const ready = value.trim() !== "" && temperature.trim() !== "";
+  // mirror server/lib/sgConfirmation.js sgReadingError: ถพ. ตัวเลข > 0, อุณหภูมิเป็นตัวเลข
+  const ready = value.trim() !== "" && temperature.trim() !== "" && Number(value) > 0 && Number.isFinite(Number(value)) && Number.isFinite(Number(temperature));
   const confirmed = Boolean(confirmedAt);
   const changedAfterConfirm =
     confirmed && (String(confirmedValue ?? "") !== value.trim() || String(confirmedTemperature ?? "") !== temperature.trim());

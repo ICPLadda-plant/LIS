@@ -96,3 +96,11 @@ test('split QC-only + Lab-only items of the same water sample: confirming on QC 
   assert.equal(doc.items[1].sgConfirmedTemperature, '30');
   assert.equal(doc.items[2].sgConfirmedAt, undefined);
 });
+
+test('/sg-confirm rejects a non-numeric or zero SG value with a Thai message', async (context) => {
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 'abc', 'อุณหภูมิ': 30 } });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 400, JSON.stringify(res.body));
+  assert.match(res.body.error, /มากกว่า 0/);
+  assert.equal(doc.saved, 0);
+});

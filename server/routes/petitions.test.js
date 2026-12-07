@@ -1456,3 +1456,51 @@ test('POST /:id/complete แยกส่งรายสารและปิด 
     PetitionAuditLog.create = originals.audit;
   }
 });
+
+test('PATCH /:id and POST /:id/review ignore sgConfirmed* sent in items and keep the DB values', async () => {
+  const SampleLabelCounter = require('../models/SampleLabelCounter');
+  const originals = { findById: Petition.findById, findOneAndUpdate: Petition.findOneAndUpdate, findOne: Petition.findOne };
+  const counterOriginal = SampleLabelCounter.findOneAndUpdate;
+  SampleLabelCounter.findOneAndUpdate = () => ({ lean: async () => ({ seq: 1 }) });
+  const kept = { sgConfirmedAt: new Date('2026-12-01T00:00:00Z'), sgConfirmedBy: 'QC A', sgConfirmedValue: '1.050', sgConfirmedTemperature: '30' };
+  const forged = { sgConfirmedAt: '2026-12-07T00:00:00Z', sgConfirmedBy: 'Hacker', sgConfirmedValue: '9.999', sgConfirmedTemperature: '99' };
+  const base = () => ({
+    _id: 'petition-1', petitionNo: 'P-2609-0001', dept: 'production', status: 'deliveringQC', __v: 1,
+    submittedBy: { name: 'Prod', department: 'Production' }, deliveredBy: { name: 'Runner' }, reviewHistory: [],
+    items: [
+      { seq: 1, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: true, sendToLab: false, ...kept },
+      { seq: 2, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: false, sendToLab: true },
+    ],
+    toObject() { return { ...this, items: this.items.map((it) => ({ ...it })) }; },
+    async save() { return this; },
+  });
+  try {
+    let set = null;
+    Petition.findById = async () => base();
+    Petition.findOne = () => ({ sort: () => ({ lean: async () => null }), lean: async () => null });
+    Petition.findOneAndUpdate = async (_filter, update) => { set = update.$set; return { ...base(), ...update.$set }; };
+    const patch = await invoke('/:id', 'patch', {
+      params: { id: 'petition-1' },
+      body: { items: [{ seq: 1, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: true, sendToLab: false, ...forged }, { seq: 2, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: false, sendToLab: true, ...forged }] },
+    });
+    assert.equal(patch.statusCode, 200, JSON.stringify(patch.body));
+    assert.equal(set.items[0].sgConfirmedValue, '1.050');
+    assert.equal(set.items[0].sgConfirmedBy, 'QC A');
+    assert.equal(set.items[1].sgConfirmedAt, undefined);
+    assert.equal(set.items[1].sgConfirmedValue, undefined);
+
+    const doc = base();
+    Petition.findById = async () => doc;
+    const review = await invoke('/:id/review', 'post', {
+      params: { id: 'petition-1' },
+      body: { action: 'note', reviewedBy: 'Someone', items: [{ seq: 1, note: 'x', ...forged }, { seq: 2, ...forged }] },
+    });
+    assert.equal(review.statusCode, 200, JSON.stringify(review.body));
+    assert.equal(doc.items[0].sgConfirmedValue, '1.050');
+    assert.equal(doc.items[0].note, 'x');
+    assert.equal(doc.items[1].sgConfirmedAt, undefined);
+  } finally {
+    Object.assign(Petition, originals);
+    SampleLabelCounter.findOneAndUpdate = counterOriginal;
+  }
+});
