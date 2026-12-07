@@ -287,6 +287,22 @@ describe("LabTestingDetailPage", () => {
     expect(within(preview).getByText("03458")).toBeInTheDocument();
   });
 
+  it("ใบรายงานผลการวิเคราะห์แสดงเฉพาะรายการที่หน้านี้เปิดอยู่", async () => {
+    const two = { ...fixtures.petition, routeTargets: ["lab"], items: [
+      { ...fixtures.petition.items[0], seq: 1, commonName: "ITEM ONE", sampleName: "ITEM ONE", batchNo: "478", sampleId: "3679", sendToLab: true, sendToQc: false },
+      { ...fixtures.petition.items[0], seq: 2, commonName: "ITEM TWO", sampleName: "ITEM TWO", batchNo: "479", sampleId: "3680", sendToLab: true, sendToQc: false },
+    ] } as Petition;
+    mockState.activeFixtures = { ...fixtures, petition: two };
+    render(<LabTestingDetailPage />);
+
+    fireEvent.keyDown(await screen.findByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "ใบรายงานผลการวิเคราะห์" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "ใบรายงานผลการวิเคราะห์" });
+    expect(within(dialog).getByText("ITEM ONE")).toBeInTheDocument();
+    expect(within(dialog).queryByText("ITEM TWO")).not.toBeInTheDocument();
+  });
+
   it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ. ส่วนใบรายงานยังเปิดได้", async () => {
     mockState.activeFixtures = { ...fixtures, results: [...fixtures.results, savedDensity] };
     render(<LabTestingDetailPage />);

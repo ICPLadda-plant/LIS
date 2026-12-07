@@ -1670,6 +1670,7 @@ export default function LabTestingDetailPage() {
                   groupMembership={groupMembership}
                   todayKey={bangkokDayKey(new Date())}
                   singlePetitionOnly
+                  itemSeqs={activeLabItem ? [activeLabItem.seq] : undefined}
                 />
               )}
             </div>
