@@ -3,7 +3,7 @@ import { isLabRecheckPending, labReceivedAt, qcReceivedAt } from './receiveStatu
 import { hasLabTrack, requiresQcTrack } from './petitionRouting';
 import { isLabAwaitingSgConfirmation } from './sgConfirmation';
 import { itemSampleLabelNumbers, sampleLabelGroupKey } from './petitionSampler';
-import { hasPartialLabelReceipt } from './labelReceipt';
+import { hasPartialLabelReceipt, labelGroupNote } from './labelReceipt';
 
 const OPEN_TESTING_STATUSES: readonly Petition['status'][] = ['sampleSent', 'pendingReview', 'inProgress'];
 
@@ -101,7 +101,7 @@ export function isSendDateReached(petition: Petition, now: Date = new Date()): b
   return !day || day <= bangkokDayKey(now);
 }
 
-export type SendDayPetition = Petition & { sendDayKey?: string; labLabelKey?: string; qcSlipKey?: string; qcSlipLabel?: string };
+export type SendDayPetition = Petition & { sendDayKey?: string; labLabelKey?: string; labGroupKey?: string; qcSlipKey?: string; qcSlipLabel?: string };
 
 /**
  * แยกคำร้องเป็นหลาย card ตามวันที่ส่งตัวอย่าง: ตัวอย่างที่ส่งวันเดียวกันรวมใน card เดียว
@@ -134,26 +134,48 @@ export function formatSendDayKey(day: string): string {
  * หน้า Lab: แยก card ตามวันที่ส่ง แล้วแยกต่อตามเลขป้าย L (เช่น L167/L168 ส่งวันเดียวกันคนละ card)
  * รายการที่ไม่มีเลข L อยู่กับ L แรกของวันนั้น
  */
+/**
+ * เลขใบนำส่ง L ของรายการ — คำขอเก่าที่แยกชุดตามหมายเหตุ (labelGroup) แต่ใช้เลข L เดิมร่วมกัน
+ * ต่อท้ายหมายเหตุให้เป็นคนละใบ เช่น "L179/69 (ตัวอย่างบน)" (แบบเดียวกับ sideLabels)
+ */
+export function labSlipLabel(petition: Petition, item: Petition['items'][number], base?: string): string {
+  const label = itemSampleLabelNumbers(petition, item, ['lab'])[0] ?? '';
+  const text = base ?? label;
+  if (!label || text !== label) return text;
+  const key = sampleLabelGroupKey(item);
+  const shared = (petition.items ?? []).some((other) => sampleLabelGroupKey(other) !== key
+    && itemSampleLabelNumbers(petition, other, ['lab'])[0] === label);
+  if (!shared) return text;
+  return `${label} (${labelGroupNote(petition, key) || key})`;
+}
+
 export function splitPetitionBySendDayAndLabLabel(petition: Petition): SendDayPetition[] {
   return splitPetitionBySendDay(petition).flatMap((card) => {
     const items = card.items ?? [];
-    const byLabel = new Map<string, typeof items>();
+    const byLabel = new Map<string, { items: typeof items; groupKey?: string }>();
     items.forEach((item) => {
-      const label = itemSampleLabelNumbers(petition, item, ['lab'])[0] ?? '';
-      byLabel.set(label, [...(byLabel.get(label) ?? []), item]);
+      const key = labSlipLabel(petition, item);
+      const plain = itemSampleLabelNumbers(petition, item, ['lab'])[0] ?? '';
+      const entry = byLabel.get(key) ?? { items: [], groupKey: key !== plain ? sampleLabelGroupKey(item) : undefined };
+      entry.items.push(item);
+      byLabel.set(key, entry);
     });
     const labels = [...byLabel.keys()].filter(Boolean).sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
     // การ์ดที่แยกตามวันแล้วเหลือเลข L เดียว ต้องจำเลข L ไว้ด้วย ไม่งั้นกดเข้าไปจะเปิดรายการแรกของคำร้อง (คนละใบ)
-    if (labels.length <= 1) return [labels[0] && card.sendDayKey ? { ...card, labLabelKey: labels[0] } : card];
-    const unlabeled = byLabel.get('') ?? [];
+    if (labels.length <= 1) return [labels[0] && (card.sendDayKey || byLabel.get(labels[0])!.groupKey) ? { ...card, labLabelKey: labels[0], ...groupField(byLabel.get(labels[0])!.groupKey) } : card];
+    const unlabeled = byLabel.get('')?.items ?? [];
     return labels.map((label, index) => ({
       ...card,
-      items: index === 0 ? [...unlabeled, ...byLabel.get(label)!].sort((a, b) => a.seq - b.seq) : byLabel.get(label)!,
+      items: index === 0 ? [...unlabeled, ...byLabel.get(label)!.items].sort((a, b) => a.seq - b.seq) : byLabel.get(label)!.items,
       labLabelKey: label,
+      ...groupField(byLabel.get(label)!.groupKey),
     }));
   });
 }
 
+function groupField(groupKey: string | undefined) {
+  return groupKey ? { labGroupKey: groupKey } : {};
+}
 
 /** กุญแจใบนำส่ง P ของรายการ (batch|ส่วน) — '' เมื่อคำร้องไม่มีเลขกลุ่ม หรือกลุ่มนั้นไม่มีเลข P */
 export function qcSlipKeyOf(petition: Pick<Petition, 'sampleLabelNumbers'>, item: Petition['items'][number]): string {

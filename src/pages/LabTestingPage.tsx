@@ -485,6 +485,9 @@ export default function LabTestingPage() {
         {abnormalMap[p._id] && (
           <AlertTriangle className="h-4 w-4 text-destructive shrink-0" aria-label="พบค่าผิดปกติในผลทดสอบ" />
         )}
+        {sampleNos.length > 0 && p.petitionNo && (
+          <span className="basis-full break-all text-xs font-normal text-muted-foreground">เลขคำร้อง {p.petitionNo}</span>
+        )}
       </div>
     );
   };
@@ -517,6 +520,9 @@ export default function LabTestingPage() {
                 <AlertTriangle className="h-4 w-4 text-red-500 shrink-0" aria-label="พบค่าผิดปกติในผลทดสอบ" />
               )}
             </div>
+            {p.petitionNo && (
+              <div className="text-xs text-muted-foreground mt-0.5 break-all">เลขคำร้อง {p.petitionNo}</div>
+            )}
             <div className="text-xs text-grey-500 mt-0.5">
               โดย {cardAssigneeNames(p) || p.assignedTo?.name || '-'}
             </div>
@@ -688,7 +694,7 @@ export default function LabTestingPage() {
             variant={savedForViewer(p) ? 'secondary' : 'primary'}
             onClick={(e) => {
               e.stopPropagation();
-              navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
+              navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey, labGroup: p.labGroupKey } });
             }}
           >
             {savedForViewer(p) ? 'ดูรายละเอียด' : 'คำนวณผลวิเคราะห์'}
@@ -906,11 +912,11 @@ export default function LabTestingPage() {
         <ResponsiveDataTable
           columns={columns}
           data={petitions}
-          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}:${p.labLabelKey ?? ''}`}
+          rowKey={(p) => `${p._id}:${p.sendDayKey ?? ''}:${p.labLabelKey ?? ''}:${p.labGroupKey ?? ''}`}
           isLoading={loading || !parametersLoaded}
           rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
           onRowClick={(p) => {
-            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey } });
+            if (labWorkReceived(p) && !needsAccept(p)) navigate(`/lab-testing/${p._id}`, { state: { labLabel: p.labLabelKey, labGroup: p.labGroupKey } });
           }}
           emptyTitle="ไม่มีคำร้อง Lab ที่รอตรวจ"
         />
