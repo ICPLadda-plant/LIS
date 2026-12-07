@@ -1673,6 +1673,7 @@ export default function LabTestingDetailPage() {
                   todayKey={bangkokDayKey(new Date())}
                   singlePetitionOnly
                   itemSeqs={activeLabItem ? [activeLabItem.seq] : undefined}
+                  skipSelection
                 />
               )}
             </div>

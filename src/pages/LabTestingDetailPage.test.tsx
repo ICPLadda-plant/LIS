@@ -180,6 +180,7 @@ vi.mock("@/hooks/useItemGroupMembership", () => ({
 }));
 
 vi.mock("@/hooks/usePetition", () => ({
+  fetchLabRequestsByPetition: vi.fn().mockResolvedValue([]),
   usePetition: () => ({ data: mockState.activeFixtures.petition, loading: false, error: null }),
   usePetitionList: () => ({
     data: { items: mockState.includeActivePetitionInWorklist ? [mockState.activeFixtures.petition] : [] },
@@ -298,9 +299,10 @@ describe("LabTestingDetailPage", () => {
     fireEvent.keyDown(await screen.findByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
     fireEvent.click(await screen.findByRole("menuitem", { name: "ใบรายงานผลการวิเคราะห์" }));
 
-    const dialog = await screen.findByRole("dialog", { name: "ใบรายงานผลการวิเคราะห์" });
-    expect(within(dialog).getByText("ITEM ONE")).toBeInTheDocument();
-    expect(within(dialog).queryByText("ITEM TWO")).not.toBeInTheDocument();
+    const preview = await screen.findByRole("region", { name: "ใบรายงานผลการวิเคราะห์" });
+    expect(within(preview).getByText("ITEM ONE")).toBeInTheDocument();
+    expect(within(preview).queryByText("ITEM TWO")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "ใบรายงานผลการวิเคราะห์" })).not.toBeInTheDocument();
   });
 
   it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ. ส่วนใบรายงานยังเปิดได้", async () => {

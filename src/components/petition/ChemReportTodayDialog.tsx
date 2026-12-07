@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Eraser, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -97,10 +97,12 @@ interface Props {
   singlePetitionOnly?: boolean;
   /** จำกัดเฉพาะรายการ (seq) ที่ส่งมา — ไม่ส่ง = ทุกรายการของคำร้อง */
   itemSeqs?: number[];
+  /** ข้ามขั้นเลือกยา: สร้างใบตัวอย่างทันทีเมื่อเปิด (ใช้กับรายการที่เปิดอยู่) */
+  skipSelection?: boolean;
 }
 
 /** พิมพ์ใบรายงานผลการวิเคราะห์ (F-CHM-01-01) ของตัวอย่างที่เข้าวันนี้ ไม่ต้องรอผลอนุมัติ — ช่องที่ยังไม่มีผลเว้นว่าง */
-export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey, adminOnly, singlePetitionOnly, itemSeqs }: Props) {
+export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey, adminOnly, singlePetitionOnly, itemSeqs, skipSelection }: Props) {
   // คำร้องที่ไปสถานะอื่นแล้ว (รออนุมัติ/อนุมัติแล้ว) ไม่อยู่ในคิว assign — ดึงล่าสุดทุกสถานะเพิ่ม
   // ponytail: 100 ใบล่าสุดตามวันที่สร้าง พอสำหรับงานต่อวัน ถ้าเกินให้เพิ่ม filter วันที่ใส่เลขตัวอย่างฝั่ง server
   // โหมดคำร้องเดียว: petitions ที่ส่งมาครบแล้ว ไม่ต้องดึงเพิ่ม
@@ -129,7 +131,7 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
     });
   }
 
-  async function preview() {
+  async function preview(): Promise<boolean> {
     setLoading(true);
     try {
       const built = await Promise.all(rows.map(async ({ petition, items }) => {
@@ -149,16 +151,28 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       // เรียงตามเลข Batch น้อยไปมาก (numeric: -9 ก่อน -10)
       const byBatch = (a: ChemReportSheet, b: ChemReportSheet) => (a.lab.samples[0]?.batchNo ?? '').localeCompare(b.lab.samples[0]?.batchNo ?? '', undefined, { numeric: true });
       setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(byBatch))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
+      return false;
     } finally {
       setLoading(false);
     }
   }
 
+  // ข้ามขั้นเลือกยา: สร้างใบทันที ถ้าสร้างไม่สำเร็จให้ปิด dialog (แจ้ง error แล้วใน preview)
+  useEffect(() => {
+    if (!open || !skipSelection || sheets || loading) return;
+    void preview().then((ok) => { if (!ok) onOpenChange(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, skipSelection]);
+
   return (
     <>
-      <Dialog open={open && !sheets} onOpenChange={onOpenChange}>
+      {skipSelection && !sheets && loading && open && (
+        <p role="status" className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md bg-card px-3 py-2 text-sm shadow"><Loader2 className="h-4 w-4 animate-spin" />กำลังสร้างใบรายงาน...</p>
+      )}
+      <Dialog open={open && !sheets && !skipSelection} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>ใบรายงานผลการวิเคราะห์</DialogTitle>
