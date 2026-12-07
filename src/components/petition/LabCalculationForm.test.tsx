@@ -114,6 +114,14 @@ describe("LabCalculationForm", () => {
     expect(controlResult("0.25", "", "0.27")).toBe("");
   });
 
+  it("multiplies the fallback Report %W/V by 1.3496 for glyphosate only", () => {
+    const base = page([row("% Sample Average", "30.00"), row("Density", "1.2")]);
+    const gly = render(<LabCalculationForm page={{ ...base, sample: { ...base.sample, name: "GLYPHOSATE 48% SL" } }} />);
+    expect(field(gly.container, "report")).toBe("48.59");
+    const other = render(<LabCalculationForm page={{ ...base, sample: { ...base.sample, name: "GLUFOSINATE-AMMONIUM 15% W/V SL" } }} />);
+    expect(field(other.container, "report")).toBe("36.00");
+  });
+
   it("uses the recorded Density for W/V products", () => {
     const base = page([row("Density", "1")]);
     const liquid = render(<LabCalculationForm page={base} />);

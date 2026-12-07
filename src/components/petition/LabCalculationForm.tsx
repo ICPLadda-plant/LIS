@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import type { LabReportPage } from "@/lib/labReport";
-import { calculateAi, calculateCcs, ccsDifference, formatCalculatedAi, CONTROL_HIGH_LABEL, CONTROL_LOW_LABEL, CONTROL_SAMPLE_LABEL } from "@/lib/aiCalculation";
+import { aiSubstanceFactor, calculateAi, calculateCcs, ccsDifference, formatCalculatedAi, CONTROL_HIGH_LABEL, CONTROL_LOW_LABEL, CONTROL_SAMPLE_LABEL } from "@/lib/aiCalculation";
 import { isGrWpSpCommonName } from "@/lib/coaFormulation";
 import { isForcedWwReportingItem } from "@/lib/sgConfirmation";
 import { PBZ_PRINT_CSS, PaclobutrazolPrintSheet, paclobutrazolValues } from "./PaclobutrazolPrintSheet";
@@ -211,7 +211,7 @@ export default function LabCalculationForm({ page, variant = "default", standard
   const densityValue = isWW ? "-" : fmtDensity(firstValue(page, /density|ถ\.?\s*พ\.?/i) || (page.rows ?? []).map((row) => /Density\s*:\s*([\d.]+)/i.exec(row.result ?? "")?.[1]).find(Boolean));
   // %AI ยังว่าง (ข้อมูลเก่าที่ ถพ. ผูกสารอื่น) แต่มี Average + Density → Report %W/V = Average × Density
   const reportValue = aiResult || (!isWW && Number(sampleAverage) > 0 && Number(densityValue) > 0
-    ? formatCalculatedAi(Number(sampleAverage) * Number(densityValue))
+    ? formatCalculatedAi(Number(sampleAverage) * Number(densityValue) * aiSubstanceFactor('', page.sample.name ?? page.sample.fullName ?? ''))
     : aiResult);
 
   return (
