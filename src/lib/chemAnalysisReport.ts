@@ -10,7 +10,7 @@ import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
-import { matchSubstanceKey } from "@/lib/substances";
+import { matchSubstanceKey, parseSubstances } from "@/lib/substances";
 // วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
 // ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
@@ -134,6 +134,10 @@ function aiRow(rows: LabReportRow[], item: PetitionItem): LabReportRow | undefin
 function aiRows(rows: LabReportRow[], item: PetitionItem): LabReportRow[] {
   const withUnit = rows.filter((row) => /%\s*W\/[VW]/i.test(row.result));
   if (withUnit.length) return withUnit;
+  // ยังไม่มีผล (result "-") ไม่มีหน่วย %W/V|W/W — จับแถวจากชื่อสาร เพื่อให้เกณฑ์ยังแสดง
+  const keys = parseSubstances(item.commonName ?? "").map(matchSubstanceKey);
+  const named = rows.filter((row) => !SG_PATTERN.test(row.testItem) && keys.includes(matchSubstanceKey(row.testItem)));
+  if (named.length) return named;
   const single = aiRow(rows, item);
   return single ? [single] : [];
 }

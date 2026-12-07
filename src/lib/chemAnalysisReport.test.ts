@@ -129,3 +129,26 @@ describe("sheetSentAt", () => {
     expect(sheetSentAt(p, later)).toBe("2026-12-03T01:27:46Z");
   });
 });
+
+describe("เกณฑ์มาตรฐาน %AI ก่อนมีผล", () => {
+  const pending = (commonName: string, rows: LabReportPage["rows"]): [Petition, LabReportPage[]] => {
+    const p = { ...petition(1), status: "inProgress", items: [{ ...petition(1).items[0], commonName }] } as Petition;
+    return [p, [{ ...page("B1", "-"), rows }]];
+  };
+
+  it("ยาเดี่ยว: แถวสารที่ยังไม่มีผลยังให้เกณฑ์กรม", () => {
+    const [p, pages] = pending("GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)", [
+      { testItem: "GLYPHOSATE", result: "-", criteria: "45.60–50.40 %", method: "HPLC" },
+      { testItem: "Density (T30°C)", result: "1.156 g/cm³", criteria: "", method: "-" },
+    ]);
+    expect(buildChemAnalysisSheets(p, pages)[0].lab.criteria).toBe("45.60–50.40 %");
+  });
+
+  it("ยาผสม: แสดงเกณฑ์ทุกสารคั่นด้วย ·", () => {
+    const [p, pages] = pending("ABAMECTIN 1.8% + CYPERMETHRIN 25% EC", [
+      { testItem: "ABAMECTIN", result: "-", criteria: "1.71–1.89 %", method: "HPLC" },
+      { testItem: "CYPERMETHRIN", result: "-", criteria: "23.75–26.25 %", method: "GC" },
+    ]);
+    expect(buildChemAnalysisSheets(p, pages)[0].lab.criteria).toBe("1.71–1.89 % · 23.75–26.25 %");
+  });
+});
