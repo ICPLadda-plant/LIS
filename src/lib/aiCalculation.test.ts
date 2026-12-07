@@ -6,6 +6,7 @@ describe('controlRangeFor', () => {
     expect(controlRangeFor('ACETOCHLOR 50% EC')).toEqual(['49.51', '52.60']);
     expect(controlRangeFor('bromadiolone')).toEqual(['0.24692', '0.27363']);
     expect(controlRangeFor('Cartap HCl 4% GR')).toEqual(['3.62', '4.51']);
+    expect(controlRangeFor('CARTAP HYDROCHLORIDE 4% GR')).toEqual(['3.62', '4.51']);
     expect(controlRangeFor('GLUFOSINATE AMMONIUM 15% SL')).toEqual(['14.32', '14.82']);
     expect(controlRangeFor('PACLOBUTRAZOL 25% SC')).toBeUndefined();
   });

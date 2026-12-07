@@ -185,7 +185,7 @@ export function isControlSampleLabel(label: string) {
 const CONTROL_RANGES: Record<string, [string, string]> = {
   acetochlor: ['49.51', '52.60'], ametryn: ['42.58', '46.27'], anilofos: ['30.41', '33.33'],
   bifenthrin: ['10.89', '11.34'], bromadiolone: ['0.24692', '0.27363'], butachlor: ['53.71', '60.90'],
-  cartaphcl: ['3.62', '4.51'], cypermethrin: ['10.81', '13.09'], fenobucarb: ['49.51', '52.60'],
+  cartaphcl: ['3.62', '4.51'], cartaphydrochloride: ['3.62', '4.51'], cypermethrin: ['10.81', '13.09'], fenobucarb: ['49.51', '52.60'],
   fipronil: ['4.68', '5.08'], glufosinateammonium: ['14.32', '14.82'], glyphosate: ['28.92', '32.39'],
   omethoate: ['46.46', '50.85'], oxadiazon: ['25.60', '27.53'], propanil: ['34.10', '35.83'],
 };
