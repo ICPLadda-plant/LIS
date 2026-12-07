@@ -1669,6 +1669,7 @@ export default function LabTestingDetailPage() {
                   parameters={allParameters}
                   groupMembership={groupMembership}
                   todayKey={bangkokDayKey(new Date())}
+                  singlePetitionOnly
                 />
               )}
             </div>
