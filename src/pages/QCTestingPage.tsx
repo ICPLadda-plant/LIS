@@ -301,7 +301,7 @@ export default function QCTestingPage() {
               navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
             }}
           >
-            {p.qcCompletedAt ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
+            {isQcCardSaved(p) ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
           </Button>
         ) : (
           <span className="text-xs text-muted-foreground">รอสแกนรับ</span>
@@ -315,7 +315,7 @@ export default function QCTestingPage() {
               navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
             }}
             >
-            {p.qcCompletedAt ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
+            {isQcCardSaved(p) ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
           </Button>
         ) : (
           <span className="text-xs text-grey-400">รอสแกนรับ</span>

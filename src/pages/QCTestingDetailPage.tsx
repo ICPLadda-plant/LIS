@@ -1236,7 +1236,7 @@ export default function QCTestingDetailPage() {
       await autosaves.flush();
       if (unsavedQcSlips.length) {
         for (const label of unsavedQcSlips) await api.completeQcSlip(petition._id, label.key, user?.name ?? 'system');
-        toast.success(`บันทึกผลใบนำส่ง ${unsavedQcSlips.map((label) => label.label).join(', ')} เรียบร้อย — รอใบนำส่งที่เหลือ`);
+        toast.success(`บันทึกผลใบนำส่ง ${unsavedQcSlips.map((label) => label.label).join(', ')} เรียบร้อย — ใบนี้เสร็จแล้ว`);
         navigate(returnPath);
         return;
       }
@@ -2036,7 +2036,7 @@ export default function QCTestingDetailPage() {
             <Button variant="outline" onClick={() => setAdditionalSampleOpen(true)} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}>ขอตัวอย่างเพิ่ม</Button>
           )}
           {!hasSubmittedQc && otherQcSlipsOpen && savedQcSlipText && (
-            <span className="text-sm text-muted-foreground">บันทึกใบนำส่ง {savedQcSlipText} แล้ว · รอใบนำส่งที่เหลือ</span>
+            <span className="text-sm text-muted-foreground">ใบนำส่ง {savedQcSlipText} บันทึกเสร็จแล้ว</span>
           )}
           <Button
             variant={isComplete && !(otherQcSlipsOpen && !unsavedQcSlips.length) ? 'primary' : 'outline'}

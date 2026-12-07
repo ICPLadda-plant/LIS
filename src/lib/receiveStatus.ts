@@ -160,9 +160,7 @@ export function isQcCardSaved(p: {
 export function qcTrackStatusBadge(p: ReceiveFields & { status: PetitionStatus }): StatusBadge {
   if (!qcReceivedAt(p) && !qcWorkReceived(p)) return waitingReceiveBadge(p, 'qc');
   if (['success', 'approved', 'rejected'].includes(p.status)) return statusBadge(p.status);
-  const qcSlips = (p as { qcCompletedSlips?: Array<{ slip?: string }> }).qcCompletedSlips;
   if (!p.qcCompletedAt && isQcCardSaved(p as Parameters<typeof isQcCardSaved>[0])) return toneBadge('success', 'บันทึกผล QC แล้ว');
-  if (!p.qcCompletedAt && qcSlips?.length) return toneBadge('warning', `บันทึกแล้ว ${qcSlips.map((s) => s.slip).join(', ')} · รอใบนำส่งที่เหลือ`);
   if (p.status === 'deliveringQC') return statusBadge('pendingReview');
   if (p.qcCompletedAt) return toneBadge('warning', 'รอ Final Result');
   // ค่า config ของ inProgress = "QC กำลังตรวจ" อยู่แล้ว จึงปล่อยผ่านลง statusBadge ได้เลย
