@@ -109,14 +109,18 @@ test('last set final closes the petition as approved', async () => {
   assert.deepEqual(doc.finalResultSets.map((s) => s.key), ['A|', 'B|']);
 });
 
-test('reject returns only that set: other slips stay saved/approved', async () => {
+test('AC6: QC ปฏิเสธผล Lab = ค่าไม่ผ่าน ไม่ตีกลับ/ไม่ล้างผล Lab; callback ai_status=fail', async () => {
   const now = new Date();
   const doc = makeDoc({ qcCompletedAt: now, qcCompletedBy: 'Q', labCompletedAt: now, labCompletedBy: 'A', labApprovedAt: now, labApprovedBy: 'H' });
   const res = await invoke('/petitions/:id/items', doc, { side: 'lab', decision: 'reject', setKey: 'B|', note: 'ค่าเกิน', items: [{ seq: 4 }] });
   assert.equal(res.statusCode, 200);
-  assert.equal(doc.labApprovedAt, null);
-  assert.deepEqual(doc.labCompletedSlips.map((s) => [s.slip, [...s.itemSeqs], Boolean(s.approvedAt)]), [['L207/69', [1, 2], true]]);
+  assert.ok(doc.labApprovedAt, 'ผล Lab ที่ออกแล้วต้องคงไว้');
+  assert.ok(doc.labCompletedAt);
+  assert.equal(doc.labReturnNote, undefined, 'ไม่เปิดงาน Lab ใหม่');
+  assert.equal(doc.itemApprovals.find((e) => e.seq === 4 && e.side === 'lab').status, 'rejected');
   assert.ok(doc.qcCompletedAt, 'ฝั่ง QC ไม่ถูกส่งกลับ');
+  const row = productionCallback.batchResults(doc.toObject()).find((r) => r.batch_no === 'B');
+  assert.equal(row.ai_status, 'fail');
   // ชุด A ยังอนุมัติฝั่ง Lab ได้
   const ok = await invoke('/petitions/:id/items', doc, { side: 'lab', decision: 'approve', setKey: 'A|', items: [{ seq: 2 }] });
   assert.equal(ok.statusCode, 200);

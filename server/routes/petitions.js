@@ -17,7 +17,7 @@ const LabRequest = require('../models/LabRequest');
 const StandardTime = require('../models/StandardTime');
 const LabFreeAssign = require('../models/LabFreeAssign');
 const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } = require('../lib/petitionStatusLog');
-const { isLabAwaitingSgConfirmation, labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
+const { labSgPendingItems, labSgPendingMessage } = require('../lib/sgConfirmation');
 const { refreshLabExpected, isLabRecheckPending, isLabRecheckOpenForReassign } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
@@ -50,7 +50,7 @@ const User = require('../models/User');
 
 // คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
 const NOT_ADMIN_ONLY = { adminOnly: { $ne: true } };
-const { isGroupStarted, anyGroupStarted, assignmentKeyCovers, parseGroupKey } = require('../lib/assignmentStart');
+const { isGroupStarted, anyGroupStarted, assignmentKeyCovers, parseGroupKey, slipAssignmentEntries } = require('../lib/assignmentStart');
 
 async function viewerIsAdmin(req) {
   const user = await currentUser(req).catch(() => null);
@@ -1136,8 +1136,35 @@ router.post('/:id/lab-slip-complete', serializePetitionWrite(async (req, res) =>
     }
     const sgPending = labSgPendingItems(doc, itemSeqs);
     if (sgPending.length) return res.status(409).json({ error: { message: `${labSgPendingMessage(sgPending)} — QC ต้องยืนยันค่า ถพ. ก่อนบันทึกผล Lab`, code: 'SG_PENDING' } });
+    if ((doc.labCompletedSlips || []).some((s) => s.slip === slip && s.approvedAt)) {
+      return res.status(409).json({ error: { message: `หัวหน้า Lab ออกผลใบนำส่ง ${slip} แล้ว` } });
+    }
+    // สารผสมคนละ method = คนละงาน assign: ใบนำส่งส่งอนุมัติได้เมื่อทุกงานของใบบันทึกครบ
+    const slipItems = (doc.items || []).filter((it) => itemSeqs.includes(Number(it.seq)));
+    const slipEntries = slipAssignmentEntries(doc, slipItems, slip);
+    const now = new Date();
+    if (slipEntries.length) {
+      const user = await currentUser(req);
+      const mine = slipEntries.filter((entry) => (user?.employeeId && entry.employeeId === user.employeeId) || (!user?.employeeId && user?.name && entry.name === user.name));
+      if (!mine.length && !isLabAssignHead(user)) return res.status(403).json({ error: { message: 'บันทึกได้เฉพาะสารที่รับผิดชอบ' } });
+      if (!mine.length && slipEntries.some((entry) => !entry.completedAt)) {
+        return res.status(409).json({ error: { message: `ผู้รับงานยังบันทึกไม่ครบ: ${[...new Set(slipEntries.filter((e) => !e.completedAt).map((e) => e.name))].join(', ')}`, code: 'ASSIGNMENTS_PENDING' } });
+      }
+      mine.forEach((entry) => { if (!entry.completedAt) { entry.completedAt = now; entry.completedBy = actor; } });
+      doc.markModified('substanceAssignments');
+      const waiting = slipEntries.filter((entry) => !entry.completedAt);
+      if (waiting.length) {
+        await doc.save();
+        logAudit(doc, {
+          event: 'updated', toStatus: doc.status, actor,
+          note: `Lab บันทึกสารที่รับผิดชอบในใบนำส่ง ${slip} — รอ ${[...new Set(waiting.map((e) => e.name))].join(', ')}`,
+          metadata: { side: 'lab', kind: 'labSlipPartial', slip, itemSeqs, waiting: waiting.map((e) => e.groupKey) },
+        });
+        return res.json(doc);
+      }
+    }
     const slips = (doc.labCompletedSlips || []).filter((s) => s.slip !== slip);
-    slips.push({ slip, itemSeqs, completedAt: new Date(), completedBy: actor });
+    slips.push({ slip, itemSeqs, completedAt: now, completedBy: actor });
     doc.labCompletedSlips = slips;
     await doc.save();
     logAudit(doc, {
@@ -1417,6 +1444,7 @@ router.post('/:id/lab-reject', serializePetitionWrite(async (req, res) => {
       return res.status(409).json({ error: { message: 'คำร้องนี้ปิดแล้ว' } });
     }
     if (!doc.labCompletedAt) return badRequest(res, 'ยังไม่มีผล Lab ให้ส่งกลับ');
+    if (doc.labApprovedAt) return res.status(409).json({ error: { message: 'หัวหน้า Lab ออกผลแล้ว ส่งกลับให้ Lab แก้ไม่ได้' } });
 
     doc.labCompletedAt = null;
     doc.labCompletedBy = undefined;
@@ -1737,9 +1765,6 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     if (pendingAdditionalSamples(before, side).length) return res.status(409).json({ error: { message: 'กรุณาสแกน QR ใบนำส่งตัวอย่างเพิ่มของรอบนี้' } });
     if (before.additionalSampleRequests?.some(round => round.side === side)) return res.status(409).json({ error: { message: 'รับตัวอย่างเดิมแล้ว กรุณาใช้ QR รอบตัวอย่างเพิ่ม' } });
     if (side === 'qc' && !requiresQcTrack(before)) return badRequest(res, 'คำขอ R&D ไม่ต้องส่ง QC');
-    if (side === 'lab' && isLabAwaitingSgConfirmation(before)) {
-      return res.status(409).json({ error: { message: 'รอ QC ยืนยันค่า ถพ. ก่อน Lab จึงรับตัวอย่างได้' } });
-    }
     if (side === 'lab') {
       const reviewError = await labAgreementReviewError(before);
       if (reviewError) return res.status(409).json({ error: { message: reviewError, code: 'LAB_AGREEMENT_REVIEW_REQUIRED' } });

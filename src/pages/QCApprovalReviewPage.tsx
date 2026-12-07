@@ -273,7 +273,10 @@ export default function QCApprovalReviewPage() {
             ...setKeyBody,
           });
         }
-        toast.success(`ส่งกลับ ${decision.sides.map((entry) => TRACK_LABEL[entry.side]).join(" และ ")} ทดสอบใหม่เรียบร้อย`);
+        const retest = decision.sides.filter((entry) => entry.side !== "lab");
+        toast.success(retest.length
+          ? `ส่งกลับ ${retest.map((entry) => TRACK_LABEL[entry.side]).join(" และ ")} ทดสอบใหม่เรียบร้อย`
+          : "บันทึกผลไม่ผ่าน — แจ้งผู้ขอแล้ว");
       }
       navigate("/qc-approval");
     } catch (e) {
@@ -334,7 +337,7 @@ export default function QCApprovalReviewPage() {
         : entry?.conclusion === "accepted-oos" ? "ผ่าน (ยอมรับผลไม่ปกติ)" : "ผ่าน";
       return <Badge variant="green-soft" title={entry?.note}>{entry?.by ? `${text} · ${entry.by}` : text}</Badge>;
     }
-    if (status === "rejected") return <Badge variant="red-soft" title={entry?.note}>ไม่ผ่าน — ส่งกลับทดสอบใหม่</Badge>;
+    if (status === "rejected") return <Badge variant="red-soft" title={entry?.note}>{s === "lab" ? "ไม่ผ่าน — แจ้งผู้ขอแล้ว" : "ไม่ผ่าน — ส่งกลับทดสอบใหม่"}</Badge>;
     return <Badge variant="yellow-soft">รอตัดสิน</Badge>;
   };
 

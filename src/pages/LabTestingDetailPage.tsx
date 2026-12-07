@@ -1419,7 +1419,9 @@ export default function LabTestingDetailPage() {
       await autosaves.flush();
       const updated = await api.completeLabSlip(petition._id, activeSlip, activeSlipItems.map((it) => it.seq), user?.name ?? 'system');
       setRequestedPetition(updated);
-      toast.success(`บันทึกผลใบนำส่ง ${activeSlip} เรียบร้อย — รอหัวหน้า Lab ออกผล`);
+      toast.success((updated.labCompletedSlips ?? []).some((s) => s.slip === activeSlip)
+        ? `บันทึกผลใบนำส่ง ${activeSlip} เรียบร้อย — รอหัวหน้า Lab ออกผล`
+        : `บันทึกสารที่รับผิดชอบในใบนำส่ง ${activeSlip} แล้ว — รอผู้ทดสอบสารอื่น`);
       navigate('/lab-testing');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'บันทึกผลไม่สำเร็จ');

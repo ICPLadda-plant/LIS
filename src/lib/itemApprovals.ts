@@ -122,6 +122,9 @@ export function sideApprovalState(petition: ApprovalPetition, side: ApprovalSide
     const label = side === "qc" ? "รอผล QC" : petition.labCompletedAt ? "รอหัวหน้า Lab ออกผล" : "รอผล Lab";
     return { kind: "waiting-result", label, total, pending };
   }
+  if (side === "lab" && items.some((item) => itemSideStatus(petition, item, side) === "rejected")) {
+    return { kind: "pending", label: sideResultLabel(side, false), total, pending };
+  }
   return { kind: "pending", label: "รออนุมัติ", total, pending };
 }
 

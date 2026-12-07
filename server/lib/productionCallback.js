@@ -96,7 +96,9 @@ function batchResults(petition, qcResults = [], sgParameterIds = null) {
       : qcStatuses.every((s) => s === 'approved') ? 'approved'
         : qcStatuses.some((s) => s === 'rejected') ? 'rejected' : 'pending';
     const labApproved = labItems.length > 0 && labStatuses.every((s) => s === 'approved');
+    // QC ปฏิเสธผล Lab = ค่า %AI ไม่ผ่าน (งาน Lab จบแล้ว ไม่ตีกลับ)
     const aiStatus = !labItems.length ? 'none'
+      : labStatuses.some((s) => s === 'rejected') ? 'fail'
       : labApproved
         ? (labItems.some((item) => findItemApproval(petition, item.seq, 'lab')?.conclusion === 'accepted-oos') ? 'fail' : 'pass')
         : 'pending';

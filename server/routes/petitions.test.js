@@ -1363,6 +1363,55 @@ test('POST /:id/lab-slip-complete ปฏิเสธเฉพาะใบที�
   });
 });
 
+test('AC4: lab-slip-complete สารผสมคนละ method คนละคน — ใบส่งอนุมัติเมื่อทุกงานของใบบันทึกครบ', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  const doc = {
+    _id: 'slipmix', status: 'inProgress', submittedBy: { department: 'LDI' }, labReceivedAt: new Date(), additionalSampleRequests: [],
+    items: [{ seq: 1, sampleName: 'S', commonName: 'Mix', sendToLab: true, sendToQc: false }],
+    substanceAssignments: [
+      { groupKey: 's||mix$$0', employeeId: 'E77', name: 'Analyst A' },
+      { groupKey: 's||mix$$1', employeeId: 'E88', name: 'Analyst B' },
+      { groupKey: 'other||x', employeeId: 'E99', name: 'Other' },
+    ],
+    markModified() {}, async save() { return this; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (entry) => entry;
+  const body = { slip: 'L1/69', itemSeqs: [1] };
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const first = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
+      assert.equal(first.statusCode, 200, JSON.stringify(first.body));
+      assert.ok(doc.substanceAssignments[0].completedAt);
+      assert.equal((doc.labCompletedSlips || []).length, 0, 'ยังไม่ส่งอนุมัติจนอีกคนบันทึก');
+    });
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      const head = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
+      assert.equal(head.statusCode, 409);
+      assert.equal(head.body.error.code, 'ASSIGNMENTS_PENDING');
+    });
+    await withLabUser({ ...ANALYST, email: 'b@lab.test', name: 'Analyst B', employeeId: 'E88' }, undefined, async (headers) => {
+      const last = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
+      assert.equal(last.statusCode, 200, JSON.stringify(last.body));
+      assert.deepEqual(doc.labCompletedSlips.map((s) => s.slip), ['L1/69']);
+      assert.equal(doc.substanceAssignments[2].completedAt, undefined, 'งานของรายการอื่นไม่เกี่ยว');
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.audit;
+  }
+});
+
+test('AC5: หัวหน้า Lab ออกผลแล้ว ส่งกลับ (lab-reject) ไม่ได้', async () => {
+  const doc = sgDoc({ labCompletedAt: new Date(), labCompletedBy: 'A', labApprovedAt: new Date(), labApprovedBy: 'H', reviewHistory: [] });
+  await withSgDoc(doc, async (headers) => {
+    const res = await invoke('/:id/lab-reject', 'post', { params: { id: 'sg1' }, body: { note: 'แก้' }, headers });
+    assert.equal(res.statusCode, 409, JSON.stringify(res.body));
+    assert.ok(doc.labApprovedAt);
+  });
+});
+
 test('POST /:id/complete side=lab ผ่านเมื่อ QC ยืนยันค่า ถพ. แล้ว', async () => {
   const doc = sgDoc();
   doc.items[0].sgConfirmedAt = new Date();
