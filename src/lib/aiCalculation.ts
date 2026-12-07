@@ -88,15 +88,15 @@ const valuesForSubstance = (values: Record<string, unknown>, substance: string) 
   return Object.fromEntries(plain.length || wanted ? plain : inputs);
 };
 
-/** GLYPHOSATE ISOPROPYLAMMONIUM รายงาน %W/V = % Sample Average × ถพ. × ค่าคงที่นี้ — mirror: server/lib/aiResultBackfill.js */
-export const GLYPHOSATE_IPA_FACTOR = 1.3496;
+/** GLYPHOSATE ทุกชนิด รายงาน %W/V = % Sample Average × ถพ. × ค่าคงที่นี้ — mirror: server/lib/aiResultBackfill.js */
+export const GLYPHOSATE_FACTOR = 1.3496;
 
-const isGlyphosateIpa = (name: string) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').includes('glyphosateisopropylammonium');
+const isGlyphosate = (name: string) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').includes('glyphosate');
 
 /** ตัวคูณ %AI ของสาร: ช่องแยกรายสาร (%AI::สาร) ใช้ชื่อสารนั้น; ช่องรวมใช้ชื่อสามัญของรายการ ยกเว้นยาผสม (มี +) */
 export function aiSubstanceFactor(substance = '', commonName = ''): number {
   const name = substance.trim() || (String(commonName ?? '').includes('+') ? '' : String(commonName ?? ''));
-  return isGlyphosateIpa(name) ? GLYPHOSATE_IPA_FACTOR : 1;
+  return isGlyphosate(name) ? GLYPHOSATE_FACTOR : 1;
 }
 
 export function calculateAi(values: Record<string, unknown>, density: number | null = null, substance = '', commonName = ''): AiCalculationResult {

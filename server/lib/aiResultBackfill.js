@@ -48,11 +48,11 @@ function wasCalculatedWithoutDensity(aiValue, average) {
   return stored === average || String(aiValue).trim() === formatCalculatedAi(average);
 }
 
-// mirror: src/lib/aiCalculation.ts GLYPHOSATE_IPA_FACTOR / aiSubstanceFactor
-const GLYPHOSATE_IPA_FACTOR = 1.3496;
+// mirror: src/lib/aiCalculation.ts GLYPHOSATE_FACTOR / aiSubstanceFactor
+const GLYPHOSATE_FACTOR = 1.3496;
 function aiSubstanceFactor(substance = '', commonName = '') {
   const name = substance.trim() || (String(commonName || '').includes('+') ? '' : String(commonName || ''));
-  return name.toLowerCase().replace(/[^a-z0-9]/g, '').includes('glyphosateisopropylammonium') ? GLYPHOSATE_IPA_FACTOR : 1;
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '').includes('glyphosate') ? GLYPHOSATE_FACTOR : 1;
 }
 
 function correctedAiValues(values, densityResult, commonName = '') {
@@ -80,4 +80,4 @@ function correctedAiValues(values, densityResult, commonName = '') {
   return { values: next, changes };
 }
 
-module.exports = { GLYPHOSATE_IPA_FACTOR, aiSubstanceFactor, correctedAiValues, densityFromResult, formatCalculatedAi, isDensityLabel };
+module.exports = { GLYPHOSATE_FACTOR, aiSubstanceFactor, correctedAiValues, densityFromResult, formatCalculatedAi, isDensityLabel };

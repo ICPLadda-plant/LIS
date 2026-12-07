@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GLYPHOSATE_IPA_FACTOR, aiReportsTwoDecimals, aiSubstanceFactor, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
+import { GLYPHOSATE_FACTOR, aiReportsTwoDecimals, aiSubstanceFactor, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
 
 describe('controlRangeFor', () => {
   it('matches by substance name only, ignoring % and formulation', () => {
@@ -120,16 +120,19 @@ describe('drugNameKey', () => {
   });
 });
 
-describe('GLYPHOSATE ISOPROPYLAMMONIUM %W/V factor', () => {
+describe('GLYPHOSATE %W/V factor', () => {
   const values = { '% Sample 1': 30, '% Sample 2': 30, '% Sample 3': 30 };
   it('multiplies by 1.3496 for glyphosate IPA (avg 30, ถพ. 1.2 → 48.59)', () => {
-    expect(GLYPHOSATE_IPA_FACTOR).toBe(1.3496);
+    expect(GLYPHOSATE_FACTOR).toBe(1.3496);
     expect(formatCalculatedAi(calculateAi(values, 1.2, '', 'GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)').ai, { twoDecimals: true })).toBe('48.59');
     expect(formatCalculatedAi(calculateAi(values, 1.2, 'glyphosate-isopropyl ammonium').ai, { twoDecimals: true })).toBe('48.59');
   });
-  it('leaves other substances and plain glyphosate unchanged', () => {
-    expect(calculateAi(values, 1.2, '', 'GLYPHOSATE 48% SL').ai).toBeCloseTo(36, 10);
-    expect(calculateAi(values, 1.2, '', 'GLYPHOSATE POTASSIUM 48% SL').ai).toBeCloseTo(36, 10);
+  it('applies to every glyphosate name', () => {
+    expect(formatCalculatedAi(calculateAi(values, 1.2, '', 'GLYPHOSATE 48% SL').ai, { twoDecimals: true })).toBe('48.59');
+    expect(formatCalculatedAi(calculateAi(values, 1.2, '', 'GLYPHOSATE POTASSIUM 48% SL').ai, { twoDecimals: true })).toBe('48.59');
+  });
+  it('leaves non-glyphosate substances (incl. glufosinate) unchanged', () => {
+        expect(calculateAi(values, 1.2, '', 'GLUFOSINATE-AMMONIUM 15% W/V SL').ai).toBeCloseTo(36, 10);
     expect(calculateAi(values, 1.2, '', 'CYPERMETHRIN 25% W/V EC').ai).toBeCloseTo(36, 10);
     expect(calculateAi(values, 1.2).ai).toBeCloseTo(36, 10);
   });
