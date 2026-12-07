@@ -1191,10 +1191,11 @@ export default function QCTestingDetailPage() {
   // งานที่ถูกส่งกลับให้แก้ต้องบันทึกทั้งคำร้อง (server ไม่รับบันทึกรายใบ)
   const otherQcSlipsOpen = multiQcSlip && !petition.qcCompletedAt && !petition.qcReturnNote
     && qcSlips.some((label) => label.key !== currentQcSlip?.key && !savedQcSlipKeys.has(label.key));
-  const currentSlipSaved = !!currentQcSlip && savedQcSlipKeys.has(currentQcSlip.key);
+  // ใบนำส่งที่บันทึกแล้วเป็นอิสระจากใบอื่น: แสดงสถานะส่งแล้วของใบนั้นและแก้ไขต่อได้ (autosave) จนกว่าจะอนุมัติ
+  const currentSlipSaved = multiQcSlip && !petition.qcCompletedAt && !petition.qcReturnNote
+    && !!currentQcSlip && savedQcSlipKeys.has(currentQcSlip.key);
   const unsavedQcSlips = otherQcSlipsOpen && currentQcSlip && !currentSlipSaved ? [currentQcSlip] : [];
   const isComplete = validate(unsavedQcSlips.length ? slipItems : items).length === 0;
-  const savedQcSlipText = qcSlips.filter((label) => savedQcSlipKeys.has(label.key)).map((label) => label.label).join(', ');
 
   const handleSaveDraft = async () => {
     if (pendingSample || submitting) return;
@@ -1256,7 +1257,7 @@ export default function QCTestingDetailPage() {
 
   // Final approval/rejection locks the QC form; submitted results remain editable.
   const isLocked = (!editOverride && ['approved', 'rejected'].includes(petition.status)) || !!pendingSample;
-  const hasSubmittedQc = !!petition.qcCompletedAt;
+  const hasSubmittedQc = !!petition.qcCompletedAt || currentSlipSaved;
 
   return (
     <AppLayout title={petition.petitionNo} splitList={<SplitPetitionList title="การทดสอบ QC" basePath="/qc-testing" status="sampleSent,pendingReview,inProgress,success" />}>
@@ -2003,7 +2004,9 @@ export default function QCTestingDetailPage() {
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 flex flex-col items-center gap-2">
           <CheckCircle2 className="h-6 w-6 text-blue-500" />
           <p className="text-sm font-semibold text-blue-700">
-            บันทึกผล QC แล้ว — รอ Lab ตรวจให้ครบ
+            {currentSlipSaved && !petition.qcCompletedAt
+              ? `บันทึกผลใบนำส่ง ${currentQcSlip?.label} แล้ว`
+              : 'บันทึกผล QC แล้ว — รอ Lab ตรวจให้ครบ'}
           </p>
           <p className="text-xs text-blue-600">
             ยังไม่มีการอนุมัติ QC — สามารถแก้ไขผลแล้วกดบันทึกได้
@@ -2034,9 +2037,6 @@ export default function QCTestingDetailPage() {
         <div className="fixed bottom-[var(--mobile-bottom-nav-h,0px)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 py-3 bg-background border-t border-border shadow-[0_-4px_20px_rgba(0,0,0,0.08)] flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           {qcReceivedAt(petition) && (
             <Button variant="outline" onClick={() => setAdditionalSampleOpen(true)} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}>ขอตัวอย่างเพิ่ม</Button>
-          )}
-          {!hasSubmittedQc && otherQcSlipsOpen && savedQcSlipText && (
-            <span className="text-sm text-muted-foreground">ใบนำส่ง {savedQcSlipText} บันทึกเสร็จแล้ว</span>
           )}
           <Button
             variant={isComplete && !(otherQcSlipsOpen && !unsavedQcSlips.length) ? 'primary' : 'outline'}
