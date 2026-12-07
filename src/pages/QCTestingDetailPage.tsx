@@ -1241,6 +1241,9 @@ export default function QCTestingDetailPage() {
         navigate(returnPath);
         return;
       }
+      if (multiQcSlip && currentQcSlip && !petition.qcReturnNote && !savedQcSlipKeys.has(currentQcSlip.key)) {
+        await api.completeQcSlip(petition._id, currentQcSlip.key, user?.name ?? 'system');
+      }
       const updated = await api.completePetitionTrack(petition._id, 'qc', user?.name ?? 'system');
       toast.success(
         updated.status === 'success'

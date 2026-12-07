@@ -283,7 +283,8 @@ async function additionalActor(req, res, petition, side, headOnly = false) {
     res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
     return null;
   }
-  if (!petition.additionalSampleRequests?.length) return user.name || user.email;
+  // บันทึกผลฝั่ง qc/lab ต้องมีสิทธิ์ฝั่งนั้นเสมอ; headOnly (อนุมัติ) มีด่านสิทธิ์ของตัวเองแล้ว เช็กเพิ่มเฉพาะรอบขอตัวอย่างเพิ่ม
+  if (headOnly && !petition.additionalSampleRequests?.length) return user.name || user.email;
   const allowed = headOnly ? normalizeRoles(user).some(role => role === 'admin' || role === side + '-head') : canTestSide(user, petition, side);
   if (!allowed) {
     res.status(403).json({ error: { message: 'ไม่มีสิทธิ์ยืนยันผลให้ฝ่ายนี้' } });
@@ -1018,6 +1019,15 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       if (!requiresQcTrack(doc)) return badRequest(res, 'คำขอ R&D ไม่ต้องส่ง QC');
       if (doc.qcReturnNote && !redoExplanation) {
         return badRequest(res, 'กรุณาอธิบายว่าทำใหม่อย่างไร (ถูกส่งกลับให้แก้)');
+      }
+      // หลายใบนำส่ง: ปิด track ได้เมื่อทุกใบบันทึกผลรายใบแล้ว (UI ยิง /qc-slip-complete ใบสุดท้ายก่อน /complete)
+      const qcGroups = sideLabelGroups(doc, 'qc');
+      if (qcGroups.length > 1 && !doc.qcReturnNote) {
+        const saved = new Set((doc.qcCompletedSlips || []).map((s) => s.key));
+        const unsaved = qcGroups.filter((g) => !saved.has(g.key));
+        if (unsaved.length) {
+          return res.status(409).json({ error: { message: `ยังไม่ได้บันทึกผลใบนำส่ง ${unsaved.map((g) => g.label).join(', ')}` } });
+        }
       }
       doc.qcCompletedAt = now;
       doc.qcCompletedBy = actor;
