@@ -499,7 +499,8 @@ router.put("/", serializePetitionWrite(async (req, res) => {
       const prior = newRound ? [] : (existing?.calibStamps || []);
       baseSet.calibStamps = [...prior.filter((s) => s.label !== fieldLabel).map((s) => ({ label: s.label, at: s.at, auto: s.auto })), { label: fieldLabel, at: now, auto: isAutoFill }];
     } else if (newRound) baseSet.calibStamps = [];
-    if (!isAutoFill && (isNew || newRound || !existing?.enteredBy)) {
+    // enteredBy เป็น nested path ของ Mongoose: เอกสารที่ยังไม่มีค่าจะได้ {} (truthy) จึงต้องเช็กชื่อ/อีเมล
+    if (!isAutoFill && (isNew || newRound || !(existing?.enteredBy?.name || existing?.enteredBy?.email))) {
       baseSet.enteredBy = enteredBy;
       baseSet.enteredAt = now;
     }

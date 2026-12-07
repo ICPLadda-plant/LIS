@@ -85,3 +85,23 @@ test('บันทึก Phase 1 ไม่ได้รับผลกระท�
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   assert.deepEqual(writes[0].$set.values, { 'สี': 'แดง' });
 });
+
+test('ผลเดิมที่ยังไม่มีผู้บันทึก (enteredBy ว่าง) → คนแรกที่กรอกเองได้ชื่อ', async (context) => {
+  const tester = { name: 'Dev Lab Analyze', email: 'lab@x' };
+  const existing = QCTestResult.hydrate({ _id: '507f1f77bcf86cd799439013', petitionId, itemSeq: 1, parameterId, sampleRoundId: '', values: { 'สี': 'เดิม' } });
+  const writes = [];
+  context.mock.method(User, 'findOne', () => ({ lean: async () => null }));
+  context.mock.method(Petition, 'findById', () => ({ lean: async () => ({ _id: petitionId, petitionNo: 'P-1', status: 'inProgress', items: [{ seq: 1 }], additionalSampleRequests: [], currentPhase: 1 }) }));
+  context.mock.method(Parameter, 'findById', () => ({ lean: async () => ({ _id: parameterId, scope: 'qc', valueFields: [{ label: 'สี', type: 'text' }] }) }));
+  context.mock.method(QCTestResult, 'findOne', async () => existing);
+  context.mock.method(QCTestResult, 'findOneAndUpdate', async (filter, update) => { writes.push(update); return update.$set; });
+  context.mock.method(PetitionAuditLog, 'create', async (entry) => entry);
+  const layer = qcResults.stack.find((entry) => entry.route?.path === '/' && entry.route.methods.put);
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  await layer.route.stack[0].handle({
+    body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, parameterName: 'กายภาพ', fieldLabel: 'สี', value: 'แดง', phase: 1, enteredBy: tester },
+    headers: {}, ip: '10.0.0.5', get: () => undefined,
+  }, res);
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(writes[0].$set.enteredBy, tester);
+});
