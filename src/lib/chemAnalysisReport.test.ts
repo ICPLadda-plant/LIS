@@ -152,3 +152,17 @@ describe("เกณฑ์มาตรฐาน %AI ก่อนมีผล", ()
     expect(buildChemAnalysisSheets(p, pages)[0].lab.criteria).toBe("1.71–1.89 % · 23.75–26.25 %");
   });
 });
+
+describe("F-CHM-01-01 เลขที่ตัวอย่าง", () => {
+  it("ยังไม่มีเลขตัวอย่าง: ไม่ใช้เลขใบ L ที่หน้ารายงาน Lab fallback ไว้", () => {
+    const p = petition(1);
+    const pg = { ...page("B1", "-"), sample: { ...page("B1", "-").sample, sampleNo: "L-2612-0011", sampleId: "" } };
+    expect(buildChemAnalysisSheets(p, [pg])[0].lab.sampleNo).toBe("");
+  });
+
+  it("มีเลขตัวอย่าง: ใช้ ####/ปี", () => {
+    const p = petition(1);
+    const pg = { ...page("B1", "-"), sample: { ...page("B1", "-").sample, sampleNo: "3678/69", sampleId: "3678" } };
+    expect(buildChemAnalysisSheets(p, [pg])[0].lab.sampleNo).toBe("3678/69");
+  });
+});

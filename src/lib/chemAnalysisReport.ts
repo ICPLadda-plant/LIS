@@ -246,7 +246,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         importedFrom: petition.dept === "rm" ? unique(chunk.map(({ page }) => page.sample.manufacturer)).join(", ") : "",
       },
       lab: {
-        sampleNo: unique(chunk.map(({ page }) => page.sample.sampleNo)).join(", "),
+        // เลขที่ตัวอย่างมาจาก sampleId เท่านั้น — ไม่ใช้เลขใบ L ที่ labReport ใช้ fallback
+        sampleNo: unique(chunk.map(({ page }) => (page.sample.sampleId ? page.sample.sampleNo : ""))).join(", "),
         reportDate: clean(first.reportDate),
         samples: samples.map(({ ai, sg, batchNo, productionDate, testRound: round }) => ({ ai, sg, batchNo, productionDate, testRound: round })),
         criteria: unique(samples.map((sample) => sample.criteria)).join(" · "),
