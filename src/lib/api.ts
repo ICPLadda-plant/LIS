@@ -1143,9 +1143,12 @@ export const api = {
   getEligibleCoaPetitions: () => request<{ items: EligibleCoaPetition[] }>("/coa-documents/eligible-petitions"),
   createErpManualCoaDocument: (body: ManualCoaInput) =>
     request<CoaDocument>("/coa-documents/erp-manual", { method: "POST", body: JSON.stringify(body) }),
-  getErpCoaAutofill: (externalRequestId: string, itemSeq?: number) => {
-    const query = Number.isFinite(itemSeq) ? `?itemSeq=${encodeURIComponent(String(itemSeq))}` : "";
-    return request<CoaErpAutofill>(`/coa-documents/erp-autofill/${encodeURIComponent(externalRequestId)}${query}`);
+  getErpCoaAutofill: (externalRequestId: string, itemSeq?: number, batchNo?: string, productionDate?: string) => {
+    const query = new URLSearchParams();
+    if (Number.isFinite(itemSeq)) query.set("itemSeq", String(itemSeq));
+    if (batchNo) query.set("batchNo", batchNo);
+    if (productionDate) query.set("productionDate", productionDate);
+    return request<CoaErpAutofill>(`/coa-documents/erp-autofill/${encodeURIComponent(externalRequestId)}${query.size ? `?${query}` : ""}`);
   },
   getCoaLabAiByBatch: (params: { batchNo: string; commonName: string; sampleName?: string }) => {
     const query = new URLSearchParams({ batchNo: params.batchNo, commonName: params.commonName });

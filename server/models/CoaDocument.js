@@ -13,6 +13,7 @@ const CustomerSnapshotSchema = new mongoose.Schema(
 const SampleSnapshotSchema = new mongoose.Schema(
   {
     itemSeq: { type: Number, required: true },
+    sourceItemSeq: Number,
     sampleName: String,
     commonName: String,
     batchNo: String,

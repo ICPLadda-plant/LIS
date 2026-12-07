@@ -11,6 +11,7 @@ function manualCoaSnapshots(input, itemSeq) {
     const sampleSeq = Number(sample?.itemSeq || (index === 0 ? itemSeq : 0));
     if (!Number.isInteger(sampleSeq) || sampleSeq < 1) fail();
     const snapshot = { itemSeq: sampleSeq };
+    if (Number.isInteger(Number(sample?.sourceItemSeq))) snapshot.sourceItemSeq = Number(sample.sourceItemSeq);
     for (const key of ['sampleName', 'commonName', 'batchNo', 'lotNo', 'productionDate', 'sampleId', 'condition', 'manufacturer', 'analysisBatchNo']) {
       snapshot[key] = clean(sample[key]);
     }

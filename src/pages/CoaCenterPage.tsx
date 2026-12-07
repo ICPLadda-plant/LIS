@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState, type ComponentProps } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { AlertTriangle, BellRing, CheckCircle2, ChevronDown, Copy, FileCheck2, FileDown, FilePlus2, Folder, Layers3, Mail, Pencil, Printer, Tags, Trash2, TrendingUp, Wrench, XCircle } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
@@ -23,7 +23,7 @@ import { buildCoaReportPages } from "@/lib/coaReport";
 import { canPrintCoa, canReviewCoa } from "@/lib/coaStatus";
 import { normalizeRoles, primaryRole } from "@/lib/roles";
 import { rankSearchResults } from "@/lib/searchRanking";
-import type { CoaDocument, CoaSampleSnapshot } from "@/types/coa.types";
+import type { CoaDocument, CoaErpAutofill, CoaSampleSnapshot } from "@/types/coa.types";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 type CoaTab = "today" | "all";
@@ -284,6 +284,92 @@ function isExternalCoaRequestDocument(doc: CoaDocument) {
   return Boolean(doc.externalCoaRequest) && doc.status === "requested";
 }
 
+function completeErpAutofill(data: CoaErpAutofill) {
+  const sample = data.sample;
+  const has = (matcher: RegExp, requireCriteria = false) => data.results.some((row) => (
+    matcher.test(row.testItem || "")
+    && Boolean(row.result?.trim() && row.result !== "-")
+    && (!requireCriteria || Boolean(row.criteria?.trim() && row.criteria !== "-"))
+  ));
+  return [sample.sampleName, sample.commonName, sample.batchNo, sample.productionDate].every((value) => value?.trim())
+    && has(/^appearance$/i, true)
+    && has(/%?ai|active ingredient/i, true)
+    && (!data.form.needsDensity || has(/density/i))
+    && has(/date\s*of\s*analysis/i);
+}
+
+function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
+  documents: CoaDocument[]; actor: Record<string, unknown>; onCreated: (doc: CoaDocument) => void;
+}) {
+  const attempted = useRef(new Set<string>());
+  const running = useRef(false);
+  const requests = documents
+    .filter(isExternalCoaRequestDocument)
+    .sort((left, right) => {
+      const leftDate = Date.parse(left.externalCoaRequest?.shipmentDate || "");
+      const rightDate = Date.parse(right.externalCoaRequest?.shipmentDate || "");
+      if (Number.isFinite(leftDate) && Number.isFinite(rightDate) && leftDate !== rightDate) return leftDate - rightDate;
+      if (Number.isFinite(leftDate)) return -1;
+      if (Number.isFinite(rightDate)) return 1;
+      return left._id.localeCompare(right._id);
+    });
+  const targets = requests.flatMap((request) => (request.sampleSnapshots || []).map((sample) => ({ request, sample })));
+  const lookups = useQueries({
+    queries: targets.map(({ request, sample }) => ({
+      queryKey: [
+        "coa", "erp-autofill", request.externalRequestId || request._id,
+        sample.sourceItemSeq || sample.itemSeq, sample.batchNo, sample.productionDate,
+      ],
+      queryFn: () => api.getErpCoaAutofill(
+        request.externalRequestId || request._id, sample.sourceItemSeq || sample.itemSeq, sample.batchNo, sample.productionDate,
+      ),
+      retry: false,
+    })),
+  });
+
+  useEffect(() => {
+    if (running.current) return;
+    const completeRequests = requests.flatMap((request) => {
+      if (attempted.current.has(request._id)) return [];
+      const data = targets.flatMap((target, index) => {
+        if (target.request._id !== request._id || !lookups[index].data) return [];
+        const lookup = lookups[index].data as CoaErpAutofill;
+        return [{
+          ...lookup,
+          sample: { ...lookup.sample, ...target.sample },
+          results: lookup.results.map((result) => ({ ...result, itemSeq: target.sample.itemSeq })),
+        }];
+      });
+      return data.length === request.sampleSnapshots.length && data.every(completeErpAutofill)
+        ? [{ request, data }]
+        : [];
+    });
+    if (!completeRequests.length) return;
+    running.current = true;
+    void (async () => {
+      for (const { request, data } of completeRequests) {
+        attempted.current.add(request._id);
+        try {
+          const created = await api.createErpManualCoaDocument({
+            externalRequestId: request._id,
+            samples: data.map((entry) => entry.sample),
+            results: data.flatMap((entry) => entry.results),
+            autoAssignNumber: true,
+            remark: "สร้างอัตโนมัติจากข้อมูล ERP, Stock และผลวิเคราะห์ LIS ที่ครบถ้วน",
+            _user: actor,
+          });
+          onCreated(created);
+        } catch {
+          attempted.current.delete(request._id);
+        }
+      }
+      running.current = false;
+    })();
+  }, [actor, lookups, onCreated, requests, targets]);
+
+  return null;
+}
+
 function addDocumentToDuplicateGroup(groups: Map<string, CoaDuplicateGroup>, key: string, label: string, doc: CoaDocument) {
   const group = groups.get(key) ?? { key, label, documents: [] };
   if (!group.documents.some((item) => item._id === doc._id)) group.documents.push(doc);
@@ -441,9 +527,9 @@ function CoaNotificationAlert({
     <Alert data-testid="coa-notification-alert" className="border-border bg-card text-card-foreground shadow-sm [&>svg]:text-primary-500">
       <BellRing className="h-5 w-5" />
       <AlertTitle className="text-base font-semibold text-foreground">แจ้งเตือนเอกสาร COA</AlertTitle>
-      <AlertDescription>
+      <AlertDescription className="space-y-6">
         <p className="text-sm text-muted-foreground">ภาพรวมงานที่ต้องติดตามและเอกสารที่พร้อมใช้งาน</p>
-        <div data-testid="coa-notification-summary" className="mt-4 rounded-lg border bg-muted/30 p-3">
+        <div data-testid="coa-notification-summary" className="rounded-lg border bg-muted/30 p-4">
           <div className="mb-3 flex items-center gap-2">
             <TrendingUp className="h-4 w-4 text-primary" />
             <h3 className="text-sm font-semibold text-foreground">ภาพรวมสถานะ</h3>
@@ -471,20 +557,16 @@ function CoaNotificationAlert({
             })}
           </div>
         </div>
-        <div className="mt-5 flex items-center gap-2 border-b pb-2">
-          <AlertTriangle className="h-4 w-4 text-yellow-600" />
-          <div>
-            <h3 className="text-sm font-semibold text-foreground">รายละเอียดที่ต้องตรวจสอบ</h3>
-            <p className="text-xs text-muted-foreground">เลือกดูรายการเพื่อดำเนินการต่อ หรือเทียบข้อมูลที่อาจซ้ำกัน</p>
-          </div>
-        </div>
         {(pendingApprovalDocs.length > 0 || correctionDocs.length > 0 || duplicateRequestDocs.length > 0) && (
-          <section data-testid="coa-action-required-section" className="mt-4 space-y-2">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground">งานที่ต้องดำเนินการ</h4>
+          <section data-testid="coa-action-required-section" className="rounded-lg border bg-muted/20 p-4">
+            <div className="mb-4 flex items-start gap-3 border-b pb-3">
+              <span className="rounded-md bg-yellow-500/10 p-2 text-yellow-600"><AlertTriangle className="h-4 w-4" /></span>
+              <div>
+              <h4 className="text-base font-semibold text-foreground">งานที่ต้องดำเนินการ</h4>
               <p className="text-xs text-muted-foreground">รายการที่ต้องเปิดตรวจ แก้ไข หรืออนุมัติต่อ</p>
+              </div>
             </div>
-            <div className="grid gap-3 xl:grid-cols-3">
+            <div className="grid items-stretch gap-4 lg:grid-cols-2 2xl:grid-cols-3">
           {pendingApprovalDocs.length > 0 && (
             <div className="flex h-full flex-col rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -566,12 +648,15 @@ function CoaNotificationAlert({
           </section>
         )}
         {(duplicateCommonNameGroups.length > 0 || duplicateBatchProductionDateGroups.length > 0) && (
-          <section data-testid="coa-duplicate-check-section" className="mt-5 space-y-2 border-t pt-4">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground">ข้อมูลซ้ำที่ต้องตรวจสอบ</h4>
+          <section data-testid="coa-duplicate-check-section" className="rounded-lg border bg-muted/20 p-4">
+            <div className="mb-4 flex items-start gap-3 border-b pb-3">
+              <span className="rounded-md bg-yellow-500/10 p-2 text-yellow-600"><Layers3 className="h-4 w-4" /></span>
+              <div>
+              <h4 className="text-base font-semibold text-foreground">ข้อมูลซ้ำที่ต้องตรวจสอบ</h4>
               <p className="text-xs text-muted-foreground">แยกตรวจชื่อสามัญ และคู่ Batch กับวันที่ผลิตก่อนใช้งาน</p>
+              </div>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid items-stretch gap-4 lg:grid-cols-2">
           {duplicateCommonNameGroups.length > 0 && (
             <div className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-start justify-between gap-3">
@@ -638,12 +723,15 @@ function CoaNotificationAlert({
           </section>
         )}
         {(approvedDocs.length > 0 || dailyRequestSummaries.length > 0) && (
-          <section data-testid="coa-overview-section" className="mt-5 space-y-2 border-t pt-4">
-            <div>
-              <h4 className="text-sm font-semibold text-foreground">ภาพรวมเอกสาร</h4>
+          <section data-testid="coa-overview-section" className="rounded-lg border bg-muted/20 p-4">
+            <div className="mb-4 flex items-start gap-3 border-b pb-3">
+              <span className="rounded-md bg-primary/10 p-2 text-primary"><CheckCircle2 className="h-4 w-4" /></span>
+              <div>
+              <h4 className="text-base font-semibold text-foreground">ภาพรวมเอกสาร</h4>
               <p className="text-xs text-muted-foreground">สรุปเอกสารที่พร้อมใช้งาน และจำนวนคำขอรายวัน</p>
+              </div>
             </div>
-            <div className="grid gap-3 lg:grid-cols-2">
+            <div className="grid items-stretch gap-4 lg:grid-cols-2">
           {approvedDocs.length > 0 && (
             <div data-testid="coa-approved-summary" className="rounded-lg border bg-card p-4 shadow-sm">
               <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -1097,6 +1185,8 @@ export default function CoaCenterPage() {
   return (
     <AppLayout>
       <div data-testid="coa-center-page" className="space-y-4">
+        {items.some((doc) => doc.externalCoaRequest?.hasInventory === true)
+          && <AutoCreateCompleteErpCoas documents={items} actor={actor} onCreated={handleCreated} />}
         <div className="space-y-4">
           <PageHeader
             title={(

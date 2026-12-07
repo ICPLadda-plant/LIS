@@ -277,7 +277,6 @@ function normalizeIsoDate(value) {
 
 function lotDate(lotNo) {
   const value = text(lotNo);
-  if (/^FG\d{6}(?:-|$)/i.test(value)) return '';
   const fgDate = value.match(/^(?:[A-Z]{2})?(\d{2})(\d{2})(\d{2})(?:-|$)/i);
   if (fgDate) {
     const year = 2000 + Number(fgDate[1]);
@@ -837,7 +836,7 @@ function legacyTestConformanceBucket(row) {
   return parsedAny ? 0 : 2;
 }
 
-function findBestLegacyLabResult(rows, source, sample = {}) {
+function findBestLegacyLabResult(rows, source, sample = {}, options = {}) {
   const commonName = text(sample.commonName || source?.sampleSnapshots?.[0]?.commonName);
   const requestedBatch = text(sample.batchNo || sample.lotNo);
   const targetDate = normalizeIsoDate(
@@ -859,6 +858,7 @@ function findBestLegacyLabResult(rows, source, sample = {}) {
       analysisDate: normalizeIsoDate(row?.test_date || row?.report_date),
       score,
       batchMatch: legacyBatchMatches(requestedBatch, batchNo),
+      previousDistance: previousBatchDistance(requestedBatch, batchNo),
       packingScore: legacyPackingScore(source?.externalCoaRequest?.packingSize, legacyIdentity(row?.sample_name).formulation),
       qualifierScore: legacyQualifierScore(source, batchNo),
       conformanceBucket: legacyTestConformanceBucket(row),
@@ -869,9 +869,22 @@ function findBestLegacyLabResult(rows, source, sample = {}) {
     candidate.batchNo && candidate.productionDate && candidate.score >= 0.75
       && legacyRowMatchesTests(candidate.row, commonName)
   ));
+  if (options.requireAi) {
+    candidates = candidates.filter((candidate) => resultRowsFromLegacyLab(candidate.row, commonName).rows
+      .some((row) => isAiContentTestItem(row.testItem) && text(row.result) && text(row.result) !== '-'));
+  }
 
   if (requestedBatch) {
-    candidates = candidates.filter((candidate) => candidate.batchMatch);
+    const exact = candidates.filter((candidate) => candidate.batchMatch);
+    if (exact.length) candidates = exact;
+    else if (options.allowPreviousBatch) {
+      const distance = Math.min(...candidates
+        .map((candidate) => candidate.previousDistance)
+        .filter((value) => value !== null));
+      candidates = Number.isFinite(distance)
+        ? candidates.filter((candidate) => candidate.previousDistance === distance)
+        : [];
+    } else candidates = [];
   }
   candidates.sort((left, right) => right.score - left.score
     || right.packingScore - left.packingScore
@@ -885,7 +898,9 @@ function findBestLegacyLabResult(rows, source, sample = {}) {
   const bestBatch = normalizeBatch(best.batchNo);
   return {
     ...best,
-    matchKind: requestedBatch ? 'exactBatch' : 'productHistory',
+    matchKind: requestedBatch
+      ? (best.batchMatch ? 'exactBatch' : 'previousBatch')
+      : 'productHistory',
     candidates: candidates.slice(0, 10),
     matchingRows: candidates
       .filter((candidate) => normalizeBatch(candidate.batchNo) === bestBatch)
@@ -1056,6 +1071,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   ));
   const commonRows = stockRows.filter((row) => !normalizedItemNo && normalizeText(row.common_name || row.commonName) === normalizeText(commonName));
   const stockCandidates = [...productRows, ...commonRows]
+    .filter((row) => Number(row.stock_qty_base ?? row.stock_qty ?? row.quantity ?? row.qty ?? 0) > 0)
     .filter((row) => lotFromRow(row))
     .sort((left, right) => {
       const rightLot = lotFromRow(right);
@@ -1126,15 +1142,14 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const petitionStockProductionDate = petitionStock
     ? inventoryLotSnapshot(petitionStock).productionDate
     : '';
-  const requestedInventoryProductionDate = source?.status === 'requested' && source?.externalCoaRequest
-    ? erpStockProductionDate
+  const strictFgProductionDate = !requestedBatch || /^FG/i.test(requestedBatch)
+    ? matchingStockLot?.productionDate || newestFgLot?.productionDate || ''
     : '';
   const erpProductionDate = strictLotDescriptionDate
-    ? lotDescriptionErpLot?.productionDate || ''
+    ? lotDescriptionErpLot?.productionDate || strictFgProductionDate || normalizeIsoDate(mfDate) || erpRequestProductionDate
     : erpRequestLot
-      ? requestedInventoryProductionDate || erpRequestProductionDate || normalizeIsoDate(mfDate)
-      : requestedInventoryProductionDate
-        || authoritativeErpLot?.productionDate
+      ? erpRequestProductionDate || normalizeIsoDate(mfDate)
+      : authoritativeErpLot?.productionDate
         || requestedFgInventoryDate
         || erpRequestProductionDate
         || petitionStockProductionDate

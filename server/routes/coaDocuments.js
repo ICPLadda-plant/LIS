@@ -62,15 +62,6 @@ const COA_REQUESTS_WEBHOOK_TIMEOUT_MS = Number(process.env.COA_REQUESTS_WEBHOOK_
 const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
-// ponytail: ERP COA webhook has no label production date; remove this correction when ERP exposes that field.
-const EXTERNAL_LABEL_PRODUCTION_DATES = new Map([
-  ['SO26100219:10000', '2026-11-26'],
-  ['SO26110076:10000', '2026-11-16'],
-  ['SO26110144:10000', '2026-11-20'],
-]);
-const EXTERNAL_LABEL_BATCHES = new Map([
-  ['SO26110144:10000', '2026082601'],
-]);
 
 function objectId(id) {
   if (!mongoose.Types.ObjectId.isValid(id)) throw new Error('Invalid id');
@@ -469,13 +460,10 @@ function externalCoaRowToDocument(row) {
   const itemNo = firstExternalValue(row, ['ItemNo']);
   const tradeName = firstExternalValue(row, ['TradeName']);
   const commonName = firstExternalValue(row, ['CommonName']);
-  const externalLabelKey = `${saleOrderNo}:${itemSeq}`;
-  const batchNo = EXTERNAL_LABEL_BATCHES.get(externalLabelKey)
-    || firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
+  const batchNo = firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
   const lotDescription = externalCoaLotDescription(row);
   const lotNo = firstExternalValue(row, ['LotNo', 'Lot No.', 'lot_no', 'Lot']) || lotDescription;
-  const productionDate = EXTERNAL_LABEL_PRODUCTION_DATES.get(externalLabelKey)
-    || externalCoaProductionDate(row)
+  const productionDate = externalCoaProductionDate(row)
     || lotSnapshot(lotNo).productionDate
     || lotSnapshot(lotDescription).productionDate
     || '';
@@ -580,6 +568,63 @@ function externalCoaRowsToDocuments(payload) {
   });
 }
 
+const EXTERNAL_PRODUCTION_GROUP_SEPARATOR = '::production:';
+
+function baseExternalRequestId(value) {
+  return String(value || '').split(EXTERNAL_PRODUCTION_GROUP_SEPARATOR)[0];
+}
+
+function groupExternalCoaDocumentsByProductionDate(documents) {
+  return (documents || []).flatMap((doc) => {
+    const groups = new Map();
+    for (const sample of doc.sampleSnapshots || []) {
+      const productionDate = normalizeIsoDate(sample.productionDate) || '';
+      if (!groups.has(productionDate)) groups.set(productionDate, []);
+      groups.get(productionDate).push(sample);
+    }
+    if (groups.size <= 1) return [doc];
+    return [...groups.entries()].map(([productionDate, samples]) => ({
+      ...doc,
+      _id: `${doc._id}${EXTERNAL_PRODUCTION_GROUP_SEPARATOR}${productionDate || 'unknown'}`,
+      externalRequestId: doc._id,
+      selectedItemSeqs: [...new Set(samples.map((sample) => Number(sample.itemSeq)).filter(Number.isFinite))],
+      sampleSnapshots: samples,
+      trendSnapshots: (doc.trendSnapshots || []).filter((trend) => samples.some((sample) => (
+        Number(sample.itemSeq) === Number(trend.itemSeq)
+      ))),
+    }));
+  });
+}
+
+function dedupeExternalCoaSamples(documents) {
+  return (documents || []).map((doc) => {
+    const seen = new Set();
+    const sampleSnapshots = (doc.sampleSnapshots || []).filter((sample) => {
+      const key = [sample.sampleId, sample.batchNo || sample.lotNo, normalizeIsoDate(sample.productionDate)]
+        .map((value) => manualText(value).toLowerCase()).join('\u0000');
+      if (!sample.batchNo || seen.has(key)) return !sample.batchNo;
+      seen.add(key);
+      return true;
+    });
+    return sampleSnapshots.length === doc.sampleSnapshots?.length ? doc : { ...doc, sampleSnapshots };
+  });
+}
+
+function refreshPersistedBatchDate(sample, petitions) {
+  const batchNo = manualText(sample.batchNo || sample.lotNo);
+  if (!batchNo) return sample;
+  const itemNo = manualText(sample.sampleId).toUpperCase();
+  const encodedDate = lotSnapshot(sample.lotNo || batchNo).productionDate;
+  const petitionItem = (petitions || []).flatMap((petition) => petition.items || []).find((item) => (
+    manualText(item.batchNo || item.lotNo).toUpperCase() === batchNo.toUpperCase()
+    && (!itemNo || manualText(item.itemNo).toUpperCase() === itemNo)
+  ));
+  const productionDate = encodedDate
+    || normalizeIsoDate(petitionItem?.productionDate)
+    || sample.productionDate;
+  return productionDate === sample.productionDate ? sample : { ...sample, productionDate };
+}
+
 function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petitions = [], labRequests = []) {
   const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
   const mfRows = Array.isArray(references.mfRows) ? references.mfRows : [];
@@ -590,8 +635,8 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
     return {
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
-        if (sample.batchNo && sample.productionDate) return [sample];
-        const sampleSource = { ...source, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
+        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions)];
+        const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (
           manualText(row.item_no || row.itemNo).toUpperCase() === manualText(sample.sampleId).toUpperCase()
@@ -609,9 +654,6 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
         const sourceData = sampleFromSources(requestSource, stockRows, mfRows, requestMatch?.item);
         const resolved = sourceData.sample;
-        const confirmedLabelDate = EXTERNAL_LABEL_PRODUCTION_DATES.get(
-          `${source.externalCoaRequest?.saleOrderNo}:${sample.itemSeq}`,
-        );
         const explicitInventoryBatches = sourceData.stockCandidates
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productDate)
           .filter((candidate, index, rows) => rows.findIndex((row) => (
@@ -637,18 +679,20 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           ))
           ? resolved.productionDate
           : '';
-        return batches.map((batch) => {
+        return batches.map((batch, batchIndex) => {
           const batchNo = batch.batchNo || sample.batchNo;
           const inventoryBatch = inventoryBatches.includes(batch);
           return {
             ...sample,
+            sourceItemSeq: Number(sample.sourceItemSeq || sample.itemSeq),
+            itemSeq: Number(sample.itemSeq) + batchIndex,
             commonName: resolved.commonName || sample.commonName,
             lotNo: batch.lotNo || sample.lotNo,
             batchNo,
             productionDate: batchNo
               ? inventoryBatch
                 ? batch.productionDate
-                : requestedInventoryDate || confirmedLabelDate || batch.productionDate || sample.productionDate
+                : batch.productionDate || resolved.productionDate || sample.productionDate || requestedInventoryDate
               : undefined,
           };
         });
@@ -659,21 +703,24 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
 
 function attachDensityToExternalCoaDocuments(documents, densityRows = []) {
   return documents.map((doc) => {
-    const sample = doc.sampleSnapshots?.[0];
-    const density = densityForBatch(densityRows, sample?.batchNo);
-    if (!sample || !density) return doc;
+    const densityResults = (doc.sampleSnapshots || []).flatMap((sample) => {
+      const density = densityForBatch(densityRows, sample.batchNo);
+      if (!density) return [];
+      return [{
+        itemSeq: sample.itemSeq,
+        testItem: 'Density at 30°C (g/cm³)',
+        criteria: '-',
+        result: density,
+        unit: 'g/cm³',
+        method: 'DMA 501',
+      }];
+    });
+    if (!densityResults.length) return doc;
     return {
       ...doc,
       resultSnapshots: [
         ...(doc.resultSnapshots || []).filter((row) => !/density/i.test(row.testItem || '')),
-        {
-          itemSeq: sample.itemSeq,
-          testItem: 'Density at 30°C (g/cm³)',
-          criteria: '-',
-          result: density,
-          unit: 'g/cm³',
-          method: 'DMA 501',
-        },
+        ...densityResults,
       ],
     };
   });
@@ -1136,10 +1183,12 @@ router.get('/', async (req, res) => {
         status: { $nin: ['cancelled', 'superseded', 'rejected'] },
       }).sort({ updatedAt: -1 }).limit(500).lean()
       : [];
-    const externalRowsWithCurrentBatch = enrichExternalCoaDocumentsWithHistory(
-      enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
-      externalCoaHistory,
-    );
+    const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(dedupeExternalCoaSamples(
+      enrichExternalCoaDocumentsWithHistory(
+        enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
+        externalCoaHistory,
+      ),
+    ));
     const enrichedExternalRows = await enrichExternalCoaDocumentsWithDensity(externalRowsWithCurrentBatch).catch((error) => {
       console.warn('[coa-documents] Density sync failed:', error.message);
       return externalRowsWithCurrentBatch;
@@ -1186,14 +1235,17 @@ router.post('/erp-manual', async (req, res) => {
   try {
     const actor = await actorFromRequest(req.body);
     const requests = await fetchExternalCoaDocuments();
-    const source = requests.find((row) => row._id === req.body.externalRequestId);
+    const source = requests.find((row) => row._id === baseExternalRequestId(req.body.externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
     const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
+    const number = req.body.autoAssignNumber === true ? await nextCoaNumber() : {};
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
-        sourceType: 'erpManual', externalRequestId: source._id,
+        ...number,
+        sourceType: 'erpManual', externalRequestId: req.body.externalRequestId,
         externalCoaRequest: source.externalCoaRequest,
-        petitionNoSnapshot: source.petitionNoSnapshot, selectedItemSeqs: source.selectedItemSeqs,
+        petitionNoSnapshot: source.petitionNoSnapshot,
+        selectedItemSeqs: snapshots.sampleSnapshots.map((sample) => Number(sample.itemSeq)),
         customerSnapshot: source.customerSnapshot, ...snapshots,
         remark: String(req.body.remark || '').slice(0, 3000), status: 'draft',
         createdBy: actor, updatedBy: actor,
@@ -1213,13 +1265,20 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
   try {
     const externalRequestId = decodeURIComponent(String(req.params.externalRequestId || ''));
     const requests = await fetchExternalCoaDocuments();
-    const source = requests.find((row) => row._id === externalRequestId);
+    const source = requests.find((row) => row._id === baseExternalRequestId(externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
 
     const requestedItemSeq = Number(req.query?.itemSeq);
-    const sourceSample = Number.isFinite(requestedItemSeq)
+    const rawSourceSample = Number.isFinite(requestedItemSeq)
       ? source.sampleSnapshots?.find((sample) => Number(sample.itemSeq) === requestedItemSeq) || source.sampleSnapshots?.[0] || {}
       : source.sampleSnapshots?.[0] || {};
+    const requestedBatchNo = manualText(req.query?.batchNo);
+    const requestedProductionDate = normalizeIsoDate(req.query?.productionDate);
+    const sourceSample = {
+      ...rawSourceSample,
+      ...(requestedBatchNo ? { batchNo: requestedBatchNo } : {}),
+      ...(requestedProductionDate ? { productionDate: requestedProductionDate } : {}),
+    };
     const sampleSource = {
       ...source,
       strictLotDescriptionDate: true,
@@ -1293,6 +1352,9 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       ? sample
       : { ...sample, batchNo: '', lotNo: '' };
     let legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
+    let legacyAiMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
+      requireAi: true, allowPreviousBatch: true,
+    });
     const legacyHistoryMatch = authoritativeBatch
       ? findBestLegacyLabResult(legacyLabRows, sampleSource, { ...sample, batchNo: '', lotNo: '' })
       : legacyMatch;
@@ -1310,6 +1372,9 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
           authoritativeBatch = densityBatchMatch.batchNo;
           legacyLookupSample = sample;
           legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
+          legacyAiMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
+            requireAi: true, allowPreviousBatch: true,
+          });
         }
       }
     }
@@ -1331,7 +1396,9 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     ]);
     const resultData = resultRowsFromQc(qcResults, sample.commonName, { includeAi: false });
     const legacyResultData = resultRowsFromLegacyLab(legacyMatch?.row, sample.commonName);
-    const legacyBatchResultData = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, sample.commonName);
+    const legacyBatchResultData = resultRowsFromLegacyLabs(
+      (legacyAiMatch || legacyMatch)?.matchingRows, sample.commonName,
+    );
     const aiResultData = legacyBatchResultData.ai ? legacyBatchResultData : aiLabData.resultData;
     resultData.rows = mergeResultRows(
       resultData.rows,
@@ -1357,6 +1424,8 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     const analysisMatch = aiLabData.best || lab.best;
     if (analysisMatch && analysisMatch.matchKind !== 'exact') {
       sample.analysisBatchNo = manualText(analysisMatch.item?.batchNo || analysisMatch.item?.lotNo);
+    } else if (legacyAiMatch && legacyAiMatch.matchKind !== 'exactBatch') {
+      sample.analysisBatchNo = legacyAiMatch.batchNo;
     } else if (legacyMatch?.matchKind === 'productHistory' && authoritativeBatch) {
       sample.analysisBatchNo = legacyMatch.batchNo;
     }
@@ -1476,16 +1545,16 @@ router.get('/lab-ai-lookup', async (req, res) => {
         'items.commonName': commonNameRegex(commonName),
         status: { $ne: 'rejected' },
       }).sort({ updatedAt: -1 }).limit(200).lean(),
-      LegacyLabResult.find({
-        batch_no: new RegExp(`(?:^|-)${escapeRegex(batchNo)}(?:(?:\\s+|-)P\\d+)?\\s*$`, 'i'),
-      }).lean(),
+      LegacyLabResult.find({ sample_name: commonNameRegex(commonName) }).lean(),
     ]);
     const lab = await latestAiLabData(petitions, { batchNo, commonName, sampleName });
     const legacySource = {
       sampleSnapshots: [{ sampleName, commonName }],
       externalCoaRequest: {},
     };
-    const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName });
+    const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName }, {
+      requireAi: true, allowPreviousBatch: true,
+    });
     const legacyResultData = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
     const resultData = legacyResultData.ai ? legacyResultData : lab.resultData;
     const ai = resultData.rows.find((row) => isAiContentTestItem(row.testItem)) || null;
@@ -1495,6 +1564,7 @@ router.get('/lab-ai-lookup', async (req, res) => {
       petitionNo: 'ผล Lab เดิม',
       itemSeq: 1,
       batchNo: legacyMatch.batchNo,
+      matchKind: legacyMatch.matchKind === 'exactBatch' ? 'exact' : 'previous',
     } : lab.best ? {
       petitionId: String(lab.best.petition._id),
       petitionNo: lab.best.petition.petitionNo,
@@ -1940,6 +2010,8 @@ module.exports.freezeSnapshots = freezeSnapshots;
 module.exports.actorFromRequest = actorFromRequest;
 module.exports.withCoaTransaction = withCoaTransaction;
 module.exports.externalCoaRowsToDocuments = externalCoaRowsToDocuments;
+module.exports.groupExternalCoaDocumentsByProductionDate = groupExternalCoaDocumentsByProductionDate;
+module.exports.dedupeExternalCoaSamples = dedupeExternalCoaSamples;
 module.exports.enrichExternalCoaDocumentsWithErpLots = enrichExternalCoaDocumentsWithErpLots;
 module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaDocuments;
 module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocumentsWithHistory;
