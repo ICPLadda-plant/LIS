@@ -187,6 +187,11 @@ const PetitionSchema = new mongoose.Schema(
       type: [new mongoose.Schema({ key: String, side: { type: String, enum: ['qc', 'lab'] }, receivedAt: Date, receivedBy: String }, { _id: false })],
       default: undefined,
     },
+    // ใบนำส่งที่ Production ยกเลิก/เปลี่ยน QC-Lab (routes/productionIntegration.js): เลขเดิมถูกถอดออกจาก sampleLabelNumbers.groups
+    cancelledLabels: {
+      type: [new mongoose.Schema({ key: String, side: { type: String, enum: ['qc', 'lab'] }, labelNo: String, reason: String, by: String, at: Date, replacedBy: String }, { _id: false })],
+      default: undefined,
+    },
     // ส่งตัวอย่างทีละใบนำส่ง (คำขอที่มีหลายกลุ่ม batch): key = กลุ่มใน sampleLabelNumbers.groups
     // sampleSentAt/status sampleSent ตั้งเมื่อส่งครบทุกใบ
     labelDeliveries: {

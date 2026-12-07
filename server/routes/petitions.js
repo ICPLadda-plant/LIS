@@ -1872,6 +1872,7 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
         note: `${sideLabel} รับตัวอย่าง${labelNote}`,
         metadata: { side, labelKeys: labelPlan.keys, partial: true },
       });
+      notifyProductionOnEvent(doc);
       if (side === 'qc') recordQcHandlerFromRequest(req, doc._id, actor);
       return res.json(doc);
     }
@@ -1902,6 +1903,7 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
       note: `${sideLabel} รับตัวอย่าง${labelNote}`,
       metadata: labelPlan ? { side, labelKeys: labelPlan.keys } : { side },
     });
+    notifyProductionOnEvent(doc);
     if (side === 'qc') recordQcHandlerFromRequest(req, doc._id, actor);
     res.json(doc);
   } catch (err) {

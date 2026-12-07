@@ -6,7 +6,7 @@ const { requiresQcTrack } = require('./petitionSubmissionRules');
 const { itemRequiresSide, itemSideStatus, findItemApproval } = require('./itemApprovals');
 const { isSgParameter, readSgReading } = require('./sgConfirmation');
 const { aiFromQcResults } = require('./coaErp');
-const { sideLabelGroups, sampleLabelGroupKey, productionItemNote } = require('./sampleLabelNumber');
+const { sideLabelGroups, sampleLabelGroupKey, productionItemNote, labelStatuses } = require('./sampleLabelNumber');
 
 // ส่วนตัวอย่าง (บน/กลาง/ล่าง) — '' = ทั่วไป/รวม
 const partOf = (item) => String(item?.part ?? '').trim();
@@ -169,6 +169,7 @@ function buildCallbackBody(petition, qcResults = [], sgParameterIds = null) {
     more_sample: moreSampleInfo(petition),
     batch_results: batchResults(petition, qcResults, sgParameterIds),
     delivery_labels: deliveryLabels(petition),
+    labels: labelStatuses(petition),
   };
 }
 
@@ -233,7 +234,7 @@ async function syncPetition(id, { force = false } = {}) {
   const { qcResults, sgParameterIds } = await loadResultsForCallback(doc._id);
   const body = buildCallbackBody(doc, qcResults, sgParameterIds);
   if (!body) return { skipped: true };
-  const resultsKey = crypto.createHash('sha1').update(JSON.stringify(body.batch_results)).digest('hex').slice(0, 12);
+  const resultsKey = crypto.createHash('sha1').update(JSON.stringify([body.batch_results, body.labels])).digest('hex').slice(0, 12);
   const key = body.lis_status + '|' + (body.more_sample ? body.more_sample.round_id + ':' + body.more_sample.status : '') + '|' + resultsKey;
   if (!force && doc.productionWorkflow?.lastSyncKey === key) return { skipped: true, unchanged: true };
   const result = await postProductionCallback(body);

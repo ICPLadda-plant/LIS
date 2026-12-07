@@ -128,3 +128,22 @@ test('สารเดียว batch เดียวกันแต่คนล�
   assert.equal(rows.length, 2);
   assert.deepEqual(rows.map((r) => [r.batch_no, r.part, r.item_seqs, r.sg]), [['B1', 'บน', [1], '1.01'], ['B1', 'ล่าง', [2], '1.05']]);
 });
+
+test('labels: callback แยกรายใบ — รับ P409 แล้ว P410 ยัง not_received, ใบยกเลิกมี replaced_by', () => {
+  const body = buildCallbackBody({
+    petitionNo: 'P-2612-0031', status: 'pendingReview', productionWorkflow: { requestNo: 'R1' },
+    sampleLabelNumbers: { year: 2569, groups: [{ key: '154|', qc: 'P409' }, { key: '155|', lab: 'L203' }] },
+    labelReceipts: [{ key: '154|', side: 'qc', receivedAt: new Date('2026-12-01T00:00:00Z') }],
+    cancelledLabels: [{ key: '155|', side: 'qc', labelNo: 'P410', at: new Date('2026-12-02T00:00:00Z'), replacedBy: 'L203' }],
+    items: [
+      { seq: 1, batchNo: '154', sampleName: 'A', sendToQc: true, sendToLab: false },
+      { seq: 2, batchNo: '155', sampleName: 'A', sendToQc: false, sendToLab: true },
+    ],
+  });
+  assert.deepEqual(body.labels, [
+    { label_no: 'P409/69', side: 'qc', key: '154|', batch_no: '154', status: 'received', received_at: '2026-12-01T00:00:00.000Z', cancelled_at: null, replaced_by: null },
+    { label_no: 'L203/69', side: 'lab', key: '155|', batch_no: '155', status: 'not_received', received_at: null, cancelled_at: null, replaced_by: null },
+    { label_no: 'P410/69', side: 'qc', key: '155|', batch_no: '155', status: 'cancelled', received_at: null, cancelled_at: '2026-12-02T00:00:00.000Z', replaced_by: 'L203/69' },
+  ]);
+  assert.ok(body.delivery_labels);
+});

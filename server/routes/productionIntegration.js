@@ -7,8 +7,10 @@ const LabRequest = require('../models/LabRequest');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { resolveEmployeeActor } = require('../lib/employeeResolver');
 const { softDeletePetitionTree } = require('../lib/petitionSoftDelete');
-const { assignMissingSampleLabelNumbers, withSampleLabelGroups } = require('../lib/sampleLabelNumber');
+const { assignMissingSampleLabelNumbers, withSampleLabelGroups, labelStatuses, sampleLabelGroupKey, formatSampleLabelNo, nextSampleLabelSequence } = require('../lib/sampleLabelNumber');
+const productionCallback = require('../lib/productionCallback');
 const {
+  replaceProductionNote,
   applyItemNotes,
   buildEditedItems,
   canEditWholePetition,
@@ -252,6 +254,159 @@ router.post('/petitions/:petitionNo/cancel', async (req, res) => {
     res.json({ ok: true, petitionNo: saved.petitionNo, cancelledBy: actor, cancelledAt: at.toISOString() });
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
+  }
+});
+
+// ===== ใบนำส่งรายใบ (ยังไม่มาส่ง): ยกเลิก / เปลี่ยน QC-Lab (ออกเลขใหม่) / แก้วันส่ง-ปริมาณ-หมายเหตุ =====
+const fail = (res, status, code, message) => res.status(status).json({ error: { message, code } });
+const sameLabelNo = (a, b) => {
+  const norm = (v) => String(v ?? '').trim().toUpperCase().replace(/\s+/g, '').replace(/\/\d{2}$/, '').replace(/^([A-Z]+)0*(\d+)$/, '$1$2');
+  return Boolean(norm(a)) && norm(a) === norm(b);
+};
+const itemSendsTo = (item, side) => (side === 'qc' ? item.sendToQc !== false : item.sendToLab === true);
+
+// โหลดคำร้อง + ตรวจ auth/requestNo/เลขใบ/สถานะใบ — คืน { petition, label, actor } หรือส่ง error แล้วคืน null
+async function loadLabel(req, res, actorField) {
+  if (!authorized(req)) { fail(res, 401, 'unauthorized', 'Unauthorized'); return null; }
+  const requestNo = String(req.body?.requestNo || '').trim();
+  const labelNo = String(req.body?.labelNo || '').trim();
+  if (!requestNo || !labelNo) { fail(res, 400, 'bad_request', 'กรุณาระบุ requestNo และ labelNo'); return null; }
+  const petition = await Petition.findOne({ petitionNo: String(req.params.petitionNo), deletedAt: null }).lean();
+  if (!petition) { fail(res, 404, 'not_found', 'ไม่พบคำขอใน LIS'); return null; }
+  if (petition.productionWorkflow?.requestNo !== requestNo) { fail(res, 403, 'forbidden', 'requestNo ไม่ตรงกับคำขอ'); return null; }
+  if ((petition.cancelledLabels || []).some((entry) => sameLabelNo(entry.labelNo, labelNo))) {
+    fail(res, 409, 'label_cancelled', `ใบนำส่ง ${labelNo} ถูกยกเลิกแล้ว`); return null;
+  }
+  const label = labelStatuses(petition).find((entry) => entry.status !== 'cancelled' && sameLabelNo(entry.label_no, labelNo));
+  if (!label) { fail(res, 404, 'not_found', `ไม่พบใบนำส่ง ${labelNo} ในคำขอนี้`); return null; }
+  if (label.status === 'received') { fail(res, 409, 'label_received', `ใบนำส่ง ${label.label_no} รับตัวอย่างแล้ว แก้ไขไม่ได้`); return null; }
+  const who = req.body?.[actorField] ? await resolveEmployeeActor(req.body[actorField]) : null;
+  return { petition, label, actor: String(who?.name || 'Production System').trim() };
+}
+
+// บันทึกแบบ __v guard + audit log + แจ้ง Production; คืนเอกสารใหม่ หรือ null เมื่อชนกัน
+async function saveLabelChange(petition, update, audit) {
+  const saved = await Petition.findOneAndUpdate(
+    { _id: petition._id, __v: petition.__v == null ? { $exists: false } : petition.__v },
+    { $set: update, $inc: { __v: 1 } },
+    { new: true, runValidators: true },
+  );
+  if (!saved) return null;
+  await PetitionAuditLog.create({ petitionId: saved._id, petitionNo: saved.petitionNo, event: 'updated', toStatus: saved.status, ...audit });
+  productionCallback.notifyProductionOnEvent(saved);
+  return saved;
+}
+
+function withoutGroupSide(petition, key, side) {
+  return (petition.sampleLabelNumbers?.groups || []).map((group) => {
+    if (group.key !== key) return group;
+    const { [side]: _drop, ...rest } = group;
+    return rest;
+  });
+}
+
+router.post('/petitions/:petitionNo/labels/cancel', async (req, res) => {
+  try {
+    const reason = String(req.body?.reason || '').trim();
+    if (!reason) return fail(res, 400, 'bad_request', 'กรุณาระบุเหตุผลที่ยกเลิกใบนำส่ง');
+    const ctx = await loadLabel(req, res, 'cancelledBy');
+    if (!ctx) return;
+    const { petition, label, actor } = ctx;
+    if (labelStatuses(petition).filter((entry) => entry.status !== 'cancelled').length <= 1) {
+      return fail(res, 409, 'last_label', 'เหลือใบนำส่งใบเดียว ให้ยกเลิกทั้งคำขอแทน');
+    }
+    const at = new Date();
+    const groupNo = (petition.sampleLabelNumbers.groups || []).find((group) => group.key === label.key)?.[label.side];
+    const other = label.side === 'qc' ? 'lab' : 'qc';
+    const items = (petition.items || []).map((item) => {
+      if (sampleLabelGroupKey(item) !== label.key || !itemSendsTo(item, label.side)) return item;
+      const next = { ...item, [label.side === 'qc' ? 'sendToQc' : 'sendToLab']: false };
+      // รายการที่ไม่เหลือฝั่งไหน: ระบุฝั่งชิ้นตัวอย่างเป็นฝั่งที่ยกเลิก ไม่ให้ไหลไปออกเลขฝั่งอื่น
+      if (!itemSendsTo(item, other)) next.labelQuantitySides = Array.from({ length: Math.max(1, Math.floor(Number(item.sampleQuantity)) || 1) }, () => label.side);
+      return next;
+    });
+    const saved = await saveLabelChange(petition, {
+      items,
+      'sampleLabelNumbers.groups': withoutGroupSide(petition, label.key, label.side),
+      cancelledLabels: [...(petition.cancelledLabels || []), { key: label.key, side: label.side, labelNo: groupNo, reason, by: actor, at }],
+    }, { actor, note: `Production ยกเลิกใบนำส่ง ${label.label_no}: ${reason}`, metadata: { type: 'labelCancelled', labelNo: label.label_no, key: label.key, side: label.side, reason } });
+    if (!saved) return fail(res, 409, 'conflict', 'คำขอเปลี่ยนแปลงแล้ว กรุณาลองใหม่');
+    res.json({ ok: true, labelNo: label.label_no, status: 'cancelled', cancelledAt: at.toISOString(), labels: labelStatuses(saved.toObject()) });
+  } catch (err) {
+    fail(res, 400, 'bad_request', err.message);
+  }
+});
+
+router.post('/petitions/:petitionNo/labels/change-side', async (req, res) => {
+  try {
+    const toSide = req.body?.toSide;
+    if (!['qc', 'lab'].includes(toSide)) return fail(res, 400, 'bad_request', 'toSide ต้องเป็น qc หรือ lab');
+    const ctx = await loadLabel(req, res, 'changedBy');
+    if (!ctx) return;
+    const { petition, label, actor } = ctx;
+    if (label.side === toSide) return fail(res, 409, 'same_side', `ใบนำส่ง ${label.label_no} อยู่ฝั่ง ${toSide.toUpperCase()} อยู่แล้ว`);
+    const groups = withoutGroupSide(petition, label.key, label.side);
+    const group = groups.find((entry) => entry.key === label.key);
+    if (group[toSide]) return fail(res, 409, 'side_exists', `Batch นี้มีใบนำส่งฝั่ง ${toSide.toUpperCase()} อยู่แล้ว`);
+    const reason = String(req.body?.reason || '').trim();
+    const adminOnly = Boolean(petition.adminOnly);
+    const year = Number(petition.sampleLabelNumbers.year);
+    // ponytail: จองเลขก่อนบันทึก — ถ้าชน (409 conflict) เลขที่จองจะข้าม เหมือนการออกเลขเดิม
+    const newNo = formatSampleLabelNo(toSide, await nextSampleLabelSequence(adminOnly ? `${toSide}Admin` : toSide, year), adminOnly);
+    group[toSide] = newNo;
+    const fromNo = (petition.sampleLabelNumbers.groups || []).find((entry) => entry.key === label.key)?.[label.side];
+    const items = (petition.items || []).map((item) => (sampleLabelGroupKey(item) === label.key && itemSendsTo(item, label.side)
+      ? { ...item, sendToQc: toSide === 'qc', sendToLab: toSide === 'lab', labelQuantitySides: (item.labelQuantitySides || []).map(() => toSide) }
+      : item));
+    const routeTargets = (petition.routeTargets || []).length && !petition.routeTargets.includes(toSide) ? [...petition.routeTargets, toSide] : petition.routeTargets;
+    const at = new Date();
+    const newLabel = `${newNo}/${String(year % 100).padStart(2, '0')}`;
+    const saved = await saveLabelChange(petition, {
+      items,
+      routeTargets,
+      'sampleLabelNumbers.groups': groups,
+      cancelledLabels: [...(petition.cancelledLabels || []), { key: label.key, side: label.side, labelNo: fromNo, reason: reason || `เปลี่ยนเป็น ${toSide.toUpperCase()}`, by: actor, at, replacedBy: newNo }],
+    }, { actor, note: `Production เปลี่ยนใบนำส่ง ${label.label_no} เป็น ${toSide.toUpperCase()} (${newLabel})${reason ? `: ${reason}` : ''}`, metadata: { type: 'labelSideChanged', labelNo: label.label_no, newLabelNo: newLabel, key: label.key, fromSide: label.side, toSide, reason } });
+    if (!saved) return fail(res, 409, 'conflict', 'คำขอเปลี่ยนแปลงแล้ว กรุณาลองใหม่');
+    res.json({ ok: true, cancelledLabelNo: label.label_no, newLabelNo: newLabel, labels: labelStatuses(saved.toObject()) });
+  } catch (err) {
+    fail(res, 400, 'bad_request', err.message);
+  }
+});
+
+const EDITABLE = ['requestNo', 'labelNo', 'sendDate', 'quantity', 'remark', 'updatedBy'];
+router.post('/petitions/:petitionNo/labels/update', async (req, res) => {
+  try {
+    const extra = Object.keys(req.body || {}).filter((key) => !EDITABLE.includes(key));
+    if (extra.length) return fail(res, 400, 'field_not_editable', `แก้ไขไม่ได้: ${extra.join(', ')} (แก้ได้เฉพาะวันส่ง ปริมาณ หมายเหตุ)`);
+    const { sendDate, quantity, remark } = req.body;
+    if (sendDate === undefined && quantity === undefined && remark === undefined) return fail(res, 400, 'bad_request', 'ไม่มีข้อมูลที่จะแก้ไข');
+    const ctx = await loadLabel(req, res, 'updatedBy');
+    if (!ctx) return;
+    const { petition, label, actor } = ctx;
+    const changes = [];
+    if (sendDate !== undefined) changes.push(`วันส่ง ${String(sendDate).trim() || '-'}`);
+    if (quantity !== undefined) changes.push(`ปริมาณ ${String(quantity).trim() || '-'}`);
+    if (remark !== undefined) changes.push(`หมายเหตุ ${String(remark).trim() || '-'}`);
+    const items = (petition.items || []).map((item) => {
+      if (sampleLabelGroupKey(item) !== label.key || !itemSendsTo(item, label.side)) return item;
+      const next = { ...item };
+      if (sendDate !== undefined) next.labelSampledDate = String(sendDate).trim();
+      // ponytail: ปริมาณใช้กับทุกชิ้นของรายการในใบนั้น — ถ้ารายการเดียวมีหลายชิ้นต่างปริมาณ ค่อยรับเป็นรายชิ้น
+      if (quantity !== undefined) {
+        const q = String(quantity).trim();
+        const sides = item.labelQuantitySides || [];
+        next.labelQuantities = (item.labelQuantities?.length ? item.labelQuantities : [q]).map((old, i) => (!sides.length || sides[i] === label.side ? q : old));
+        next.labelQuantity = next.labelQuantities.join(', ');
+      }
+      if (remark !== undefined) next.note = replaceProductionNote(item.note, String(remark).trim());
+      return next;
+    });
+    const saved = await saveLabelChange(petition, { items }, { actor, note: `Production แก้ใบนำส่ง ${label.label_no}: ${changes.join(', ')}`, metadata: { type: 'labelUpdated', labelNo: label.label_no, key: label.key, side: label.side, sendDate, quantity, remark } });
+    if (!saved) return fail(res, 409, 'conflict', 'คำขอเปลี่ยนแปลงแล้ว กรุณาลองใหม่');
+    res.json({ ok: true, labelNo: label.label_no, labels: labelStatuses(saved.toObject()) });
+  } catch (err) {
+    fail(res, 400, 'bad_request', err.message);
   }
 });
 
