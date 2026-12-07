@@ -1007,15 +1007,15 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ slip, itemSeqs, actor }),
     }),
-  labApproveSlip: (petitionId: string, slip: string) =>
+  labApproveSlip: (petitionId: string, slip: string, extra?: { confirmAbnormal?: boolean; decision?: "recheck"; note?: string }) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-slip-approve`, {
       method: "POST",
-      body: JSON.stringify({ slip }),
+      body: JSON.stringify({ slip, ...extra }),
     }),
-  labApprovePetition: (petitionId: string, actor: string) =>
+  labApprovePetition: (petitionId: string, actor: string, extra?: { confirmAbnormal?: boolean }) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-approve`, {
       method: "POST",
-      body: JSON.stringify({ actor }),
+      body: JSON.stringify({ actor, ...extra }),
     }),
   labRejectPetition: (petitionId: string, actor: string, note: string) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-reject`, {
