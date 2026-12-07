@@ -280,13 +280,14 @@ describe("LabTestingDetailPage", () => {
     const standardInput = box!.querySelector("input")!;
     fireEvent.change(standardInput, { target: { value: "03458" } });
     await waitFor(() => expect(standardInput).toHaveValue("03458"));
-    fireEvent.click(screen.getByRole("button", { name: "พิมพ์เอกสาร" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "ใบคำนวณ" }));
 
     const preview = screen.getByRole("region", { name: "ใบคำนวณผลวิเคราะห์" });
     expect(within(preview).getByText("03458")).toBeInTheDocument();
   });
 
-  it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ปุ่มพิมพ์ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ.", async () => {
+  it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ. ส่วนใบรายงานยังเปิดได้", async () => {
     mockState.activeFixtures = { ...fixtures, results: [...fixtures.results, savedDensity] };
     render(<LabTestingDetailPage />);
 
@@ -295,7 +296,9 @@ describe("LabTestingDetailPage", () => {
     while (box && !box.querySelector("input")) box = box.parentElement;
     expect(box!.querySelector("input")).not.toBeDisabled();
     expect(screen.getByTestId("lab-sg-pending")).toHaveTextContent("รอยืนยันค่า ถพ.: ABAMECTIN 1.8% W/V EC (A1)");
-    expect(screen.getByRole("button", { name: "พิมพ์เอกสาร" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "ใบคำนวณ" })).toHaveAttribute("data-disabled");
+    expect(screen.getByRole("menuitem", { name: "ใบรายงานผลการวิเคราะห์" })).not.toHaveAttribute("data-disabled");
   });
 
   it("shows label-tolerance criteria and saved-by metadata beside the parameter field name", async () => {

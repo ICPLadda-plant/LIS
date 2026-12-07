@@ -1,4 +1,5 @@
-import { labSlipLabel } from '@/lib/petitionQueueVisibility';
+import { bangkokDayKey, labSlipLabel } from '@/lib/petitionQueueVisibility';
+import ChemReportTodayDialog from '@/components/petition/ChemReportTodayDialog';
 import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
@@ -73,7 +74,7 @@ import {
 import { Button } from '@/components/ui/button';
 import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
 import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationFields, isPaclobutrazolPage, type LabCalculationVariant } from '@/components/petition/LabCalculationForm';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { buildApprovalGroups } from '@/lib/qcApprovalRows';
 import { buildLabReportPages } from '@/lib/labReport';
 import { buildLabCalculationPages } from '@/lib/labCalculation';
@@ -683,6 +684,7 @@ export default function LabTestingDetailPage() {
     ? requestedPetition : currentPetition;
   const [additionalSampleOpen, setAdditionalSampleOpen] = useState(false);
   const [calculationVariant, setCalculationVariant] = useState<LabCalculationVariant | null>(null);
+  const [chemReportOpen, setChemReportOpen] = useState(false);
   const [activeItemSeq, setActiveItemSeq] = useState<number | null>(null);
   // มือถือ: ลำดับ Sample ที่แสดงในใบคำนวณของแต่ละรายการ (ค่าที่กรอกยังอยู่ใน values เดิม)
   const [calcSampleIndex, setCalcSampleIndex] = useState<Record<number, number>>({});
@@ -1440,6 +1442,7 @@ export default function LabTestingDetailPage() {
   const sgPendingAll = labSgPendingItems(petition, labItems.map((it) => Number(it.seq)));
   const sgPendingSlip = multiSlip ? labSgPendingItems(petition, activeSlipItems.map((it) => Number(it.seq))) : sgPendingAll;
   const sgPendingText = labSgPendingMessage(sgPendingAll);
+  const calculationDisabled = calculationPages.length === 0 || sgPendingAll.length > 0;
   const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
     && activeSlipItems.every((item) => canEditItem(item) && matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
     && validate(activeSlipItems).length === 0;
@@ -1636,33 +1639,37 @@ export default function LabTestingDetailPage() {
               {sgPendingText && (
                 <span data-testid="lab-sg-pending" className="text-sm font-medium text-amber-700">{sgPendingText}</span>
               )}
-              {calculationPages.some(isPaclobutrazolPage) ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="primary-outline" className="gap-2" disabled={sgPendingAll.length > 0} title={sgPendingText || undefined}>
-                      <Printer className="h-4 w-4" />
-                      พิมพ์เอกสาร
-                      <ChevronDown className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-64">
-                    <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">เลือกเอกสารที่ต้องการพิมพ์</DropdownMenuLabel>
-                    <DropdownMenuItem className="cursor-pointer" onSelect={() => setCalculationVariant('default')}>ใบคำนวณ (แบบเดิม)</DropdownMenuItem>
-                    <DropdownMenuItem className="cursor-pointer" onSelect={() => setCalculationVariant('standard')}>ใบคำนวณ (แบบมาตรฐาน)</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : (
-                <Button
-                  type="button"
-                  variant="primary-outline"
-                  className="gap-2"
-                  disabled={calculationPages.length === 0 || sgPendingAll.length > 0}
-                  title={sgPendingText || undefined}
-                  onClick={() => setCalculationVariant('default')}
-                >
-                  <Printer className="h-4 w-4" />
-                  พิมพ์เอกสาร
-                </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="primary-outline" className="gap-2">
+                    <Printer className="h-4 w-4" />
+                    พิมพ์เอกสาร
+                    <ChevronDown className="h-4 w-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-64">
+                  <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">เลือกเอกสารที่ต้องการพิมพ์</DropdownMenuLabel>
+                  {calculationPages.some(isPaclobutrazolPage) ? (
+                    <>
+                      <DropdownMenuItem className="cursor-pointer" disabled={calculationDisabled} title={sgPendingText || undefined} onSelect={() => setCalculationVariant('default')}>ใบคำนวณ (แบบเดิม)</DropdownMenuItem>
+                      <DropdownMenuItem className="cursor-pointer" disabled={calculationDisabled} title={sgPendingText || undefined} onSelect={() => setCalculationVariant('standard')}>ใบคำนวณ (แบบมาตรฐาน)</DropdownMenuItem>
+                    </>
+                  ) : (
+                    <DropdownMenuItem className="cursor-pointer" disabled={calculationDisabled} title={sgPendingText || undefined} onSelect={() => setCalculationVariant('default')}>ใบคำนวณ</DropdownMenuItem>
+                  )}
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="cursor-pointer" onSelect={() => setChemReportOpen(true)}>ใบรายงานผลการวิเคราะห์</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+              {chemReportOpen && petition && (
+                <ChemReportTodayDialog
+                  open
+                  onOpenChange={setChemReportOpen}
+                  petitions={[petition]}
+                  parameters={allParameters}
+                  groupMembership={groupMembership}
+                  todayKey={bangkokDayKey(new Date())}
+                />
               )}
             </div>
           }
