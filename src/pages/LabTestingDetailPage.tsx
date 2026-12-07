@@ -1,4 +1,4 @@
-import { labSlipLabel } from '@/lib/petitionQueueVisibility';
+﻿import { labSlipLabel } from '@/lib/petitionQueueVisibility';
 import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
@@ -736,6 +736,8 @@ export default function LabTestingDetailPage() {
   // ช่องที่ผู้ใช้กำลังพิมพ์/ยังบันทึกไม่เสร็จ — ตอนโหลดผลจาก server ใหม่ (poll 30 วิ / กลับมาที่หน้าจอ)
   // ต้องไม่เอาค่าเก่าจาก server มาทับ ไม่งั้นตัวเลขที่พิมพ์จะหาย/เด้งกลับ
   const unsavedEdits = useRef(new Map<string, number>());
+  // %AI ที่บันทึกอัตโนมัติแล้ว (key ช่อง → ค่า) กันบันทึกซ้ำทุก render
+  const autoSavedAi = useRef(new Map<string, string>());
   useEffect(() => () => { void autosaves.flush().catch(() => {}); }, [autosaves]);
 
   // Load all parameters, filter for Lab scope + shared QC params
@@ -1941,7 +1943,10 @@ export default function LabTestingDetailPage() {
                               const calculatedAiText = aiFieldKind && calculatedAi?.[aiFieldKind] != null
                                 ? formatCalculatedAi(calculatedAi[aiFieldKind], { twoDecimals: aiFieldKind === 'ai' && aiReportsTwoDecimals(item.commonName) })
                                 : '';
-                              if (calculatedAiText && calculatedAiText !== String(srcValues[unit.key] ?? '') && !fieldDisabled) {
+                              const autoSaveKey = `${resultKey(item.seq, param._id!)}::${unit.key}`;
+                              if (calculatedAiText && calculatedAiText !== String(srcValues[unit.key] ?? '') && !fieldDisabled
+                                && autoSavedAi.current.get(autoSaveKey) !== calculatedAiText) {
+                                autoSavedAi.current.set(autoSaveKey, calculatedAiText);
                                 queueMicrotask(() => onUnitChange(unit.key, calculatedAiText, { autoFilled: true }));
                               }
                               // ช่วง Control จากตารางเกณฑ์ตามชื่อยา: ล็อกไม่ให้แก้ และไม่ขึ้น "กรอกโดย"

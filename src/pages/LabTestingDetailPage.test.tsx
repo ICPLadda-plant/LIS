@@ -651,6 +651,41 @@ describe("LabTestingDetailPage", () => {
 
     // 14.52 × 1.066
     await waitFor(() => expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2, fieldLabel: "%AI::abamectin", value: "15.48" })), { timeout: 3000 });
+    // render หลายรอบ (autosave + state update) ต้องบันทึกครั้งเดียว
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mockSaveQCResult.mock.calls.filter(([arg]) => arg.fieldLabel === "%AI::abamectin")).toHaveLength(1);
+  });
+
+  const aiAfterDensityFixtures = (aiValue: string, petitionOver: Partial<Petition> = {}): typeof fixtures => {
+    const base = { ...fixtures.petition.items[0], testItems: "Active Ingredient, ค่า ถพ." };
+    return {
+      ...fixtures,
+      petition: { ...fixtures.petition, ...petitionOver, items: [{ ...base, seq: 1, sendToQc: true, sendToLab: false }, { ...base, seq: 2, sendToQc: false, sendToLab: true }] } as typeof fixtures.petition,
+      parameters: [
+        ...fixtures.parameters,
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }] },
+      ],
+      results: [
+        { petitionId: "petition-1", itemSeq: 2, parameterId: "param-1", values: { "% Sample 1": "14.52", "% Sample 2": "14.52", "% Sample 3": "14.52", "%AI::abamectin": aiValue } } as QCTestResult,
+        { petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "ค่าถพ.::abamectin": 1.066 }] } as QCTestResult,
+      ],
+    };
+  };
+
+  it("ไม่บันทึก %AI ซ้ำเมื่อค่าที่บันทึกตรงกับค่าคำนวณแล้ว", async () => {
+    mockState.activeFixtures = aiAfterDensityFixtures("15.48");
+    render(<LabTestingDetailPage />);
+    expect(await screen.findByDisplayValue("15.48")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mockSaveQCResult.mock.calls.filter(([arg]) => arg.fieldLabel === "%AI::abamectin")).toHaveLength(0);
+  });
+
+  it("ช่องที่ล็อก (Lab ออกผลแล้ว) ไม่บันทึก %AI อัตโนมัติ", async () => {
+    mockState.activeFixtures = aiAfterDensityFixtures("", { labApprovedAt: "2026-07-13T03:00:00.000Z" } as Partial<Petition>);
+    render(<LabTestingDetailPage />);
+    expect(await screen.findByDisplayValue("15.48")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mockSaveQCResult.mock.calls.filter(([arg]) => arg.fieldLabel === "%AI::abamectin")).toHaveLength(0);
   });
 
   // ตามที่เกิดกับคำร้อง P-2611-0068: รายการ 1 ส่ง QC (มีค่า ถพ.) รายการ 2 ส่ง Lab อย่างเดียว batch เดียวกัน
