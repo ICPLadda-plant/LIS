@@ -20,7 +20,7 @@ export default function LabelReceiptPicker({
       {labels.map((label) => (
         <label
           key={label.key}
-          className={`flex items-center gap-2 text-sm ${label.received ? 'text-muted-foreground' : 'cursor-pointer text-foreground'}`}
+          className={`flex items-center gap-2 text-sm ${label.received || label.sent === false ? 'text-muted-foreground' : 'cursor-pointer text-foreground'}`}
         >
           {label.received ? (
             <CheckCircle2 className="h-4 w-4 text-green-500" aria-hidden />
@@ -28,12 +28,14 @@ export default function LabelReceiptPicker({
             <input
               type="checkbox"
               className="h-4 w-4"
-              checked={selected.includes(label.key)}
+              disabled={label.sent === false}
+              checked={label.sent !== false && selected.includes(label.key)}
               onChange={(e) => onChange(e.target.checked ? [...selected, label.key] : selected.filter((key) => key !== label.key))}
             />
           )}
           <span className="font-semibold">เลขที่ {label.label}</span>
           {label.received && <span className="text-xs">รับแล้ว</span>}
+          {!label.received && label.sent === false && <span className="text-xs">ยังไม่ส่ง</span>}
         </label>
       ))}
     </fieldset>

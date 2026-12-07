@@ -316,9 +316,10 @@ function planLabelDelivery(petition, body = {}) {
   };
 }
 
-// รับตัวอย่างได้เฉพาะใบนำส่งที่สแกนส่งแล้ว (ระหว่างที่คำขอยังส่งไม่ครบ)
+// คำขอที่ส่งทีละใบนำส่ง (มี labelDeliveries): รับได้เฉพาะใบที่สแกนส่งแล้ว เสมอ
+// ไม่ดู sampleSentAt เพราะ route รับตัวอย่างตั้งค่านี้ตอนฝั่งใดฝั่งหนึ่งรับครบ ทั้งที่ใบอื่นยังไม่ได้ส่ง
 function undeliveredLabelKeys(petition, keys) {
-  if (petition?.sampleSentAt || !(petition?.labelDeliveries ?? []).length) return [];
+  if (!(petition?.labelDeliveries ?? []).length) return [];
   const groups = deliveryLabelGroups(petition);
   return keys.filter((key) => groups.some((group) => group.key === key) && !isLabelDelivered(petition, key));
 }

@@ -120,3 +120,23 @@ test('รับแบบเดิมทั้งคำขอเมื่อฝ�
   assert.strictEqual(planLabelReceipt(twoBatchPetition({ sampleLabelNumbers: { year: 2569, qc: 'P01' } }), 'qc', { itemSeq: 2 }), null);
   assert.strictEqual(planLabelReceipt(twoBatchPetition({ qcReceivedAt: new Date() }), 'qc', { itemSeq: 2 }), null);
 });
+
+test('undeliveredLabelKeys: ส่งทีละใบแล้ว ใบที่ยังไม่ส่งรับไม่ได้ แม้ sampleSentAt มีค่า (P-2612-0031)', () => {
+  const { undeliveredLabelKeys: undelivered } = require('./sampleLabelNumber');
+  const petition = {
+    status: 'inProgress',
+    sampleSentAt: new Date('2026-12-04T04:00:00Z'),
+    routeTargets: ['qc', 'lab'],
+    sampleLabelNumbers: { year: 2569, groups: [{ key: '154|', qc: 'P409', lab: 'L202' }, { key: '155|', qc: 'P410' }] },
+    labelDeliveries: [{ key: '154|' }],
+    items: [
+      { seq: 1, batchNo: '154', sendToQc: true, sendToLab: false },
+      { seq: 2, batchNo: '154', sendToQc: false, sendToLab: true },
+      { seq: 3, batchNo: '155', sendToQc: true, sendToLab: false },
+    ],
+  };
+  assert.deepEqual(undelivered(petition, ['155|']), ['155|']);
+  assert.deepEqual(undelivered(petition, ['154|']), []);
+  // ส่งทั้งคำร้อง (ไม่มี labelDeliveries) = รับได้เหมือนเดิม
+  assert.deepEqual(undelivered({ ...petition, labelDeliveries: undefined }, ['155|']), []);
+});
