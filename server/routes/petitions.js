@@ -1053,6 +1053,13 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
         assignments.forEach((entry) => {
           if (requested.includes(entry.groupKey)) { entry.completedAt = now; entry.completedBy = actor; }
         });
+        // งานของใบนำส่งที่บันทึกผลรายใบแล้ว (lab-slip-complete) นับว่าบันทึกแล้ว — ใบที่บันทึกก่อนมีการปิดงานรายใบยังค้าง
+        (doc.labCompletedSlips || []).forEach((slip) => {
+          const slipItems = (doc.items || []).filter((it) => (slip.itemSeqs || []).map(Number).includes(Number(it.seq)));
+          slipAssignmentEntries(doc, slipItems, slip.slip).forEach((entry) => {
+            if (!entry.completedAt) { entry.completedAt = slip.completedAt || now; entry.completedBy = slip.completedBy || actor; }
+          });
+        });
         doc.markModified('substanceAssignments');
         if (assignments.every((entry) => entry.completedAt)) {
           doc.labCompletedAt = now;

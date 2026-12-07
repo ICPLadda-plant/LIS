@@ -1493,6 +1493,40 @@ test('POST /:id/complete แยกส่งรายสารและปิด 
   }
 });
 
+// P-2612-0018: ใบ L188 บันทึกรายใบก่อนมีการปิดงาน assign รายใบ → งานวันที่ 3 ค้าง; อีกคนปิดงานของตัวเองแล้วคำร้องต้องเดินต่อ
+test('POST /:id/complete นับงานของใบนำส่งที่บันทึกผลรายใบแล้วว่าเสร็จ', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  const base = 's||mix';
+  const doc = {
+    _id: 'slipold', status: 'inProgress', additionalSampleRequests: [],
+    items: [
+      { seq: 1, sampleName: 'S', commonName: 'Mix', sendToLab: true, sendToQc: false, labelSampledDate: '2026-12-03' },
+      { seq: 3, sampleName: 'S', commonName: 'Mix', sendToLab: true, sendToQc: false, labelSampledDate: '2026-12-04' },
+    ],
+    substanceAssignments: [
+      { groupKey: `${base}@@2026-12-03$$0`, employeeId: 'E99', name: 'Other' },
+      { groupKey: `${base}@@2026-12-03$$1`, employeeId: 'E99', name: 'Other' },
+      { groupKey: `${base}@@2026-12-04$$0`, employeeId: 'E77', name: 'Analyst A' },
+    ],
+    labCompletedSlips: [{ slip: 'L188/69', itemSeqs: [1], completedAt: new Date('2026-12-04'), completedBy: 'Other', approvedAt: new Date('2026-12-04') }],
+    markModified() {}, async save() { return this; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (entry) => entry;
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const res = await invoke('/:id/complete', 'post', { params: { id: 'slipold' }, body: { side: 'lab', groupKeys: [`${base}@@2026-12-04$$0`] }, headers });
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+      assert.ok(doc.labCompletedAt, 'Lab ต้องปิด track');
+      assert.equal(doc.substanceAssignments[0].completedBy, 'Other');
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.audit;
+  }
+});
+
 test('PATCH /:id and POST /:id/review ignore sgConfirmed* sent in items and keep the DB values', async () => {
   const SampleLabelCounter = require('../models/SampleLabelCounter');
   const originals = { findById: Petition.findById, findOneAndUpdate: Petition.findOneAndUpdate, findOne: Petition.findOne };
