@@ -468,3 +468,31 @@ describe("buildApprovalGroups", () => {
     expect(quantityRowDefault!.abnormal).toBe(true);
   });
 });
+
+describe("%AI บันทึกว่างแต่มี Sample + ถพ. (P-2612-0033 seq2)", () => {
+  const aiParam = { _id: "ai", name: "%AI", scope: "lab", applyAll: true, valueFields: [{ label: "%AI", type: "float", unit: "%", labelToleranceMode: true, labelToleranceStandards: [{ substance: "", labelPercent: 15, failLow: 14.1, failHigh: 15.9, mode: "range", passLow: 14.3, passHigh: 15.7 }] }, { label: "% Sample Average", type: "float" }] } as unknown as ParameterItem;
+  const sgParam = { _id: "sg", name: "ค่า ถพ.", scope: "qc", applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }] } as unknown as ParameterItem;
+  const pet = (aiValue: string, density: number | null) => {
+    const commonName = "GLUFOSINATE-AMMONIUM 15% W/V SL (BLUE)";
+    const p = { ...petition(), items: [
+      { seq: 1, sampleName: "G", commonName, batchNo: "B116", testItems: "ค่า ถพ.", sendToQc: true },
+      { seq: 2, sampleName: "G", commonName, batchNo: "B116", testItems: "%AI", sendToLab: true },
+    ] } as unknown as Petition;
+    const results = [
+      { itemSeq: 2, parameterId: "ai", values: { "% Sample 1": "14.52", "% Sample 2": "14.52", "% Sample 3": "14.52", "% Sample Average": "14.52", "%AI::glufosinate-ammonium": aiValue } },
+      ...(density == null ? [] : [{ itemSeq: 1, parameterId: "sg", values: {}, entries: [{ "ค่าถพ.::glufosinate-ammonium": density }] }]),
+    ] as unknown as QCTestResult[];
+    const g = buildApprovalGroups(p, [aiParam, sgParam], results, new Map());
+    return g[1].params.find((x) => x.parameterName === "%AI")!.rows.find((r) => r.label.startsWith("%AI"))!.value;
+  };
+
+  it("ค่าว่าง + มี ถพ. ของรายการ QC batch เดียวกัน → คำนวณเท่าหน้ากรอกผล", () => {
+    expect(pet("", 1.066)).toBe("15.48");
+  });
+  it("ค่าว่าง + ไม่มี ถพ. → ยังว่าง", () => {
+    expect(pet("", null)).toBe("");
+  });
+  it("มีค่าบันทึกแล้ว → ใช้ค่าที่บันทึก", () => {
+    expect(pet("15.40", 1.066)).toBe("15.40");
+  });
+});
