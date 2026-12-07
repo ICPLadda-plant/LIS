@@ -1,4 +1,4 @@
-﻿import { labSlipLabel } from '@/lib/petitionQueueVisibility';
+import { labSlipLabel } from '@/lib/petitionQueueVisibility';
 import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
