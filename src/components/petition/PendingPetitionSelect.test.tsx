@@ -35,6 +35,24 @@ describe('PendingPetitionSelect ใบนำส่ง', () => {
     expect(opts[0]).toContain('L174/69');
   });
 
+  // ส่งทีละใบ: ฝั่งหนึ่งรับครบแล้ว server ตั้ง sampleSentAt ทั้งที่ใบอื่นยังไม่สแกนส่ง
+  it('มี sampleSentAt แต่ใบนำส่งยังไม่สแกนส่ง ไม่ขึ้นและไม่นับ', () => {
+    const p = multi({ status: 'inProgress', sampleSentAt: '2026-12-01', labelDeliveries: [{ key: 'B1|' }] });
+    const { unmount } = render(<PendingPetitionSelect petitions={[p]} onPick={() => {}} side="lab" />);
+    expect(screen.getByRole('combobox').textContent).toContain('(1)');
+    unmount();
+    expect(optionsText([p]).map((o) => o.split(' ')[0])).toEqual(['L174/69']);
+  });
+
+  it('ใบที่ยังไม่ส่งไม่ถูกนับใน tab มาก่อนกำหนด', () => {
+    const later = (seq: number, batchNo: string) => ({ seq, sampleName: batchNo, batchNo, sendToQc: false, sendToLab: true, labelSampledDate: '2099-01-01' });
+    render(<PendingPetitionSelect side="lab" onPick={() => {}} petitions={[multi({
+      status: 'inProgress', sampleSentAt: '2026-12-01', labelDeliveries: [{ key: 'B1|' }],
+      items: [later(1, 'B1'), later(2, 'B2')],
+    })]} />);
+    expect(screen.getByRole('tab', { name: /มาก่อนกำหนด/ }).textContent).toContain('(1)');
+  });
+
   it('ส่งครบแล้วแสดงทุกใบที่ยังไม่รับ', () => {
     const opts = optionsText([multi({ status: 'sampleSent', sampleSentAt: '2026-12-01' })]);
     expect(opts.map((o) => o.split(' ')[0])).toEqual(['L174/69', 'L175/69']);

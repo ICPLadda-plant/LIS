@@ -123,8 +123,13 @@ export function deliveryLabels(petition: Petition): DeliveryLabel[] {
 
 /** ใบนำส่งนี้สแกนส่งแล้วหรือยัง (คำร้องที่ส่งครบ/ส่งแบบทั้งคำร้องถือว่าส่งแล้ว) */
 export function isLabelKeyDelivered(petition: Petition, key: string): boolean {
+  const deliveries = petition.labelDeliveries ?? [];
+  // mirror server undeliveredLabelKeys: ส่งทีละใบแล้วดู labelDeliveries เสมอ (sampleSentAt ถูกตั้งตอนฝั่งหนึ่งรับครบ)
+  if (deliveries.length && deliveryLabels(petition).some((group) => group.key === key)) {
+    return deliveries.some((entry) => entry.key === key);
+  }
   if (petition.sampleSentAt || petition.status !== 'deliveringQC') return true;
-  return (petition.labelDeliveries ?? []).some((entry) => entry.key === key);
+  return deliveries.some((entry) => entry.key === key);
 }
 
 /** ป้ายของฝั่งนี้ที่ยังไม่รับ — ใช้ทำรายการเลือกตามเลขนำส่ง */
