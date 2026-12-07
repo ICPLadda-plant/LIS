@@ -230,7 +230,7 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       {sheets && (
         <PrintPreviewDialog
           open
-          onOpenChange={(next) => { if (!next) setSheets(null); }}
+          onOpenChange={(next) => { if (!next) { setSheets(null); onOpenChange(false); } }}
           docType="coa"
           title="ใบรายงานผลการวิเคราะห์"
           css={CHEM_ANALYSIS_REPORT_CSS}

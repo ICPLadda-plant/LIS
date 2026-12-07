@@ -151,8 +151,8 @@ vi.mock("@/components/lis/PageHeader", () => ({
 }));
 
 vi.mock("@/components/lis/PrintPreviewDialog", () => ({
-  default: ({ open, title, children }: { open: boolean; title: string; children: React.ReactNode }) =>
-    open ? <section aria-label={title}>{children}</section> : null,
+  default: ({ open, title, children, onOpenChange }: { open: boolean; title: string; children: React.ReactNode; onOpenChange?: (open: boolean) => void }) =>
+    open ? <section aria-label={title}><button type="button" onClick={() => onOpenChange?.(false)}>ปิดตัวอย่าง</button>{children}</section> : null,
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -303,6 +303,23 @@ describe("LabTestingDetailPage", () => {
     expect(within(preview).getByText("ITEM ONE")).toBeInTheDocument();
     expect(within(preview).queryByText("ITEM TWO")).not.toBeInTheDocument();
     expect(screen.queryByRole("dialog", { name: "ใบรายงานผลการวิเคราะห์" })).not.toBeInTheDocument();
+  });
+
+  it("ใบรายงานผลการวิเคราะห์เปิด-ปิด-เปิดซ้ำได้", async () => {
+    const one = { ...fixtures.petition, routeTargets: ["lab"], items: [
+      { ...fixtures.petition.items[0], seq: 1, commonName: "ITEM ONE", sampleName: "ITEM ONE", batchNo: "478", sendToLab: true, sendToQc: false },
+    ] } as Petition;
+    mockState.activeFixtures = { ...fixtures, petition: one };
+    render(<LabTestingDetailPage />);
+
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.keyDown(await screen.findByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "ใบรายงานผลการวิเคราะห์" }));
+      const preview = await screen.findByRole("region", { name: "ใบรายงานผลการวิเคราะห์" });
+      expect(within(preview).getByText("ITEM ONE")).toBeInTheDocument();
+      fireEvent.click(within(preview).getByRole("button", { name: "ปิดตัวอย่าง" }));
+      await waitFor(() => expect(screen.queryByRole("region", { name: "ใบรายงานผลการวิเคราะห์" })).not.toBeInTheDocument());
+    }
   });
 
   it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ. ส่วนใบรายงานยังเปิดได้", async () => {
