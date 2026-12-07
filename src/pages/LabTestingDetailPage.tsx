@@ -1898,7 +1898,7 @@ export default function LabTestingDetailPage() {
                               const outputResult = isOutputMode ? resolveConditionalOutput(unit.field, condCtx) : null;
                               const isAiParameter = (param.valueFields ?? []).some((candidate) => calculatedAiFieldKind(candidate.label) === 'ai');
                               const aiFieldKind = isAiParameter ? calculatedAiFieldKind(unit.field.label) : null;
-                              const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries, hasSgParam), aiSubstanceFromKey(unit.key)) : null;
+                              const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries, hasSgParam), aiSubstanceFromKey(unit.key), item.commonName) : null;
                               const ccsFieldKind = isAiParameter ? calculatedCcsFieldKind(unit.field.label) : null;
                               // ช่วง Control จากตารางเกณฑ์ตามชื่อยา: ล็อกไม่ให้แก้ และไม่ขึ้น "กรอกโดย"
                               const fixedControl = [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].includes(unit.field.label) && !!controlRangeFor(aiSubstanceFromKey(unit.key) || item.commonName || '');
@@ -2059,7 +2059,7 @@ export default function LabTestingDetailPage() {
                                           expandAiAwareFieldForItem(candidate, item.commonName, { category: petitionCategory }, true)
                                             .forEach((derivedUnit) => {
                                     const substance = aiSubstanceFromKey(derivedUnit.key);
-                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries, hasSgParam), substance)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
+                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries, hasSgParam), substance, item.commonName)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
                                   });
                                         });
                                         if ([MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL].includes(unit.key.split('::')[0])) {
@@ -2257,7 +2257,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                         ))}
                                       </div>
                                     {(() => {
-                                      const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam));
+                                      const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam), '', item.commonName);
                                       return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
                                     })()}
                                     </div>
@@ -2328,7 +2328,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                   </div>
                                   <div className="space-y-4">
                                     {aiSubstances.map((substance) => {
-                                      const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key);
+                                      const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key, item.commonName);
                                       return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
                                     })}
                                   </div>

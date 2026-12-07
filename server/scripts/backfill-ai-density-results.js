@@ -37,8 +37,8 @@ async function main() {
     const key = [result.petitionId, result.itemSeq, result.sampleRoundId || ''].join('|');
     const density = densityBySample.get(key);
     if (!density) continue;
-    const phase1 = correctedAiValues(result.values, density);
-    const phase2 = correctedAiValues(result.valuesPhase2, density);
+    const phase1 = correctedAiValues(result.values, density, result.commonName);
+    const phase2 = correctedAiValues(result.valuesPhase2, density, result.commonName);
     const changes = [
       ...phase1.changes.map((change) => ({ ...change, phase: 1 })),
       ...phase2.changes.map((change) => ({ ...change, phase: 2 })),

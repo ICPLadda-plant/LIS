@@ -1557,7 +1557,7 @@ export default function QCTestingDetailPage() {
                     const outputResult = isOutputMode ? resolveConditionalOutput(unit.field, condCtx) : null;
                     const isAiParameter = (param.valueFields ?? []).some((candidate) => calculatedAiFieldKind(candidate.label) === 'ai');
                     const aiFieldKind = isAiParameter ? calculatedAiFieldKind(unit.field.label) : null;
-                    const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries), aiSubstanceFromKey(unit.key)) : null;
+                    const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries), aiSubstanceFromKey(unit.key), item.commonName) : null;
                     const beforeRef =
                       param.hasPhases &&
                       effectivePhase === 2 &&
@@ -1752,7 +1752,7 @@ export default function QCTestingDetailPage() {
                                 expandFieldForItem(candidate, item.commonName, { includeRestrictedStandards: canSeeRestrictedStandards, category: petitionCategory })
                                   .forEach((derivedUnit) => {
                                     const substance = aiSubstanceFromKey(derivedUnit.key);
-                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries), substance)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
+                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries), substance, item.commonName)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
                                   });
                               });
                             }
