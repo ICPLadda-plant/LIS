@@ -228,6 +228,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
 
           <div className="lr-foot">
             <span>F-CHM-01-03 Rev 00 16/01/69</span>
+            <span className="lr-foot-c">End of Report</span>
           </div>
         </section>
       ))}

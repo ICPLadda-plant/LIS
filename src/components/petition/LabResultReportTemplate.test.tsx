@@ -33,10 +33,10 @@ const page: LabReportPage = {
 };
 
 describe("LabResultReportTemplate", () => {
-  it("does not print the legacy end marker", () => {
+  it("prints End of Report at the page footer", () => {
     render(<LabResultReportTemplate pages={[page]} />);
 
-    expect(screen.queryByText("End of Report")).not.toBeInTheDocument();
+    expect(screen.getByText("End of Report")).toBeInTheDocument();
   });
 
   it("prints a dotted blank remark line when no remark is provided", () => {
