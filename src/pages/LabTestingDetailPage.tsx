@@ -1937,6 +1937,13 @@ export default function LabTestingDetailPage() {
                               const aiFieldKind = isAiParameter ? calculatedAiFieldKind(unit.field.label) : null;
                               const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries, hasSgParam), aiSubstanceFromKey(unit.key), item.commonName) : null;
                               const ccsFieldKind = isAiParameter ? calculatedCcsFieldKind(unit.field.label) : null;
+                              // ค่า ถพ. มาทีหลังผล Sample: จอคำนวณ %AI ได้แต่ไม่เคยบันทึก → บันทึกค่าที่คำนวณให้ตรงกับจอ
+                              const calculatedAiText = aiFieldKind && calculatedAi?.[aiFieldKind] != null
+                                ? formatCalculatedAi(calculatedAi[aiFieldKind], { twoDecimals: aiFieldKind === 'ai' && aiReportsTwoDecimals(item.commonName) })
+                                : '';
+                              if (calculatedAiText && calculatedAiText !== String(srcValues[unit.key] ?? '') && !fieldDisabled) {
+                                queueMicrotask(() => onUnitChange(unit.key, calculatedAiText, { autoFilled: true }));
+                              }
                               // ช่วง Control จากตารางเกณฑ์ตามชื่อยา: ล็อกไม่ให้แก้ และไม่ขึ้น "กรอกโดย"
                               const fixedControl = [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].includes(unit.field.label) && !!controlRangeFor(aiSubstanceFromKey(unit.key) || item.commonName || '');
                               const calculatedCcs = ccsFieldKind ? calculateCcsFromValues(srcValues, aiSubstanceFromKey(unit.key)) : null;

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+﻿import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParameterItem } from "@/lib/api";
 import type { Petition, QCTestResult } from "@/types/petition.types";
@@ -629,6 +629,28 @@ describe("LabTestingDetailPage", () => {
       undefined,
       expect.any(Array),
     ));
+  });
+
+  // P-2612-0033: กรอก Sample ก่อน QC ใส่ ถพ. → %AI ถูกบันทึกว่าง แม้จอคำนวณได้ หน้าผล Lab จึงเป็น "-"
+  it("บันทึก %AI ที่คำนวณได้ เมื่อค่า ถพ. มาทีหลังผล Sample", async () => {
+    const base = { ...fixtures.petition.items[0], testItems: "Active Ingredient, ค่า ถพ." };
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: { ...fixtures.petition, items: [{ ...base, seq: 1, sendToQc: true, sendToLab: false }, { ...base, seq: 2, sendToQc: false, sendToLab: true }] },
+      parameters: [
+        ...fixtures.parameters,
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }] },
+      ],
+      results: [
+        { petitionId: "petition-1", itemSeq: 2, parameterId: "param-1", values: { "% Sample 1": "14.52", "% Sample 2": "14.52", "% Sample 3": "14.52", "%AI": "" } } as QCTestResult,
+        { petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "ค่าถพ.::abamectin": 1.066 }] } as QCTestResult,
+      ],
+    };
+
+    render(<LabTestingDetailPage />);
+
+    // 14.52 × 1.066
+    await waitFor(() => expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2, fieldLabel: "%AI::abamectin", value: "15.48" })), { timeout: 3000 });
   });
 
   // ตามที่เกิดกับคำร้อง P-2611-0068: รายการ 1 ส่ง QC (มีค่า ถพ.) รายการ 2 ส่ง Lab อย่างเดียว batch เดียวกัน
