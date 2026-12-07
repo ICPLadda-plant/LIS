@@ -958,12 +958,14 @@ export default function LabTestingDetailPage() {
       // เมื่อมีค่าแล้ว การแก้ไขต้องเป็นอิสระรายตัวอย่าง
       const currentValues = phase === 2 ? valuesPhase2 : values;
       const isBlank = (v: unknown) => v == null || String(v).trim() === '';
+      // ค่าก่อนแก้ของก้อนต้นทาง: ก้อนอื่นที่ยังเท่าค่านี้ = ได้ค่าไปจากก้อนนี้ (BufferedInput commit ระหว่างพิมพ์) → ตามค่าล่าสุดให้ทศนิยมครบ
+      const previous = currentValues[resultKey(item.seq, param._id!)]?.[fieldLabel];
       // ค่าที่หน้าเว็บเติมให้เอง (autoFilled) ไม่กระจายไปตัวอย่างอื่น — แต่ละก้อนเติมเอง และไม่ให้ทับช่องที่ผู้ใช้กดล้างค่าไว้
       const targets = isSharedDailyAiField(fieldLabel) && !options.autoFilled
         ? sameDrugItems.filter((candidate) => {
             if (candidate.seq === item.seq) return false;
             const existing = currentValues[resultKey(candidate.seq, param._id!)]?.[fieldLabel];
-            return isBlank(existing);
+            return isBlank(existing) || (!isBlank(newVal) && !isBlank(previous) && String(existing).trim() === String(previous).trim());
           })
         : [];
       const writes = [item, ...targets].map((target) => ({ item: target, key: resultKey(target.seq, param._id!) }));

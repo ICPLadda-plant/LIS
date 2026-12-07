@@ -12,7 +12,10 @@ const STANDARD_NO_LABEL = 'เลขที่ Standard';
 const DAILY_LABELS = ['ค่า Correlation coefficient ( r ) ที่ได้', 'Mid-level Standard Conc. (mg/mL)', 'CCS Conc. (mg/mL)', STANDARD_NO_LABEL, ...AREA_LABELS, 'Control Sample'];
 // ช่องที่ปุ่ม "ล้างค่า" ล้างได้ (ช่วง Control / เลขที่ Standard ไม่ล้าง)
 const CLEARABLE_LABELS = ['ค่า Correlation coefficient ( r ) ที่ได้', ...AREA_LABELS, 'Mid-level Standard Conc. (mg/mL)', 'CCS Conc. (mg/mL)', 'Control Sample'];
-const SUBSTANCE_ONLY = [STANDARD_NO_LABEL, ...AREA_LABELS, ...CONTROL_LABELS];
+// r เป็นค่าตามสาร (เหมือน Area Inj) — ไม่มีค่ารวม any ข้ามสาร
+const CORRELATION_LABEL = DAILY_LABELS[0];
+// mirror SUBSTANCE_ONLY_LABELS ฝั่ง client (DailyCalibrationPrefill.tsx): Mid-level / CCS ก็ตามสาร
+const SUBSTANCE_ONLY = [STANDARD_NO_LABEL, CORRELATION_LABEL, ...AREA_LABELS, DAILY_LABELS[1], DAILY_LABELS[2], ...CONTROL_LABELS];
 
 function bkkDayStart(now = new Date()) {
   const bkk = new Date(now.getTime() + 7 * 3600 * 1000);
@@ -78,4 +81,4 @@ function pickDailyCalibration(docs, clears = [], now = new Date()) {
   return out;
 }
 
-module.exports = { AREA_LABELS, CONTROL_LABELS, DAILY_LABELS, CLEARABLE_LABELS, bkkDayStart, drugKey, pickDailyCalibration };
+module.exports = { AREA_LABELS, CONTROL_LABELS, DAILY_LABELS, CLEARABLE_LABELS, SUBSTANCE_ONLY, bkkDayStart, drugKey, pickDailyCalibration };

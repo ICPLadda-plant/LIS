@@ -28,29 +28,47 @@ test('ค่าที่ระบบเติม (auto) ไม่นับเป
   assert.equal(out[R], undefined);
 });
 
+const X = { commonName: 'X 1%' };
+
 test('ใช้ค่าล่าสุดของวันนี้', () => {
   const out = pickDailyCalibration([
-    doc({ [R]: '0.9991' }, { [R]: { at: today(8) } }),
-    doc({ [R]: '0.9995' }, { [R]: { at: today(10) } }),
+    doc({ [R]: '0.9991' }, { [R]: { at: today(8) } }, X),
+    doc({ [R]: '0.9995' }, { [R]: { at: today(10) } }, X),
   ], [], NOW);
-  assert.equal(out[R].any, '0.9995');
+  assert.equal(out[R].bySubstance.x, '0.9995');
 });
 
 test('ล้างแล้วไม่เติมซ้ำ และ fallback ไปค่าล่าสุดของวันนี้ที่ไม่ถูกล้าง', () => {
-  const docs = [doc({ [R]: '0.9991' }, { [R]: { at: today(8) } }), doc({ [R]: '0.9995' }, { [R]: { at: today(10) } })];
-  const out = pickDailyCalibration(docs, [{ label: R, substance: '', value: '0.9995', clearedAt: today(11) }], NOW);
-  assert.equal(out[R].any, '0.9991');
+  const docs = [doc({ [R]: '0.9991' }, { [R]: { at: today(8) } }, X), doc({ [R]: '0.9995' }, { [R]: { at: today(10) } }, X)];
+  const out = pickDailyCalibration(docs, [{ label: R, substance: 'x', value: '0.9995', clearedAt: today(11) }], NOW);
+  assert.equal(out[R].bySubstance.x, '0.9991');
   const none = pickDailyCalibration(docs, [
-    { label: R, substance: '', value: '0.9995', clearedAt: today(11) },
-    { label: R, substance: '', value: '0.9991', clearedAt: today(11) },
+    { label: R, substance: 'x', value: '0.9995', clearedAt: today(11) },
+    { label: R, substance: 'x', value: '0.9991', clearedAt: today(11) },
   ], NOW);
-  assert.equal(none[R].any, undefined);
+  assert.equal(none[R].bySubstance.x, undefined);
 });
 
 test('ล้างแล้วกรอกค่าใหม่ (แม้ค่าเดิม) หลังเวลาล้าง ใช้ค่าใหม่', () => {
-  const docs = [doc({ [R]: '0.9995' }, { [R]: { at: today(12) } })];
-  const out = pickDailyCalibration(docs, [{ label: R, substance: '', value: '0.9995', clearedAt: today(11) }], NOW);
-  assert.equal(out[R].any, '0.9995');
+  const docs = [doc({ [R]: '0.9995' }, { [R]: { at: today(12) } }, X)];
+  const out = pickDailyCalibration(docs, [{ label: R, substance: 'x', value: '0.9995', clearedAt: today(11) }], NOW);
+  assert.equal(out[R].bySubstance.x, '0.9995');
+});
+
+test('r ตามสาร: ไม่มีค่ารวม any ข้ามสาร', () => {
+  const out = pickDailyCalibration([
+    doc({ [R]: '0.99990' }, { [R]: { at: today(9) } }, { commonName: 'ANILOFOS 30% EC' }),
+    doc({ [`${R}::CLOMAZONE`]: '0.99800' }, { [`${R}::CLOMAZONE`]: { at: today(10) } }),
+  ], [], NOW);
+  assert.equal(out[R].any, undefined);
+  assert.deepEqual(out[R].bySubstance, { anilofos: '0.99990', clomazone: '0.99800' });
+});
+
+test('ทศนิยม/ศูนย์ท้ายคงตามที่กรอก', () => {
+  const vals = { 'Area Inj.1': '12345.678', 'Mid-level Standard Conc. (mg/mL)': '0.5020', [CCS]: '0.5010', 'Control Sample': '98.50' };
+  const stamps = Object.fromEntries(Object.keys(vals).map((k) => [k, { at: today(9) }]));
+  const out = pickDailyCalibration([doc(vals, stamps, { commonName: 'ANILOFOS 30% EC' })], [], NOW);
+  for (const [k, v] of Object.entries(vals)) assert.equal(out[k].bySubstance.anilofos, v);
 });
 
 test('Area Inj แยกตามสาร ล้างของสารหนึ่งไม่กระทบอีกสาร', () => {

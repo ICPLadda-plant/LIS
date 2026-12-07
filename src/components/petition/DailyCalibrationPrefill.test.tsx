@@ -36,7 +36,7 @@ describe("DailyCalibrationPrefill", () => {
 
   it("กดล้างค่า: บันทึกค่าที่ล้างไป server และไม่เติมค่านั้นกลับให้ก้อนนี้/ก้อนที่เปิดใหม่", async () => {
     const k = "ค่า Correlation coefficient ( r ) ที่ได้";
-    apiMock.getDailyCalibration.mockResolvedValue({ [k]: { any: "0.99993", bySubstance: {} } });
+    apiMock.getDailyCalibration.mockResolvedValue({ [k]: { bySubstance: { clomazone: "0.99993" } } });
     const onChange = vi.fn();
     render(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "0.99993" }} onChange={onChange} commonName="CLOMAZONE 48% EC" storageKey="pet9:1:par" />);
     await new Promise((r) => setTimeout(r, 0));

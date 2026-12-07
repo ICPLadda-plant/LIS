@@ -7,7 +7,7 @@ import { aiSubstanceFromKey, drugNameKey, calculateAi, calculateCcsFromValues, c
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
 const CONTROL_LABELS_LIST = [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL];
 // Area Inj และ Control Sample ต่างกันตามสาร จึงใช้ค่าแรกของวันเฉพาะสารเดียวกันเท่านั้น
-const SUBSTANCE_ONLY_LABELS = [STANDARD_NO_LABEL, ...AREA_LABELS, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, ...CONTROL_LABELS_LIST];
+const SUBSTANCE_ONLY_LABELS = [STANDARD_NO_LABEL, CORRELATION_LABEL, ...AREA_LABELS, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, ...CONTROL_LABELS_LIST];
 export const DAILY_CALIBRATION_LABELS = [CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, ...AREA_LABELS, ...CONTROL_LABELS_LIST];
 
 type Props = {
@@ -80,6 +80,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   const filledRef = useRef(new Set<string>(storageKey ? loadCleared(storageKey) : []));
   // ค่าที่เห็นรอบก่อน: จดเฉพาะช่องที่ค่าเปลี่ยน ไม่ให้ค่าเก่าของก้อนอื่นทับค่าล่าสุด
   const seenRef = useRef<Record<string, string>>({});
+  // ค่าล่าสุดที่ก้อนนี้เติมให้เองต่อช่อง
+  const autoRef = useRef<Record<string, string>>({});
   const name = drugKey(commonName);
   const subOf = (key: string, isArea: boolean) => (aiSubstanceFromKey(key) ? drugKey(aiSubstanceFromKey(key)) : (isArea ? name : ""));
 
@@ -122,7 +124,10 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     const filled: string[] = [];
     keys.forEach((key) => {
       const base = baseLabel(key);
-      if (!DAILY_CALIBRATION_LABELS.includes(base) || String(values[key] ?? "").trim() || filledRef.current.has(key)) return;
+      const current = String(values[key] ?? "").trim();
+      // ช่องที่ก้อนนี้เติมให้แล้วและผู้ใช้ยังไม่แก้ ตามค่าล่าสุดของต้นทางได้ (ต้นทางบันทึกระหว่างพิมพ์ → ทศนิยมครบ)
+      const following = !!current && autoRef.current[key] === current;
+      if (!DAILY_CALIBRATION_LABELS.includes(base) || (current ? !following : filledRef.current.has(key))) return;
       const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
       let value: string | undefined;
       const bound = [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].indexOf(base);
@@ -139,8 +144,9 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
         // ค่าที่กรอกบนหน้านี้ใหม่กว่าค่าจากเซิร์ฟเวอร์ที่โหลดไว้ตอนเปิดหน้า
         value = (local.day === todayKey() ? pick(local.slots[base]) : undefined) ?? pick(server[base]);
       }
-      if (!value) return;
+      if (!value || value === current) return;
       filledRef.current.add(key);
+      autoRef.current[key] = value;
       next[key] = value;
       filled.push(key);
       onChange(key, value, AUTO);
