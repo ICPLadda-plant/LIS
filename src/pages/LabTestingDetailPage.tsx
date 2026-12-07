@@ -1327,6 +1327,21 @@ export default function LabTestingDetailPage() {
       matched.forEach((param) => {
         if (param.scope !== 'lab') return; // only validate Lab-owned params
         const k = resultKey(item.seq, param._id!);
+        const fields = visibleFields(param, phaseToCheck, item);
+        const isAiParameter = isAiParameterFields(param.valueFields ?? []);
+        const conditionContext = (itemValues: Record<string, unknown>): ConditionContext => ({
+          sameParam: itemValues,
+          otherParams: Object.fromEntries(matched
+            .filter((candidate) => candidate._id && candidate._id !== param._id)
+            .map((candidate) => [String(candidate._id), phaseValues[resultKey(item.seq, candidate._id!)] ?? {}])),
+        });
+        const densityEntries = matched.flatMap((candidate) => (
+          candidate._id && candidate._id !== param._id
+            ? entriesByKey[resultKey(item.seq, candidate._id)] ?? []
+            : []
+        ));
+        const hasSgParam = !isForcedWwReportingItem(item)
+          && (hasSpecificGravityParam(matched) || isWaterFormulationItem(item));
         // multiEntry params validate each existing entry; otherwise the flat dict.
         // (For multiEntry we only consider phase 1 — multiEntry + phases don't combine.)
         const valueObjs: { values: Record<string, unknown>; suffix: string }[] =
@@ -1336,7 +1351,7 @@ export default function LabTestingDetailPage() {
                 suffix: ` (รายการที่ ${i + 1})`,
               }))
             : [{ values: phaseValues[k] ?? {}, suffix: '' }];
-        visibleFields(param, phaseToCheck, item).forEach((field) => {
+        fields.forEach((field) => {
           if (field.type === 'reference') return; // reference fields are auto-resolved
           const assignedSubstanceKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
           expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, isAiParameterFields(param.valueFields ?? []))
@@ -1355,7 +1370,23 @@ export default function LabTestingDetailPage() {
                 }
                 return;
               }
-              if (unit.field.required && (val == null || String(val).trim() === '')) {
+              const substance = aiSubstanceFromKey(unit.key);
+              const aiKind = isAiParameter ? calculatedAiFieldKind(unit.field.label) : null;
+              const ccsKind = isAiParameter ? calculatedCcsFieldKind(unit.field.label) : null;
+              const calculatedValue = aiKind
+                ? calculateAi(
+                    itemValues,
+                    aiDensity(itemValues, conditionContext(itemValues), substance, densityEntries, hasSgParam),
+                    substance,
+                    item.commonName,
+                  )[aiKind]
+                : ccsKind
+                  ? calculateCcsFromValues(itemValues, substance)[ccsKind]
+                  : [CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].includes(unit.field.label)
+                    ? controlRangeFor(substance || item.commonName || '')
+                    : null;
+              const hasCalculatedValue = calculatedValue != null && String(calculatedValue).trim() !== '';
+              if (unit.field.required && (val == null || String(val).trim() === '') && !hasCalculatedValue) {
                 missing.push(`รายการ ${item.seq} › ${param.name} › ${unit.field.label}${suffix}`);
                 return;
               }

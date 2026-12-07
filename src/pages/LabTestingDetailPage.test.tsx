@@ -220,6 +220,11 @@ describe("LabTestingDetailPage", () => {
     mockState.includeActivePetitionInWorklist = false;
     mockSaveQCResult.mockReset();
     mockSaveQCResult.mockResolvedValue({});
+    mockCompletePetitionTrack.mockReset();
+    mockCompletePetitionTrack.mockResolvedValue({
+      ...fixtures.petition,
+      labCompletedAt: "2026-07-13T03:00:00.000Z",
+    });
   });
 
   it("ให้ admin กรอกผลของรายการที่มอบหมายให้ผู้อื่นได้", async () => {
@@ -569,6 +574,61 @@ describe("LabTestingDetailPage", () => {
     await waitFor(() => {
       expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ fieldLabel: "%AI::abamectin" }));
     }, { timeout: 2000 });
+  });
+
+  it("enables final save for legacy results without persisted calculated fields", async () => {
+    const requiredCalculatedFields = [
+      "Area Average", "Area %RSD", "% Difference", "CCS Result",
+      "% Sample Average", "% Sample %RSD", "%AI",
+    ];
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        items: fixtures.petition.items.map((item) => ({
+          ...item,
+          testItems: "Active Ingredient, ค่า ถพ.",
+          sgConfirmedAt: "2026-07-13T02:00:00.000Z",
+        })),
+      },
+      parameters: [
+        {
+          ...fixtures.parameters[0],
+          valueFields: requiredCalculatedFields.map((label) => ({ label, type: "number" as const, required: true })),
+        },
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }] },
+      ],
+      results: [
+        {
+          petitionId: "petition-1",
+          itemSeq: 1,
+          parameterId: "param-1",
+          values: {
+            "Area Inj.1::abamectin": "3.545",
+            "Area Inj.2::abamectin": "3.545",
+            "Area Inj.3::abamectin": "3.545",
+            "% Sample 1::abamectin": "69.0548",
+            "% Sample 2::abamectin": "67.0587",
+            "% Sample 3::abamectin": "70.0587",
+            "Mid-level Standard Conc. (mg/mL)": "1",
+            "CCS Conc. (mg/mL)": "1.01",
+          },
+        } as QCTestResult,
+        { petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "ค่าถพ.::abamectin": 1.005 }] } as QCTestResult,
+      ],
+    };
+
+    render(<LabTestingDetailPage />);
+
+    expect(await screen.findByDisplayValue("69.07")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
+    await waitFor(() => expect(mockCompletePetitionTrack).toHaveBeenCalledWith(
+      "petition-1",
+      "lab",
+      expect.any(String),
+      undefined,
+      expect.any(Array),
+    ));
   });
 
   // ตามที่เกิดกับคำร้อง P-2611-0068: รายการ 1 ส่ง QC (มีค่า ถพ.) รายการ 2 ส่ง Lab อย่างเดียว batch เดียวกัน
