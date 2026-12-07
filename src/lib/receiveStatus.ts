@@ -142,10 +142,26 @@ export function labAssignBoardStatusBadge(
  * ต่างจาก petitionStatusBadge (สถานะรวมทั้งใบ เช่น "QC ตรวจครบ · รอส่วนอื่น") — หน้า QC
  * ควรเห็นเฉพาะความคืบหน้าของ track QC เอง ก่อน QC รับให้โชว์ "รอรับ" เสมอ
  */
+/**
+ * การ์ด QC 1 ใบนำส่ง (card จาก splitPetitionByQcSlip) ถือว่าเสร็จเมื่อคำร้องปิด QC ทั้งหมด
+ * หรือทุกรายการของการ์ดนี้อยู่ในใบนำส่งที่บันทึกแล้ว (qcCompletedSlips) — ไม่ต้องรอใบอื่นใน Petition เดียวกัน
+ */
+export function isQcCardSaved(p: {
+  qcCompletedAt?: string | null;
+  qcCompletedSlips?: Array<{ itemSeqs?: number[] }>;
+  items?: Array<{ seq: number; sendToQc?: boolean }>;
+}): boolean {
+  if (p.qcCompletedAt) return true;
+  const saved = new Set((p.qcCompletedSlips ?? []).flatMap((s) => s.itemSeqs ?? []).map(Number));
+  const items = (p.items ?? []).filter((item) => item.sendToQc !== false);
+  return items.length > 0 && items.every((item) => saved.has(Number(item.seq)));
+}
+
 export function qcTrackStatusBadge(p: ReceiveFields & { status: PetitionStatus }): StatusBadge {
   if (!qcReceivedAt(p) && !qcWorkReceived(p)) return waitingReceiveBadge(p, 'qc');
   if (['success', 'approved', 'rejected'].includes(p.status)) return statusBadge(p.status);
   const qcSlips = (p as { qcCompletedSlips?: Array<{ slip?: string }> }).qcCompletedSlips;
+  if (!p.qcCompletedAt && isQcCardSaved(p as Parameters<typeof isQcCardSaved>[0])) return toneBadge('success', 'บันทึกผล QC แล้ว');
   if (!p.qcCompletedAt && qcSlips?.length) return toneBadge('warning', `บันทึกแล้ว ${qcSlips.map((s) => s.slip).join(', ')} · รอใบนำส่งที่เหลือ`);
   if (p.status === 'deliveringQC') return statusBadge('pendingReview');
   if (p.qcCompletedAt) return toneBadge('warning', 'รอ Final Result');
@@ -187,13 +203,14 @@ export function qcTrackStatusSteps(petition: Petition): PetitionStatusStep[] {
   const closed = isClosedStatus(petition.status);
   // รับทีละใบนำส่ง: รับบางป้ายแล้วนับว่ารับตัวอย่างแล้ว
   const received = qcWorkReceived(petition);
+  const recorded = isQcCardSaved(petition) || closed;
   const steps: PetitionStatusStep[] = petition.status === 'deliveringQC' && !received
     ? [{ key: 'delivering', label: 'กำลังส่งตัวอย่าง', done: false }]
     : [];
   steps.push(
     { key: 'received', label: 'รับตัวอย่าง', done: received || closed },
-    { key: 'qc', label: 'QC กำลังวิเคราะห์', done: !!petition.qcCompletedAt || closed },
-    { key: 'qc-recorded', label: 'บันทึกผลแล้ว', done: !!petition.qcCompletedAt || closed },
+    { key: 'qc', label: 'QC กำลังวิเคราะห์', done: recorded },
+    { key: 'qc-recorded', label: 'บันทึกผลแล้ว', done: recorded },
     { key: 'qc-approval', label: 'ออก Final Result', done: petition.status === 'approved' },
   );
   return withCurrentStep(steps);

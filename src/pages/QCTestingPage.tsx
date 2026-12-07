@@ -65,8 +65,10 @@ function dateFromKey(key: string): Date | undefined {
  *   เสร็จแล้ว → วันที่ QC บันทึกผลเสร็จ
  *   รอทำ     → วันที่ QC รับตัวอย่าง (ถ้ายังไม่รับ ใช้วันที่ส่งตัวอย่าง/วันที่สร้างคำร้อง)
  */
-function qcFilterDateKey(p: Petition): string | null {
+function qcFilterDateKey(p: SendDayPetition): string | null {
   if (p.qcCompletedAt) return localDateKey(p.qcCompletedAt);
+  const slipAt = (p.qcCompletedSlips ?? []).find((s) => s.key === (p.qcSlipKey ?? ''))?.completedAt;
+  if (slipAt) return localDateKey(slipAt);
   return localDateKey(qcReceivedAt(p) ?? p.sampleSentAt ?? p.createdAt);
 }
 
@@ -150,8 +152,8 @@ export default function QCTestingPage() {
   const datedPetitions = selectedDate
     ? petitions.filter((p) => qcFilterDateKey(p) === selectedDate)
     : petitions;
-  const donePetitions = datedPetitions.filter((p) => !!p.qcCompletedAt);
-  const waitingPetitions = datedPetitions.filter((p) => !p.qcCompletedAt);
+  const donePetitions = datedPetitions.filter((p) => isQcCardSaved(p));
+  const waitingPetitions = datedPetitions.filter((p) => !isQcCardSaved(p));
   const shownPetitions = tab === 'done' ? donePetitions : waitingPetitions;
   // ponytail: ยังไม่มีวันนัดส่งตัวอย่าง จึงใช้วันครบกำหนดเฟส 2 แทน; ถ้า backend มีวันนัดส่งให้เปลี่ยนมาใช้ฟิลด์นั้น
   const tomorrowKey = localDateKey(new Date(Date.now() + 86_400_000));
@@ -224,7 +226,7 @@ export default function QCTestingPage() {
       card: 'body',
       hideOnTablet: true,
       metaText: (p) => {
-        const names = (p.items ?? []).map((it) => it.commonName || '-');
+        const names = (p.items ?? []).map((it) => (it.batchNo ? `${it.commonName || '-'} (${it.batchNo})` : it.commonName || '-'));
         return names.length > 0 ? names.join(', ') : null;
       },
       cell: (p) => {
