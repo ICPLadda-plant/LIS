@@ -114,10 +114,39 @@ test('update: แก้วันส่ง/ปริมาณ/หมายเห�
   assert.deepEqual(items[2].labelQuantities, ['200 g']);
   assert.equal(items[2].note, 'ใหม่ | Item: X');
   assert.deepEqual(items[0], makePetition().items[0]);
-  const bad = await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P410/69', batchNo: 'X' });
+  const bad = await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P410/69', sendToLab: true });
   assert.equal(bad.res.statusCode, 400);
   assert.equal(bad.res.body.error.code, 'field_not_editable');
   assert.equal((await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P409/69', remark: 'x' })).res.body.error.code, 'label_received');
+});
+
+test('update: วันเก็บ/วันผลิต/หน่วย/ส่วนตัวอย่าง/Batch — เลขใบเดิมคงและหาใบเจอ, audit ระบุ field', async () => {
+  const { res, calls } = await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P410/69', collectDate: '2026-11-29', productionDate: '2026-11-28', unit: 'cc', samplePart: 'ล่าง', batchNo: '155B' });
+  assert.equal(res.statusCode, 200);
+  const set = calls.update.update.$set;
+  assert.deepEqual([set.items[2].collectDate, set.items[2].productionDate, set.items[2].batchNo, set.items[2].part], ['2026-11-29', '2026-11-28', '155B', 'ล่าง']);
+  assert.deepEqual(set.items[2].labelQuantities, ['100 CC']);
+  assert.deepEqual(set['sampleLabelNumbers.groups'][1], { key: '155B|ล่าง', qc: 'P410' });
+  const p410 = res.body.labels.find((l) => l.label_no === 'P410/69');
+  assert.deepEqual([p410.status, p410.batch_no], ['not_received', '155B']);
+  assert.match(calls.audit.note, /วันเก็บตัวอย่าง 2026-11-29.*Batch 155B/);
+  assert.deepEqual(calls.audit.metadata.fields, ['collectDate', 'productionDate', 'unit', 'samplePart', 'batchNo']);
+});
+
+test('update field ใหม่: validate และ 409 ใบรับแล้ว/ยกเลิก/key ชน', async () => {
+  const code = async (body, p) => (await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P410/69', ...body }, p)).res.body.error?.code;
+  assert.equal(await code({ productionDate: '2026-02-30' }), 'bad_request');
+  assert.equal(await code({ collectDate: '29/11/2026' }), 'bad_request');
+  assert.equal(await code({ unit: 'KG' }), 'bad_request');
+  assert.equal(await code({ batchNo: ' ' }), 'bad_request');
+  assert.equal(await code({ batchNo: '154' }), 'label_key_exists');
+  assert.equal((await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P409/69', batchNo: 'X' })).res.body.error.code, 'label_received');
+  const cancelled = makePetition({ cancelledLabels: [{ key: '155|', side: 'qc', labelNo: 'P410' }], sampleLabelNumbers: { year: 2569, groups: [{ key: '154|', qc: 'P409', lab: 'L202' }, { key: '155|' }] } });
+  assert.equal(await code({ collectDate: '2026-11-29' }, cancelled), 'label_cancelled');
+  const shared = makePetition({ sampleLabelNumbers: { year: 2569, groups: [{ key: '154|', qc: 'P409', lab: 'L202' }, { key: '155|', qc: 'P410', lab: 'L210' }] },
+    items: [...makePetition().items, { seq: 4, batchNo: '155', sampleName: 'A', sendToQc: false, sendToLab: true, labelQuantitySides: ['lab'] }] });
+  assert.equal(await code({ batchNo: '155B' }, shared), 'label_shared');
+  assert.equal((await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P410/69', collectDate: '2026-11-29' }, shared)).res.statusCode, 200);
 });
 
 test('409 conflict เมื่อ __v เปลี่ยนระหว่างทาง ไม่ log ไม่ sync', async () => {

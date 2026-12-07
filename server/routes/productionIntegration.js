@@ -374,35 +374,69 @@ router.post('/petitions/:petitionNo/labels/change-side', async (req, res) => {
   }
 });
 
-const EDITABLE = ['requestNo', 'labelNo', 'sendDate', 'quantity', 'remark', 'updatedBy'];
+const FIELDS = { sendDate: 'วันส่ง', quantity: 'ปริมาณ', remark: 'หมายเหตุ', collectDate: 'วันเก็บตัวอย่าง', productionDate: 'วันผลิต', unit: 'หน่วย', samplePart: 'ส่วนตัวอย่าง', batchNo: 'Batch' };
+const EDITABLE = ['requestNo', 'labelNo', 'updatedBy', ...Object.keys(FIELDS)];
+const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
 router.post('/petitions/:petitionNo/labels/update', async (req, res) => {
   try {
     const extra = Object.keys(req.body || {}).filter((key) => !EDITABLE.includes(key));
-    if (extra.length) return fail(res, 400, 'field_not_editable', `แก้ไขไม่ได้: ${extra.join(', ')} (แก้ได้เฉพาะวันส่ง ปริมาณ หมายเหตุ)`);
-    const { sendDate, quantity, remark } = req.body;
-    if (sendDate === undefined && quantity === undefined && remark === undefined) return fail(res, 400, 'bad_request', 'ไม่มีข้อมูลที่จะแก้ไข');
+    if (extra.length) return fail(res, 400, 'field_not_editable', `แก้ไขไม่ได้: ${extra.join(', ')}`);
+    const body = Object.fromEntries(Object.keys(FIELDS).filter((k) => req.body[k] !== undefined).map((k) => [k, String(req.body[k] ?? '').trim()]));
+    if (!Object.keys(body).length) return fail(res, 400, 'bad_request', 'ไม่มีข้อมูลที่จะแก้ไข');
+    const { sendDate, quantity, remark, collectDate, productionDate, unit, samplePart, batchNo } = body;
+    for (const k of ['sendDate', 'collectDate', 'productionDate']) {
+      if (body[k] !== undefined && body[k] !== '' && !isDate(body[k])) return fail(res, 400, 'bad_request', `${FIELDS[k]}ต้องเป็น YYYY-MM-DD`);
+    }
+    if (unit !== undefined && !['G', 'CC'].includes(unit.toUpperCase())) return fail(res, 400, 'bad_request', 'หน่วยต้องเป็น G หรือ CC');
+    if (batchNo === '') return fail(res, 400, 'bad_request', 'Batch ห้ามว่าง');
     const ctx = await loadLabel(req, res, 'updatedBy');
     if (!ctx) return;
     const { petition, label, actor } = ctx;
-    const changes = [];
-    if (sendDate !== undefined) changes.push(`วันส่ง ${String(sendDate).trim() || '-'}`);
-    if (quantity !== undefined) changes.push(`ปริมาณ ${String(quantity).trim() || '-'}`);
-    if (remark !== undefined) changes.push(`หมายเหตุ ${String(remark).trim() || '-'}`);
+    const changes = Object.entries(body).map(([k, v]) => `${FIELDS[k]} ${v || '-'}`);
+    const inLabel = (item) => sampleLabelGroupKey(item) === label.key && itemSendsTo(item, label.side);
+    // Batch/ส่วนตัวอย่างเป็นส่วนของ key ใบนำส่ง: เปลี่ยนได้เมื่อทุกรายการของ key อยู่ในใบนี้ แล้วย้าย key ทุกที่ให้เลขใบเดิมคงอยู่
+    let newKey = null;
+    if (batchNo !== undefined || samplePart !== undefined) {
+      const sample = (petition.items || []).find(inLabel) || {};
+      newKey = sampleLabelGroupKey({ ...sample, batchNo: batchNo ?? sample.batchNo, part: samplePart !== undefined ? samplePart : sample.part });
+      if (newKey === label.key) newKey = null;
+      else if ((petition.items || []).some((item) => sampleLabelGroupKey(item) === label.key && !inLabel(item))) {
+        return fail(res, 409, 'label_shared', `ใบนำส่ง ${label.label_no} ใช้ Batch/ส่วนตัวอย่างร่วมกับใบอื่น แก้ Batch/ส่วนตัวอย่างไม่ได้ (ยกเลิกแล้วสร้างใหม่แทน)`);
+      } else if ((petition.sampleLabelNumbers?.groups || []).some((g) => g.key === newKey) || (petition.items || []).some((item) => sampleLabelGroupKey(item) === newKey)) {
+        return fail(res, 409, 'label_key_exists', `Batch/ส่วนตัวอย่างใหม่ซ้ำกับรายการอื่นในคำขอนี้`);
+      }
+    }
     const items = (petition.items || []).map((item) => {
-      if (sampleLabelGroupKey(item) !== label.key || !itemSendsTo(item, label.side)) return item;
+      if (!inLabel(item)) return item;
       const next = { ...item };
-      if (sendDate !== undefined) next.labelSampledDate = String(sendDate).trim();
+      if (sendDate !== undefined) next.labelSampledDate = sendDate;
+      if (collectDate !== undefined) next.collectDate = collectDate || undefined;
+      if (productionDate !== undefined) next.productionDate = productionDate || null;
+      if (batchNo !== undefined) next.batchNo = batchNo;
+      if (samplePart !== undefined) next.part = samplePart.replace(/\s+/g, ' ') || undefined;
+      // หน่วยไม่มี field แยก — อยู่ท้ายปริมาณบนป้าย (เช่น "100 G")
+      if (unit !== undefined && quantity === undefined) {
+        const sides = item.labelQuantitySides || [];
+        next.labelQuantities = (item.labelQuantities || []).map((q, i) => (!sides.length || sides[i] === label.side ? String(q).replace(/\s*[A-Za-z]+\s*$/, '') + ` ${unit.toUpperCase()}` : q));
+        next.labelQuantity = next.labelQuantities.join(', ');
+      }
       // ponytail: ปริมาณใช้กับทุกชิ้นของรายการในใบนั้น — ถ้ารายการเดียวมีหลายชิ้นต่างปริมาณ ค่อยรับเป็นรายชิ้น
       if (quantity !== undefined) {
-        const q = String(quantity).trim();
+        const q = quantity;
         const sides = item.labelQuantitySides || [];
         next.labelQuantities = (item.labelQuantities?.length ? item.labelQuantities : [q]).map((old, i) => (!sides.length || sides[i] === label.side ? q : old));
         next.labelQuantity = next.labelQuantities.join(', ');
       }
-      if (remark !== undefined) next.note = replaceProductionNote(item.note, String(remark).trim());
+      if (remark !== undefined) next.note = replaceProductionNote(item.note, remark);
       return next;
     });
-    const saved = await saveLabelChange(petition, { items }, { actor, note: `Production แก้ใบนำส่ง ${label.label_no}: ${changes.join(', ')}`, metadata: { type: 'labelUpdated', labelNo: label.label_no, key: label.key, side: label.side, sendDate, quantity, remark } });
+    const update = { items };
+    if (newKey) {
+      const rekey = (list) => (list ? list.map((e) => (e.key === label.key ? { ...e, key: newKey } : e)) : list);
+      update['sampleLabelNumbers.groups'] = rekey(petition.sampleLabelNumbers?.groups || []);
+      for (const f of ['labelReceipts', 'cancelledLabels', 'labelDeliveries']) if (petition[f]) update[f] = rekey(petition[f]);
+    }
+    const saved = await saveLabelChange(petition, update, { actor, note: `Production แก้ใบนำส่ง ${label.label_no}: ${changes.join(', ')}`, metadata: { type: 'labelUpdated', labelNo: label.label_no, key: label.key, ...(newKey ? { newKey } : {}), side: label.side, fields: Object.keys(body), ...body } });
     if (!saved) return fail(res, 409, 'conflict', 'คำขอเปลี่ยนแปลงแล้ว กรุณาลองใหม่');
     res.json({ ok: true, labelNo: label.label_no, labels: labelStatuses(saved.toObject()) });
   } catch (err) {
