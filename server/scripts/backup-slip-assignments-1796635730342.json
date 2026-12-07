@@ -1,0 +1,381 @@
+[
+  {
+    "_id": "6b0fc455bb9f03886e397487",
+    "petitionNo": "P-2612-0018",
+    "dept": "production",
+    "routeTargets": [],
+    "sampleLabelNumbers": {
+      "qc": "P382",
+      "lab": "L188",
+      "year": 2569,
+      "groups": [
+        {
+          "key": "26S-CAH3+FNB3-151|",
+          "qc": "P382",
+          "lab": "L188"
+        },
+        {
+          "key": "26S-CAH3+FNB3-152|",
+          "qc": "P383",
+          "lab": "L189"
+        }
+      ]
+    },
+    "status": "inProgress",
+    "priority": 0,
+    "labRecheckCount": 0,
+    "labEditSession": null,
+    "conclusion": null,
+    "submittedBy": {
+      "employeeId": "11629",
+      "name": "น.ส.วรรณนภา  นราแก้ว",
+      "email": "wannapa.n@icpladda.com",
+      "department": "ผลิต 5",
+      "submittedAt": "2026-12-02T07:10:13.197Z"
+    },
+    "sampledBy": {
+      "employeeId": "2",
+      "name": "นายอติภัทร จารุณ (โนอา)"
+    },
+    "items": [
+      {
+        "seq": 1,
+        "sampleName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "commonName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "batchNo": "26S-CAH3+FNB3-151",
+        "lotNo": "26S-CAH3+FNB3-151",
+        "productionDate": "2026-12-03",
+        "submissionNo": "P-2612-0018",
+        "packageUnit": "นาแดน 6 จี",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": true,
+        "sendToQc": true,
+        "note": "ส่งวิเคราะห์ต่อเนื่อง 5 แบช (4) | Item: RS-CAH3-FNB3 | MF: MF26120071 | Priority: normal",
+        "sampleQuantity": 2,
+        "labelQuantity": "300 G, 500 G",
+        "labelQuantities": [
+          "300 G",
+          "500 G"
+        ],
+        "labelQuantitySides": [
+          "qc",
+          "lab"
+        ],
+        "lineRef": "manual:MF26120071:1796195269407:0:0.6691178807184663",
+        "labelSampledDate": "2026-12-03",
+        "collectDate": "2026-12-03",
+        "itemNo": "RS-CAH3-FNB3",
+        "sampleIdAt": "2026-12-03T04:53:53.016Z",
+        "sampleId": "3658"
+      },
+      {
+        "seq": 2,
+        "sampleName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "commonName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "batchNo": "26S-CAH3+FNB3-152",
+        "lotNo": "26S-CAH3+FNB3-152",
+        "productionDate": "2026-12-03",
+        "submissionNo": "P-2612-0018",
+        "packageUnit": "นาแดน 6 จี",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": false,
+        "sendToQc": true,
+        "note": "ส่งวิเคราะห์ต่อเนื่อง 5 แบช (5) | Item: RS-CAH3-FNB3 | MF: MF26120071 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "300 G",
+        "labelQuantities": [
+          "300 G"
+        ],
+        "labelQuantitySides": [
+          "qc"
+        ],
+        "lineRef": "manual:MF26120071:1796195269407:1:0.33543191843920483",
+        "labelSampledDate": "2026-12-03",
+        "collectDate": "2026-12-03",
+        "itemNo": "RS-CAH3-FNB3"
+      },
+      {
+        "seq": 3,
+        "sampleName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "commonName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "batchNo": "26S-CAH3+FNB3-152",
+        "lotNo": "26S-CAH3+FNB3-152",
+        "productionDate": "2026-12-03",
+        "submissionNo": "P-2612-0018",
+        "packageUnit": "นาแดน 6 จี",
+        "testUnit": "",
+        "testItems": "",
+        "sendToLab": true,
+        "sendToQc": false,
+        "note": "ส่งวิเคราะห์ต่อเนื่อง 5 แบช (5) | Item: RS-CAH3-FNB3 | MF: MF26120071 | Priority: normal",
+        "sampleQuantity": 1,
+        "labelQuantity": "500 G",
+        "labelQuantities": [
+          "500 G"
+        ],
+        "labelQuantitySides": [
+          "lab"
+        ],
+        "lineRef": "manual:MF26120071:1796195269407:2:0.8246833242556854",
+        "labelSampledDate": "2026-12-04",
+        "collectDate": "2026-12-03",
+        "itemNo": "RS-CAH3-FNB3",
+        "sampleIdAt": "2026-12-04T03:44:18.833Z",
+        "sampleId": "3663"
+      }
+    ],
+    "cause": "",
+    "adminOnly": false,
+    "labExpected": {
+      "startedAt": "2026-12-03T04:54:17.662Z",
+      "at": "2026-12-03T08:54:17.662Z",
+      "minutes": 240,
+      "estimated": true,
+      "basis": [
+        {
+          "code": "LD-033",
+          "name": "HPLC 1260 3",
+          "minutes": 240,
+          "source": "default",
+          "standardTimeId": "",
+          "estimatedSource": ""
+        },
+        {
+          "code": "LD-043",
+          "name": "GC 8850",
+          "minutes": 240,
+          "source": "default",
+          "standardTimeId": "",
+          "estimatedSource": ""
+        },
+        {
+          "code": "LD-004",
+          "name": "GC 8890",
+          "minutes": 240,
+          "source": "default",
+          "standardTimeId": "",
+          "estimatedSource": ""
+        },
+        {
+          "code": "LD-049",
+          "name": "HPLC 1260 Infinity III 6",
+          "minutes": 240,
+          "source": "default",
+          "standardTimeId": "",
+          "estimatedSource": ""
+        }
+      ]
+    },
+    "prodOrderNos": [
+      "MF26120071"
+    ],
+    "productionWorkflow": {
+      "requestNo": "SA26120207100311",
+      "requesterEmail": "wannapa.n@icpladda.com",
+      "lisPetitionNo": "P-2612-0018",
+      "petitionNo": "P-2612-0018",
+      "lisStatus": "analyzing",
+      "lisSent": true,
+      "sentAt": "2026-12-02T07:10:13.193Z",
+      "lastSyncAt": "2026-12-07T08:57:34.210Z",
+      "lastSyncKey": "analyzing||77e75c1b9e8d"
+    },
+    "currentPhase": 1,
+    "phase2UnlockedAt": null,
+    "phase2DueAt": null,
+    "phase2TriggeredBy": null,
+    "revisionOf": null,
+    "approvedAt": null,
+    "rejectedAt": null,
+    "deletedAt": null,
+    "deletedBy": "",
+    "reviewHistory": [
+      {
+        "action": "lab-approve",
+        "reviewedBy": "นางสาวนุชจรินทร์ ดวงเนตร",
+        "reviewedAt": "2026-12-04T07:36:49.418Z",
+        "note": "ใบนำส่ง L188/69",
+        "specificGravities": []
+      }
+    ],
+    "substanceAssignments": [
+      {
+        "groupKey": "cartap hydrochloride 3% + fenobucarb 3% gr||cartap hydrochloride 3% + fenobucarb 3% gr@@2026-12-03$$0",
+        "employeeId": "11408",
+        "name": "นายนคร อ่อนคง",
+        "department": "Lab/วิเคราะห์",
+        "position": "หัวหน้าปฎิบัติการ",
+        "assignedAt": "2026-12-03T03:04:09.901Z",
+        "assignedBy": "พรหมพิริยะ ทองรุ่งรัตนกุล"
+      },
+      {
+        "groupKey": "cartap hydrochloride 3% + fenobucarb 3% gr||cartap hydrochloride 3% + fenobucarb 3% gr@@2026-12-03$$1",
+        "employeeId": "11408",
+        "name": "นายนคร อ่อนคง",
+        "department": "Lab/วิเคราะห์",
+        "position": "หัวหน้าปฎิบัติการ",
+        "assignedAt": "2026-12-03T03:04:17.539Z",
+        "assignedBy": "พรหมพิริยะ ทองรุ่งรัตนกุล"
+      },
+      {
+        "groupKey": "cartap hydrochloride 3% + fenobucarb 3% gr||cartap hydrochloride 3% + fenobucarb 3% gr@@2026-12-04$$0",
+        "employeeId": "11431",
+        "name": "นางสาวนุชจรินทร์ ดวงเนตร",
+        "department": "Lab/วิเคราะห์",
+        "position": "เจ้าหน้าที่",
+        "assignedAt": "2026-12-03T09:52:24.005Z",
+        "assignedBy": "นางสาวนุชจรินทร์ ดวงเนตร",
+        "acceptedAt": "2026-12-04T06:30:56.085Z",
+        "completedAt": "2026-12-07T09:00:15.632Z",
+        "completedBy": "นางสาวนุชจรินทร์ ดวงเนตร"
+      },
+      {
+        "groupKey": "cartap hydrochloride 3% + fenobucarb 3% gr||cartap hydrochloride 3% + fenobucarb 3% gr@@2026-12-04$$1",
+        "employeeId": "11431",
+        "name": "นางสาวนุชจรินทร์ ดวงเนตร",
+        "department": "Lab/วิเคราะห์",
+        "position": "เจ้าหน้าที่",
+        "assignedAt": "2026-12-07T02:03:21.023Z",
+        "assignedBy": "พรหมพิริยะ ทองรุ่งรัตนกุล",
+        "acceptedAt": "2026-12-07T08:57:32.089Z",
+        "completedAt": "2026-12-07T09:00:15.632Z",
+        "completedBy": "นางสาวนุชจรินทร์ ดวงเนตร"
+      }
+    ],
+    "assignedMachines": [
+      {
+        "machineId": "6a16590c7f6c6274325c6c01",
+        "code": "LD-033",
+        "name": "HPLC 1260 3",
+        "location": "ห้องวิเคราะห์สาร",
+        "sampleName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "commonName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR"
+      },
+      {
+        "machineId": "6a16590c7f6c6274325c6c0b",
+        "code": "LD-043",
+        "name": "GC 8850",
+        "location": "ห้องวิเคราะห์สาร",
+        "sampleName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "commonName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR"
+      },
+      {
+        "machineId": "6a16590c7f6c6274325c6be4",
+        "code": "LD-004",
+        "name": "GC 8890",
+        "location": "ห้องวิเคราะห์สาร",
+        "sampleName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "commonName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR"
+      },
+      {
+        "machineId": "6b01152f170dc785065fdf88",
+        "code": "LD-049",
+        "name": "HPLC 1260 Infinity III 6",
+        "location": "ห้องวิเคราะห์สาร",
+        "sampleName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR",
+        "commonName": "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR"
+      }
+    ],
+    "additionalSampleRequests": [],
+    "itemApprovals": [],
+    "createdAt": "2026-12-02T07:10:13.202Z",
+    "updatedAt": "2026-12-07T09:00:15.639Z",
+    "__v": 29,
+    "assignedTo": {
+      "employeeId": "11408",
+      "name": "นายนคร อ่อนคง",
+      "department": "Lab/วิเคราะห์",
+      "position": "หัวหน้าปฎิบัติการ",
+      "assignedAt": "2026-12-03T03:04:09.901Z",
+      "assignedBy": "พรหมพิริยะ ทองรุ่งรัตนกุล",
+      "acceptedAt": "2026-12-03T04:54:17.662Z",
+      "acceptedBy": "นายนคร อ่อนคง"
+    },
+    "deliveredBy": {
+      "employeeId": "2",
+      "name": "นายอติภัทร จารุณ (โนอา)"
+    },
+    "labelDeliveries": [
+      {
+        "key": "26S-CAH3+FNB3-151|",
+        "sentAt": "2026-12-03T04:42:47.475Z",
+        "sentBy": "system",
+        "deliveredBy": "นายอติภัทร จารุณ (โนอา)"
+      },
+      {
+        "key": "26S-CAH3+FNB3-152|",
+        "sentAt": "2026-12-03T09:15:02.016Z",
+        "sentBy": "system",
+        "deliveredBy": "นายอติภัทร จารุณ (โนอา)"
+      }
+    ],
+    "labAgreementReview": {
+      "personnel": "able",
+      "personnelAbleReasons": [
+        "trained"
+      ],
+      "workload": "normal",
+      "subcontractor": "none",
+      "acceptable": true,
+      "reviewedBy": "นางสาวนุชจรินทร์ ดวงเนตร",
+      "reviewedAt": "2026-12-03T04:53:52.782Z"
+    },
+    "labelReceipts": [
+      {
+        "key": "26S-CAH3+FNB3-151|",
+        "side": "lab",
+        "receivedAt": "2026-12-03T04:53:52.904Z",
+        "receivedBy": "นางสาวนุชจรินทร์ ดวงเนตร"
+      },
+      {
+        "key": "26S-CAH3+FNB3-151|",
+        "side": "qc",
+        "receivedAt": "2026-12-03T09:12:01.191Z",
+        "receivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์"
+      },
+      {
+        "key": "26S-CAH3+FNB3-152|",
+        "side": "qc",
+        "receivedAt": "2026-12-04T01:23:55.913Z",
+        "receivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์"
+      },
+      {
+        "key": "26S-CAH3+FNB3-152|",
+        "side": "lab",
+        "receivedAt": "2026-12-04T02:21:17.459Z",
+        "receivedBy": "นายนคร อ่อนคง"
+      }
+    ],
+    "qcHandlers": [
+      {
+        "employeeId": "11634",
+        "email": "pattranit.r@icpladda.com",
+        "name": "นางสาวภัทรานิษฐ์ รักพงศ์"
+      }
+    ],
+    "sampleSentAt": "2026-12-03T09:15:02.016Z",
+    "qcReceivedAt": "2026-12-04T01:23:55.913Z",
+    "qcReceivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์",
+    "receivedAt": "2026-12-04T01:23:55.913Z",
+    "receivedBy": "นางสาวภัทรานิษฐ์ รักพงศ์",
+    "qcCompletedAt": "2026-12-04T01:33:27.936Z",
+    "qcCompletedBy": "นางสาวภัทรานิษฐ์ รักพงศ์",
+    "labCompletedSlips": [
+      {
+        "slip": "L188/69",
+        "itemSeqs": [
+          1
+        ],
+        "completedAt": "2026-12-04T02:17:43.471Z",
+        "completedBy": "นายนคร อ่อนคง",
+        "approvedAt": "2026-12-04T07:36:49.418Z",
+        "approvedBy": "นางสาวนุชจรินทร์ ดวงเนตร"
+      }
+    ],
+    "labDailyRunNo": "03",
+    "labReceivedAt": "2026-12-04T02:21:17.459Z",
+    "labReceivedBy": "นายนคร อ่อนคง"
+  }
+]
