@@ -310,6 +310,8 @@ export default function QCTestingPage() {
         qcWorkReceived(p) ? (
           <Button
             size="sm"
+            // iPad แนวตั้ง (< lg) ใช้ปุ่มเต็มความกว้างเหมือนการ์ดมือถือ; desktop (>= lg) ปุ่มขนาดปกติ
+            className="w-full whitespace-nowrap lg:w-auto"
             onClick={(e) => {
               e.stopPropagation();
               navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
