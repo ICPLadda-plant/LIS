@@ -934,6 +934,18 @@ test('production petition lookup includes every item in a grouped sale order', (
   assert.match(String(clauses[3]['items.commonName']), /BROMADIOLONE/);
 });
 
+test('production petition lookup finds mixed formulas when active ingredients are reversed', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-MIXED', Line: 10000, ItemNo: 'ITEM-MIXED',
+    CommonName: 'PROPANIL 36% + ANILOFOS 18% W/V EC', remark: 'COA',
+  }]);
+  const clauses = router.productionPetitionMatchClausesForExternalRows([source]);
+
+  assert.equal(clauses.length, 3);
+  assert.match(String(clauses[1]['items.commonName']), /PROPANIL.*ANILOFOS/);
+  assert.match(String(clauses[2]['items.commonName']), /ANILOFOS.*PROPANIL/);
+});
+
 test('externalCoaRowsToDocuments reads the production date from ERP Lot No.', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26040022',

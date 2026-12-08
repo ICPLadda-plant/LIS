@@ -234,6 +234,14 @@ function commonNameRegex(value) {
   return new RegExp(tokens.map(escapeRegex).join('.*'), 'i');
 }
 
+function commonNameRegexes(value) {
+  const source = String(value || '');
+  const parts = source.split('+').map((part) => part.trim()).filter(Boolean);
+  const variants = parts.length > 1 ? [source, [...parts].reverse().join(' + ')] : [source];
+  return variants.map(commonNameRegex)
+    .filter((regex, index, rows) => rows.findIndex((row) => String(row) === String(regex)) === index);
+}
+
 function aiResultUpdatedTime(results, commonName) {
   return Math.max(0, ...(results || [])
     .filter((result) => resultRowsFromQc([result], commonName).ai)
@@ -756,7 +764,7 @@ function enrichExternalCoaDocumentsWithHistory(documents, historyDocuments) {
 function productionPetitionMatchClausesForExternalRows(rows) {
   return rows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => [
     sample.sampleId ? { 'items.itemNo': exactTrimmedRegex(sample.sampleId) } : null,
-    sample.commonName ? { 'items.commonName': commonNameRegex(sample.commonName) } : null,
+    ...(sample.commonName ? commonNameRegexes(sample.commonName).map((regex) => ({ 'items.commonName': regex })) : []),
   ].filter(Boolean)));
 }
 
