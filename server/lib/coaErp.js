@@ -148,10 +148,6 @@ function batchFromRow(row) {
   ]) || positionalBatchFromRow(row);
 }
 
-function mfOrderFromRow(row) {
-  return pick(row, ['prod_order_no', 'prodOrderNo', 'mf_no', 'mfNo']);
-}
-
 function itemCodeFromRow(row) {
   return pick(row, ['item_no', 'itemNo', 'code', 'short_dm1_code'])
     || rowValues(row).map(text).find((value) => /^[A-Z][A-Z0-9]*-[A-Z0-9-]+$/i.test(value))
@@ -1103,11 +1099,11 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const mfBatchRows = matchingMfRows.filter((row) => batchFromRow(row));
   const mf = mfBatchRows.find((row) => (
     requestedBatch && normalizeBatch(batchFromRow(row)) === normalizeBatch(requestedBatch)
-  )) || mfBatchRows[0] || mfDateMatch?.row || matchingMfRows[0];
+  )) || mfBatchRows[0];
   const erpRequestProductionDate = normalizeIsoDate(sourceSample.productionDate)
     || normalizeIsoDate(petitionItem?.productionDate)
     || lotSnapshot(requestedLot || requestedBatch).productionDate;
-  const mfBatch = batchFromRow(mf) || mfOrderFromRow(mf);
+  const mfBatch = batchFromRow(mf);
   const mfDate = mfDateMatch?.productionDate || productionDateFromRow(mf);
   const matchingStock = stockCandidates.find((row) => {
     const snapshot = inventoryLotSnapshot(row);
@@ -1217,7 +1213,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
       ...(mfDateMatch ? [mfDateMatch.row] : []),
       ...matchingMfRows.filter((row) => row !== mfDateMatch?.row),
     ].slice(0, 10).map((row) => ({
-      batchNo: batchFromRow(row) || mfOrderFromRow(row),
+      batchNo: batchFromRow(row),
       productionDate: productionDateFromRow(row),
       itemNo: itemCodeFromRow(row),
     })),

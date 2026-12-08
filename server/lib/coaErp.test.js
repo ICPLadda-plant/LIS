@@ -826,7 +826,7 @@ test('reads the production date after Batch instead of the MF opening date', () 
   assert.equal(result.sample.productionDate, '2026-11-18');
 });
 
-test('uses the MF order number as Batch fallback when ERP has no finished-product Batch', () => {
+test('uses the ERP MF production date without mistaking its order number for Batch No.', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [1],
     sampleSnapshots: [{ commonName: 'COMMON A' }],
@@ -838,10 +838,10 @@ test('uses the MF order number as Batch fallback when ERP has no finished-produc
     create_date: '2026-05-18T00:00:00.000Z',
   }]);
 
-  assert.equal(result.sample.batchNo, 'MF26050019');
+  assert.equal(result.sample.batchNo, '');
   assert.equal(result.sample.productionDate, '2026-05-18');
   assert.equal(result.mfCandidates.length, 1);
-  assert.equal(result.mfCandidates[0].batchNo, 'MF26050019');
+  assert.equal(result.mfCandidates[0].batchNo, '');
 });
 
 test('uses the nearest ERP MF production date even when it is just after shipment', () => {

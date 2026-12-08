@@ -733,7 +733,7 @@ test('persisted ERP rows refresh stale dates from the exact Batch source', () =>
   ]);
 });
 
-test('ERP request list uses the MF order number when finished-product Batch is unavailable', () => {
+test('ERP request list never shows an MF date without its Batch', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MISSING-BATCH', Line: 10000, ItemNo: 'ITEM-A',
     TradeName: 'Trade A', CommonName: 'COMMON A', remark: 'COA',
@@ -743,8 +743,8 @@ test('ERP request list uses the MF order number when finished-product Batch is u
     mfRows: [{ item_no: 'ITEM-A', prod_order_no: 'MF26110001', create_date: '2026-11-01' }],
   });
 
-  assert.equal(enriched.sampleSnapshots[0].batchNo, 'MF26110001');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-01');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
 });
 
 test('externalCoaRowsToDocuments does not inject a manual Batch or production date', () => {
@@ -757,7 +757,7 @@ test('externalCoaRowsToDocuments does not inject a manual Batch or production da
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-17');
 });
 
-test('ERP enrichment pairs the MF order number with its production date', () => {
+test('ERP enrichment uses the MF date when ERP has no Batch source', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',
     ProductionDate: '2026-11-17', remark: 'COA',
@@ -772,8 +772,8 @@ test('ERP enrichment pairs the MF order number with its production date', () => 
     }],
   });
 
-  assert.equal(enriched.sampleSnapshots[0].batchNo, 'MF26110185');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-17');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
 });
 
 test('externalCoaRowsToDocuments keeps separate requests when the outstanding quantity changes', () => {
