@@ -50,6 +50,7 @@ const {
   buildCoaSnapshots,
   canReviewCoa,
   isQcHead,
+  isQcLine,
   selectedItemsFromPetition,
   writeCoaAuditEvent,
 } = require('../lib/coaLifecycle');
@@ -62,6 +63,31 @@ const COA_REQUESTS_WEBHOOK_TIMEOUT_MS = Number(process.env.COA_REQUESTS_WEBHOOK_
 const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
+let legacyAutoApprovalRepairDone = false;
+
+async function repairLegacyAutoApprovedCoas() {
+  if (legacyAutoApprovalRepairDone || mongoose.connection.readyState !== 1) return;
+  await CoaDocument.updateMany({
+    sourceType: 'erpManual',
+    status: 'approved',
+    remark: /^สร้างอัตโนมัติจากข้อมูล ERP/,
+    'approval.submittedBy.email': { $exists: true, $ne: '' },
+    'approval.approvedBy.email': { $exists: true, $ne: '' },
+    $expr: {
+      $eq: [
+        { $toLower: '$approval.submittedBy.email' },
+        { $toLower: '$approval.approvedBy.email' },
+      ],
+    },
+  }, {
+    $set: { status: 'draft' },
+    $unset: {
+      'approval.submittedBy': '', 'approval.submittedAt': '',
+      'approval.approvedBy': '', 'approval.approvedAt': '',
+    },
+  });
+  legacyAutoApprovalRepairDone = true;
+}
 
 function objectId(id) {
   if (!mongoose.Types.ObjectId.isValid(id)) throw new Error('Invalid id');
@@ -1164,6 +1190,7 @@ async function withCoaTransaction(callback) {
 
 router.get('/', async (req, res) => {
   try {
+    await repairLegacyAutoApprovedCoas();
     const filter = {};
     if (req.query.status) filter.status = String(req.query.status);
     if (req.query.coaNo) filter.coaNo = new RegExp(escapeRegex(String(req.query.coaNo).trim()), 'i');
@@ -1841,6 +1868,9 @@ router.post('/:id/submit', async (req, res) => {
     const actor = await actorFromRequest(req.body);
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
+    if (doc.sourceType === 'erpManual' && !isQcLine(actor)) {
+      return res.status(403).json({ error: 'COA จาก ERP ต้องผ่านการตรวจสอบและกดเสร็จสิ้นโดย QC Line' });
+    }
     const snapshots = doc.sourceType === 'erpManual' ? validateManualCoa(doc)
       : doc.entryMode === 'manual' ? {}
       : await freezeSnapshots(doc.petitionId, doc.selectedItemSeqs, doc.formSelections);
@@ -1865,7 +1895,17 @@ router.post('/:id/approve', async (req, res) => {
     const actor = await actorFromRequest(req.body);
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
-    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะ QC Head หรือผู้สร้างเอกสาร' });
+    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะ QC Head' });
+    if (doc.sourceType === 'erpManual') {
+      const submittedEmail = String(doc.approval?.submittedBy?.email || '').trim().toLowerCase();
+      const approverEmail = String(actor.email || '').trim().toLowerCase();
+      if (!doc.approval?.submittedAt || !submittedEmail) {
+        return res.status(409).json({ error: 'COA จาก ERP ต้องผ่าน QC Line ก่อนอนุมัติ' });
+      }
+      if (submittedEmail === approverEmail) {
+        return res.status(409).json({ error: 'ผู้ตรวจสอบ QC Line และผู้อนุมัติ QC Head ต้องเป็นคนละคน' });
+      }
+    }
     assertCanTransition(doc.status, 'approve', actor, doc);
     if (doc.sourceType !== 'erpManual' && doc.petitionId) await assertLabApprovedPetition(doc.petitionId);
     const missingSnapshots = !doc.sampleSnapshots?.length || !doc.resultSnapshots?.length || !doc.trendSnapshots?.length;

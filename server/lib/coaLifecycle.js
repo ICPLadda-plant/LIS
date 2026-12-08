@@ -80,6 +80,12 @@ function isQcHead(user = {}) {
   );
 }
 
+function isQcLine(user = {}) {
+  const roles = [user.role, user.activeRole, user.position, ...(Array.isArray(user.roles) ? user.roles : [])]
+    .map(normalizeRole);
+  return roles.includes('qc_staff') || roles.includes('qc_line');
+}
+
 function isCoaCreator(user = {}, doc = {}) {
   const userEmail = String(user.email || '').trim().toLowerCase();
   const creatorEmail = String(doc.createdBy?.email || '').trim().toLowerCase();
@@ -87,7 +93,7 @@ function isCoaCreator(user = {}, doc = {}) {
 }
 
 function canReviewCoa(user = {}, doc = {}) {
-  return isQcHead(user) || isCoaCreator(user, doc);
+  return isQcHead(user);
 }
 
 function valueText(value) {
@@ -176,7 +182,7 @@ function assertCanTransition(fromStatus, action, actor, doc) {
       ? canReviewCoa(actor, doc)
       : isQcHead(actor);
     if (!canPerform) {
-      const requiredRole = action === 'approve' || action === 'reject' ? 'QC Head or COA creator' : 'QC Head';
+      const requiredRole = 'QC Head';
       throw new Error(`${requiredRole} required to ${action} COA`);
     }
   }
@@ -605,6 +611,7 @@ module.exports = {
   activePrintableStatuses,
   canPrintStatus,
   isQcHead,
+  isQcLine,
   isCoaCreator,
   canReviewCoa,
   assertCanTransition,

@@ -397,12 +397,12 @@ describe("CoaCenterPage", () => {
     expect(screen.queryByRole("row", { name: /00022026/ })).not.toBeInTheDocument();
   });
 
-  it("allows the COA creator to review the document from the preview", async () => {
+  it("allows QC Head to review the document from the preview", async () => {
     authMock.current = {
-      name: "COA Creator",
-      email: "creator@example.com",
-      role: "lab-staff",
-      roles: ["lab-staff"],
+      name: "QC Head",
+      email: "head@example.com",
+      role: "qc-head",
+      roles: ["qc-head"],
       permissions: [],
     };
     renderPage();
@@ -415,7 +415,7 @@ describe("CoaCenterPage", () => {
 
     await waitFor(() => expect(api.approveCoaDocument).toHaveBeenCalledWith(
       "c2",
-      expect.objectContaining({ _user: expect.objectContaining({ email: "creator@example.com" }) }),
+      expect.objectContaining({ _user: expect.objectContaining({ email: "head@example.com" }) }),
     ));
   });
 
@@ -582,7 +582,7 @@ describe("CoaCenterPage", () => {
         { itemSeq: 10000, testItem: "%AI content", criteria: "25% ± 1.30", result: "25%" },
         { itemSeq: 10000, testItem: "Date of analysis", criteria: "-", result: "2026-12-01" },
       ],
-      match: null, candidates: [], stockCandidates: [], mfCandidates: [],
+      match: { petitionId: "p1", itemSeq: 1, batchNo: id, matchKind: "exact", batchScore: 1 }, candidates: [], stockCandidates: [], mfCandidates: [],
       form: { template: "grWpSp", aiCriteria: "25% ± 1.30", needsDensity: false }, warnings: [],
       dataSources: { erp: true, stock: true, mf: true, lab: true, density: false },
     }));

@@ -136,7 +136,9 @@ test('DELETE /:id allows the creator to remove their own draft', async () => {
 test('ERP manual creation, editing, submit, approval and revision preserve entered results without Lab lookup', async () => {
   const originals = { fetch: global.fetch, create: CoaDocument.create, findById: CoaDocument.findById,
     auditCreate: CoaAuditLog.create, petitionFindById: Petition.findById };
-  const restoreActor = stubActorLookup();
+  let restoreActor = stubActorLookup({ user: {
+    name: 'QC Line', email: 'qc-line@example.com', role: 'qc_staff', roles: ['qc_staff'], status: 'active', position: 'QC Line',
+  } });
   let document;
   const erpRow = { SaleOrderNo: 'SO-1', Line: 10000, CustomerName: 'ERP Customer', remark: 'COA' };
   try {
@@ -173,7 +175,13 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     assert.equal(document.status, 'pendingApproval');
     // An existing number avoids exercising the unrelated number allocator here.
     document.coaNo = '00012026';
-    const approved = await invoke('/:id/approve', 'post', { params: { id: document._id }, body });
+    restoreActor();
+    restoreActor = stubActorLookup({ user: {
+      name: 'QC Head', email: 'qc-head@example.com', role: 'qc-head', roles: ['qc-head'], status: 'active', position: 'QC Head',
+    } });
+    const approved = await invoke('/:id/approve', 'post', { params: { id: document._id }, body: {
+      ...body, _user: { email: 'qc-head@example.com' },
+    } });
     assert.equal(approved.statusCode, 200);
     assert.equal(document.status, 'approved');
     assert.deepEqual(document.resultSnapshots, expected);
@@ -1295,7 +1303,7 @@ test('ERP request cache survives a server restart while the webhook is unavailab
   assert.deepEqual(await router.loadPersistedExternalCoaDocuments(model, true), documents);
 });
 
-test('approve route rejects actors who are neither QC Head nor the document creator', async () => {
+test('approve route rejects actors who are not QC Head', async () => {
   const originalFindById = CoaDocument.findById;
   const restore = stubActorLookup({
     user: { name: 'Lab User', email: 'lab@example.com', role: 'lab-staff', roles: ['lab-staff'], status: 'active' },
@@ -1312,14 +1320,14 @@ test('approve route rejects actors who are neither QC Head nor the document crea
     });
 
     assert.equal(res.statusCode, 403);
-    assert.match(res.body.error, /ผู้สร้างเอกสาร/);
+    assert.match(res.body.error, /QC Head/);
   } finally {
     CoaDocument.findById = originalFindById;
     restore();
   }
 });
 
-test('approve route allows the document creator to approve a pending COA', async () => {
+test('approve route does not allow the document creator to approve a pending COA', async () => {
   const originalFindById = CoaDocument.findById;
   const originalAuditCreate = CoaAuditLog.create;
   const restore = stubActorLookup({
@@ -1347,9 +1355,8 @@ test('approve route allows the document creator to approve a pending COA', async
       body: { _user: { name: 'COA Creator', email: 'creator@example.com', role: 'lab_staff' } },
     });
 
-    assert.equal(res.statusCode, 200);
-    assert.equal(doc.status, 'approved');
-    assert.equal(doc.approval.approvedBy.email, 'creator@example.com');
+    assert.equal(res.statusCode, 403);
+    assert.equal(doc.status, 'pendingApproval');
   } finally {
     CoaDocument.findById = originalFindById;
     CoaAuditLog.create = originalAuditCreate;

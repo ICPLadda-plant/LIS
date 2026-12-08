@@ -286,12 +286,14 @@ function isExternalCoaRequestDocument(doc: CoaDocument) {
 
 function completeErpAutofill(data: CoaErpAutofill) {
   const sample = data.sample;
+  const hasExactAnalysis = data.match?.matchKind === "exact" || data.legacyMatch?.matchKind === "exactBatch";
   const has = (matcher: RegExp, requireCriteria = false) => data.results.some((row) => (
     matcher.test(row.testItem || "")
     && Boolean(row.result?.trim() && row.result !== "-")
     && (!requireCriteria || Boolean(row.criteria?.trim() && row.criteria !== "-"))
   ));
-  return [sample.sampleName, sample.commonName, sample.batchNo, sample.productionDate].every((value) => value?.trim())
+  return hasExactAnalysis && data.warnings.length === 0
+    && [sample.sampleName, sample.commonName, sample.batchNo, sample.productionDate].every((value) => value?.trim())
     && has(/^appearance$/i, true)
     && has(/%?ai|active ingredient/i, true)
     && (!data.form.needsDensity || has(/density/i))
