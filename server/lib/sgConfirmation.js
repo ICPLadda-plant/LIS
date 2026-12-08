@@ -84,6 +84,11 @@ function sgPairedLabItems(item, items) {
   return items.filter((other) => sgSourceItem(other, items) === item);
 }
 
+function sameSampleItems(item, items) {
+  const key = sampleKey(item);
+  return key ? items.filter((other) => sampleKey(other) === key) : [item];
+}
+
 function itemNeedsSgConfirmation(item, items = []) {
   if (!item || !isWaterFormulationItem(item)) return false;
   if (shouldSendItemToQc(item)) return true;
@@ -181,6 +186,7 @@ module.exports = {
   isForcedWwReportingItem,
   itemNeedsSgConfirmation,
   itemAwaitingSgConfirmation,
+  sameSampleItems,
   sgPairedLabItems,
   sgReadingError,
   withServerSgConfirmation,

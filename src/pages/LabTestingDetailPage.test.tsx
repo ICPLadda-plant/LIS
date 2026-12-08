@@ -8,6 +8,7 @@ const mockNavigate = vi.hoisted(() => vi.fn());
 const mockSaveQCResult = vi.hoisted(() => vi.fn());
 const mockCompleteLabSlip = vi.hoisted(() => vi.fn());
 const mockCompletePetitionTrack = vi.hoisted(() => vi.fn());
+const mockRefreshPetition = vi.hoisted(() => vi.fn());
 const mockAuthRoles = vi.hoisted(() => ({ roles: ["admin"] as string[] }));
 
 const fixtures = vi.hoisted(() => {
@@ -181,7 +182,7 @@ vi.mock("@/hooks/useItemGroupMembership", () => ({
 
 vi.mock("@/hooks/usePetition", () => ({
   fetchLabRequestsByPetition: vi.fn().mockResolvedValue([]),
-  usePetition: () => ({ data: mockState.activeFixtures.petition, loading: false, error: null }),
+  usePetition: () => ({ data: mockState.activeFixtures.petition, loading: false, error: null, refresh: mockRefreshPetition }),
   usePetitionList: () => ({
     data: { items: mockState.includeActivePetitionInWorklist ? [mockState.activeFixtures.petition] : [] },
     loading: false,
@@ -215,6 +216,7 @@ describe("LabTestingDetailPage", () => {
 
   beforeEach(() => {
     mockNavigate.mockClear();
+    mockRefreshPetition.mockClear();
     mockAuthRoles.roles = ["admin"];
     mockState.activeFixtures = fixtures;
     mockState.parametersError = false;
@@ -845,6 +847,7 @@ describe("LabTestingDetailPage", () => {
       }],
     };
     fireEvent.click(screen.getByRole("button", { name: "ตรวจค่าอีกครั้ง" }));
+    expect(mockRefreshPetition).toHaveBeenCalledOnce();
     await waitFor(() => expect((screen.getAllByRole("spinbutton"))[0]).not.toBeDisabled());
     expect(screen.queryByText(/รอ QC เลือกและบันทึกค่าถพ/)).not.toBeInTheDocument();
   });

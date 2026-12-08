@@ -671,7 +671,7 @@ export default function LabTestingDetailPage() {
   const confirm = useConfirm();
   const flashClass = useArrivalFlash();
 
-  const { data: fetchedPetition, loading: petitionLoading, error: petitionError } = usePetition(id);
+  const { data: fetchedPetition, loading: petitionLoading, error: petitionError, refresh: refreshPetition } = usePetition(id);
   const [requestedPetition, setRequestedPetition] = useState<Petition | null>(null);
   const routedPetition = (location.state as { petition?: Petition } | null)?.petition;
   // เปิดจากการ์ด/แถบสลับไปของใบนำส่งไหน (เช่น L154/69) ให้แสดงใบนั้น
@@ -1715,7 +1715,7 @@ export default function LabTestingDetailPage() {
             <AlertCircle className="h-4 w-4" />
             <AlertDescription className="flex flex-wrap items-center gap-2">
               ยังไม่มีค่า ถพ. จาก QC — กรอกและบันทึกร่างได้ แต่ยังส่งผลหรือพิมพ์ใบคำนวณไม่ได้
-              <Button type="button" variant="outline" size="sm" onClick={() => void loadResults(petition._id)}>
+              <Button type="button" variant="outline" size="sm" onClick={() => { refreshPetition(); void loadResults(petition._id); }}>
                 ตรวจค่าอีกครั้ง
               </Button>
             </AlertDescription>

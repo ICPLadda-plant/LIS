@@ -37,7 +37,7 @@ const {
   isSgParameter,
   itemNeedsSgConfirmation,
   readSgReading,
-  sgPairedLabItems,
+  sameSampleItems,
   sgReadingError,
 } = require('../lib/sgConfirmation');
 const {
@@ -777,8 +777,8 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
       : null;
     const wasAwaiting = isLabAwaitingSgConfirmation(petition.toObject());
     const confirmedAt = new Date();
-    // รายการส่ง Lab อย่างเดียวที่เป็นตัวอย่างเดียวกัน ได้ค่าที่ยืนยันไปด้วย
-    for (const target of [item, ...sgPairedLabItems(item, petition.items)]) {
+    // ทุกแถวของตัวอย่างเดียวกันต้องใช้สถานะเดียวกัน ไม่เช่นนั้น Lab ยังติด SG_PENDING
+    for (const target of sameSampleItems(item, petition.items)) {
       target.sgConfirmedAt = confirmedAt;
       target.sgConfirmedBy = actor;
       target.sgConfirmedValue = reading.value;

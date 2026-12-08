@@ -6,6 +6,7 @@ const Petition = require('../models/Petition');
 const PetitionAuditLog = require('../models/PetitionAuditLog');
 const SampleLabelCounter = require('../models/SampleLabelCounter');
 const productionCallback = require('../lib/productionCallback');
+const petitionSoftDelete = require('../lib/petitionSoftDelete');
 
 function handler(path) {
   return router.stack.find((entry) => entry.route?.path === path && entry.route.methods.post).route.stack[0].handle;
@@ -28,8 +29,12 @@ function makePetition(overrides = {}) {
 }
 
 async function call(path, body, petition = makePetition(), { conflict = false } = {}) {
-  const calls = { update: null, audit: null, notified: 0 };
-  const orig = { findOne: Petition.findOne, fou: Petition.findOneAndUpdate, audit: PetitionAuditLog.create, counter: SampleLabelCounter.findOneAndUpdate, notify: productionCallback.notifyProductionOnEvent };
+  const calls = { update: null, audit: null, notified: 0, softDeleted: null };
+  const orig = {
+    findOne: Petition.findOne, fou: Petition.findOneAndUpdate, audit: PetitionAuditLog.create,
+    counter: SampleLabelCounter.findOneAndUpdate, notify: productionCallback.notifyProductionOnEvent,
+    softDelete: petitionSoftDelete.softDeletePetitionTree,
+  };
   Petition.findOne = () => ({ lean: async () => petition });
   Petition.findOneAndUpdate = async (filter, update) => {
     calls.update = { filter, update };
@@ -41,6 +46,7 @@ async function call(path, body, petition = makePetition(), { conflict = false } 
   PetitionAuditLog.create = async (doc) => { calls.audit = doc; };
   SampleLabelCounter.findOneAndUpdate = () => ({ lean: async () => ({ sequence: 203 }) });
   productionCallback.notifyProductionOnEvent = () => { calls.notified += 1; };
+  petitionSoftDelete.softDeletePetitionTree = async (doc, actor) => { calls.softDeleted = { petitionNo: doc.petitionNo, actor }; };
   const res = { statusCode: 200, status(c) { this.statusCode = c; return this; }, json(b) { this.body = b; return this; } };
   try {
     await handler(path)({ body, params: { petitionNo: 'P-2612-0031' }, get: (h) => (h.toLowerCase() === 'x-integration-token' ? 'test-token' : '') }, res);
@@ -49,6 +55,7 @@ async function call(path, body, petition = makePetition(), { conflict = false } 
     PetitionAuditLog.create = orig.audit;
     SampleLabelCounter.findOneAndUpdate = orig.counter;
     productionCallback.notifyProductionOnEvent = orig.notify;
+    petitionSoftDelete.softDeletePetitionTree = orig.softDelete;
   }
   return { res, calls };
 }
@@ -76,8 +83,27 @@ test('error codes: 400, 403, 404, 409 received/cancelled/last_label', async () =
   assert.equal((await call(CANCEL, { requestNo: 'REQ-1', labelNo: 'P409/69', reason: 'x' })).res.body.error.code, 'label_received');
   const cancelled = makePetition({ cancelledLabels: [{ key: '155|', side: 'qc', labelNo: 'P410' }], sampleLabelNumbers: { year: 2569, groups: [{ key: '154|', qc: 'P409', lab: 'L202' }, { key: '155|' }] } });
   assert.equal((await call(UPDATE, { requestNo: 'REQ-1', labelNo: 'P410/69', remark: 'x' }, cancelled)).res.body.error.code, 'label_cancelled');
+});
+
+test('ยกเลิกใบนำส่งใบสุดท้าย (ยังไม่รับตัวอย่าง) = ยกเลิกทั้งคำขอ', async () => {
   const single = makePetition({ labelReceipts: [], sampleLabelNumbers: { year: 2569, groups: [{ key: '155|', qc: 'P410' }] }, items: [makePetition().items[2]] });
-  assert.equal((await call(CANCEL, { requestNo: 'REQ-1', labelNo: 'P410/69', reason: 'x' }, single)).res.body.error.code, 'last_label');
+  const { res, calls } = await call(CANCEL, { requestNo: 'REQ-1', labelNo: 'P410/69', reason: 'เลิกผลิต' }, single);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.status, 'cancelled');
+  assert.equal(res.body.petitionCancelled, true);
+  assert.equal(calls.audit.metadata.type, 'cancelled');
+  assert.equal(calls.audit.metadata.source, 'production');
+  assert.equal(calls.softDeleted.petitionNo, 'P-2612-0031');
+});
+
+test('ยกเลิกใบนำส่งใบสุดท้ายที่รับตัวอย่างแล้ว ยัง 409 label_received (ไม่ยกเลิกทั้งคำขอ)', async () => {
+  const singleReceived = makePetition({
+    sampleLabelNumbers: { year: 2569, groups: [{ key: '154|', qc: 'P409' }] },
+    items: [makePetition().items[0]],
+  });
+  const { res, calls } = await call(CANCEL, { requestNo: 'REQ-1', labelNo: 'P409/69', reason: 'x' }, singleReceived);
+  assert.equal(res.body.error.code, 'label_received');
+  assert.equal(calls.softDeleted, null);
 });
 
 test('401 เมื่อไม่มี token', async () => {

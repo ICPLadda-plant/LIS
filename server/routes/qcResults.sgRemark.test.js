@@ -97,6 +97,22 @@ test('split QC-only + Lab-only items of the same water sample: confirming on QC 
   assert.equal(doc.items[2].sgConfirmedAt, undefined);
 });
 
+test('ยืนยันค่า ถพ. ครบทุก item ของตัวอย่างเดียวกัน', async (context) => {
+  const items = [
+    { ...waterItem, seq: 1 },
+    { ...waterItem, seq: 2 },
+    { ...waterItem, seq: 3, batchNo: 'OTHER' },
+  ];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.157, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.ok(doc.items[0].sgConfirmedAt instanceof Date);
+  assert.equal(doc.items[1].sgConfirmedAt, doc.items[0].sgConfirmedAt);
+  assert.equal(doc.items[1].sgConfirmedValue, '1.157');
+  assert.equal(doc.items[1].sgConfirmedTemperature, '30');
+  assert.equal(doc.items[2].sgConfirmedAt, undefined);
+});
+
 test('/sg-confirm rejects a non-numeric or zero SG value with a Thai message', async (context) => {
   const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 'abc', 'อุณหภูมิ': 30 } });
   const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
