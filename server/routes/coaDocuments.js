@@ -761,6 +761,35 @@ function enrichExternalCoaDocumentsWithHistory(documents, historyDocuments) {
   });
 }
 
+function enrichExternalCoaDocumentsWithHistoricalBatches(documents, references, legacyRows, densityRows) {
+  return (documents || []).map((doc) => ({
+    ...doc,
+    sampleSnapshots: (doc.sampleSnapshots || []).map((sample) => {
+      if (sample.batchNo || sample.lotNo) return sample;
+      const sampleSource = {
+        ...doc,
+        selectedItemSeqs: [sample.itemSeq],
+        sampleSnapshots: [sample],
+        externalCoaRequest: { ...doc.externalCoaRequest, line: sample.itemSeq, itemNo: sample.sampleId },
+      };
+      const legacy = findBestLegacyLabResult(legacyRows, sampleSource, { ...sample, batchNo: '', lotNo: '' });
+      if (legacy?.matchKind !== 'productHistory') return sample;
+      const density = findBestDensityBatch(densityRows, sampleSource, legacy.batchNo);
+      const batchNo = density?.batchNo || legacy.batchNo;
+      if (!batchNo) return sample;
+      const resolved = sampleFromSources(
+        { ...sampleSource, sampleSnapshots: [{ ...sample, batchNo }] },
+        references.stockRows || [], references.mfRows || [],
+      ).sample;
+      return {
+        ...sample,
+        batchNo,
+        ...(resolved.productionDate ? { productionDate: resolved.productionDate } : {}),
+      };
+    }),
+  }));
+}
+
 function productionPetitionMatchClausesForExternalRows(rows) {
   return rows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => [
     sample.sampleId ? { 'items.itemNo': exactTrimmedRegex(sample.sampleId) } : null,
@@ -1191,10 +1220,31 @@ router.get('/', async (req, res) => {
         status: { $nin: ['cancelled', 'superseded', 'rejected'] },
       }).sort({ updatedAt: -1 }).limit(500).lean()
       : [];
+    const erpEnrichedExternalRows = enrichExternalCoaDocumentsWithHistory(
+      enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
+      externalCoaHistory,
+    );
+    const missingBatchRows = erpEnrichedExternalRows.filter((row) => (row.sampleSnapshots || []).some((sample) => (
+      !sample.batchNo && !sample.lotNo
+    )));
+    const legacyRows = missingBatchRows.length ? await LegacyLabResult.find({}).lean() : [];
+    const legacyFamilies = [...new Set(missingBatchRows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => {
+      if (sample.batchNo || sample.lotNo) return [];
+      const sampleSource = { ...row, sampleSnapshots: [sample] };
+      const legacy = findBestLegacyLabResult(legacyRows, sampleSource, { ...sample, batchNo: '', lotNo: '' });
+      const family = legacy?.matchKind === 'productHistory' ? densityBatchFamily(legacy.batchNo) : '';
+      return family ? [family] : [];
+    })))];
+    const densityRows = legacyFamilies.length
+      ? await ResultDensity.find({
+        $or: legacyFamilies.map((family) => ({
+          'Sample name': new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i'),
+        })),
+      }).sort({ _id: -1 }).limit(5000).lean()
+      : [];
     const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(dedupeExternalCoaSamples(
-      enrichExternalCoaDocumentsWithHistory(
-        enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
-        externalCoaHistory,
+      enrichExternalCoaDocumentsWithHistoricalBatches(
+        erpEnrichedExternalRows, erpReferences, legacyRows, densityRows,
       ),
     ));
     const enrichedExternalRows = await enrichExternalCoaDocumentsWithDensity(externalRowsWithCurrentBatch).catch((error) => {
@@ -2023,6 +2073,7 @@ module.exports.dedupeExternalCoaSamples = dedupeExternalCoaSamples;
 module.exports.enrichExternalCoaDocumentsWithErpLots = enrichExternalCoaDocumentsWithErpLots;
 module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaDocuments;
 module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocumentsWithHistory;
+module.exports.enrichExternalCoaDocumentsWithHistoricalBatches = enrichExternalCoaDocumentsWithHistoricalBatches;
 module.exports.productionPetitionMatchClausesForExternalRows = productionPetitionMatchClausesForExternalRows;
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;
 module.exports.sortCoaRows = sortCoaRows;

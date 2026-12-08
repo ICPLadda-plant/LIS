@@ -922,6 +922,42 @@ test('enrichExternalCoaDocumentsWithHistory fills every sale-order line independ
   ]);
 });
 
+test('ERP request list resolves the real Batch from Lab and Density history', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-DENSITY-BATCH', Line: 10000, ItemNo: 'FC-TEMER-500X12',
+    TradeName: 'ทรีเมอร์', CommonName: 'ANILOFOS 30% W/V EC', ShipmentDate: '2026-12-09', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithHistoricalBatches(
+    [source],
+    { stockRows: [], mfRows: [{
+      item_no: 'FC-TEMER-500X12', create_date: '2026-12-07', __mfClosed: true,
+    }] },
+    [{ sample_name: 'ANILOFOS 30% W/V EC', batch_no: '26S-ANF30-027', production_date: '2026-09-25' }],
+    [{ 'Sample name': '26S-ANF30-028', 'Date & time': '12/6/2026 8:00 AM' }],
+  );
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, '028');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-06');
+});
+
+test('ERP request list keeps the real Lab Batch when no newer Density Batch exists', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-LAB-BATCH', Line: 10000, ItemNo: 'F-BENCM-5X4',
+    TradeName: 'เบ็นครีม', CommonName: 'CARBENDAZIM 50% W/V SC', ShipmentDate: '2026-12-07', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithHistoricalBatches(
+    [source],
+    { stockRows: [], mfRows: [{
+      item_no: 'F-BENCM-5X4', create_date: '2026-12-03', __mfClosed: true,
+    }] },
+    [{ sample_name: 'CARBENDAZIM 50% W/V SC', batch_no: '20260420', production_date: '2026-04-20' }],
+    [],
+  );
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, '20260420');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-02');
+});
+
 test('production petition lookup includes every item in a grouped sale order', () => {
   const [source] = router.externalCoaRowsToDocuments([
     { SaleOrderNo: 'SO-MULTI-PRODUCTION', Line: 10000, ItemNo: 'ITEM-A', CommonName: 'PRODUCT A', remark: 'COA' },
