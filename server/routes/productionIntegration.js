@@ -6,7 +6,7 @@ const PetitionAuditLog = require('../models/PetitionAuditLog');
 const LabRequest = require('../models/LabRequest');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { resolveEmployeeActor } = require('../lib/employeeResolver');
-const { softDeletePetitionTree } = require('../lib/petitionSoftDelete');
+const petitionSoftDelete = require('../lib/petitionSoftDelete');
 const { assignMissingSampleLabelNumbers, withSampleLabelGroups, labelStatuses, sampleLabelGroupKey, formatSampleLabelNo, nextSampleLabelSequence } = require('../lib/sampleLabelNumber');
 const productionCallback = require('../lib/productionCallback');
 const {
@@ -213,6 +213,30 @@ router.put('/petitions/:petitionNo', async (req, res) => {
   }
 });
 
+// ยกเลิกทั้งคำขอ (ใช้ร่วมกันระหว่าง POST /cancel และ /labels/cancel เมื่อยกเลิกใบนำส่งใบสุดท้าย)
+// คืน { saved, at } หรือ null เมื่อ __v ชนกัน (ผู้เรียกต้องตอบ 409 เอง)
+async function cancelPetitionCore(petition, { reason, actor, requestNo }) {
+  const at = new Date();
+  const fromStatus = petition.status;
+  const saved = await Petition.findOneAndUpdate(
+    { _id: petition._id, status: fromStatus, __v: petition.__v == null ? { $exists: false } : petition.__v },
+    { $set: { cancellation: { reason, by: actor, at } }, $inc: { __v: 1 } },
+    { new: true },
+  );
+  if (!saved) return null;
+  await PetitionAuditLog.create({
+    petitionId: saved._id,
+    petitionNo: saved.petitionNo,
+    event: 'deleted',
+    fromStatus,
+    actor,
+    note: `Production ยกเลิกคำขอ: ${reason}`,
+    metadata: { type: 'cancelled', source: 'production', reason, productionRequestNo: requestNo },
+  });
+  await petitionSoftDelete.softDeletePetitionTree(saved, actor);
+  return { saved, at };
+}
+
 // Production ยกเลิกคำขอเอง: ทำได้เฉพาะก่อน QC/Lab รับตัวอย่าง (รับแล้วต้องให้หัวหน้า QC/Lab ยกเลิกใน LIS)
 // ไม่ callback กลับ Production เพราะ Production เป็นฝั่งที่สั่งยกเลิกและบันทึกสถานะเองหลัง LIS ตอบ ok
 // body: { requestNo, reason, cancelledBy?: { name, email } }
@@ -233,25 +257,9 @@ router.post('/petitions/:petitionNo/cancel', async (req, res) => {
     }
     const cancelledBy = req.body?.cancelledBy ? await resolveEmployeeActor(req.body.cancelledBy) : null;
     const actor = String(cancelledBy?.name || 'Production System').trim();
-    const at = new Date();
-    const fromStatus = petition.status;
-    const saved = await Petition.findOneAndUpdate(
-      { _id: petition._id, status: fromStatus, __v: petition.__v == null ? { $exists: false } : petition.__v },
-      { $set: { cancellation: { reason, by: actor, at } }, $inc: { __v: 1 } },
-      { new: true },
-    );
-    if (!saved) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
-    await PetitionAuditLog.create({
-      petitionId: saved._id,
-      petitionNo: saved.petitionNo,
-      event: 'deleted',
-      fromStatus,
-      actor,
-      note: `Production ยกเลิกคำขอ: ${reason}`,
-      metadata: { type: 'cancelled', source: 'production', reason, productionRequestNo: requestNo },
-    });
-    await softDeletePetitionTree(saved, actor);
-    res.json({ ok: true, petitionNo: saved.petitionNo, cancelledBy: actor, cancelledAt: at.toISOString() });
+    const result = await cancelPetitionCore(petition, { reason, actor, requestNo });
+    if (!result) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
+    res.json({ ok: true, petitionNo: result.saved.petitionNo, cancelledBy: actor, cancelledAt: result.at.toISOString() });
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
   }
@@ -313,7 +321,11 @@ router.post('/petitions/:petitionNo/labels/cancel', async (req, res) => {
     if (!ctx) return;
     const { petition, label, actor } = ctx;
     if (labelStatuses(petition).filter((entry) => entry.status !== 'cancelled').length <= 1) {
-      return fail(res, 409, 'last_label', 'เหลือใบนำส่งใบเดียว ให้ยกเลิกทั้งคำขอแทน');
+      // label.status === 'received' ถูกดักไว้แล้วใน loadLabel (ข้างบน) ก่อนถึงจุดนี้ — ถึงตรงนี้แปลว่ายังไม่รับตัวอย่าง
+      const requestNo = String(req.body?.requestNo || '').trim();
+      const result = await cancelPetitionCore(petition, { reason, actor, requestNo });
+      if (!result) return fail(res, 409, 'conflict', 'คำขอเปลี่ยนแปลงแล้ว กรุณาลองใหม่');
+      return res.json({ ok: true, labelNo: label.label_no, status: 'cancelled', petitionCancelled: true, cancelledAt: result.at.toISOString() });
     }
     const at = new Date();
     const groupNo = (petition.sampleLabelNumbers.groups || []).find((group) => group.key === label.key)?.[label.side];
