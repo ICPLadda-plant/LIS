@@ -209,3 +209,24 @@ describe('QC testing person filter', () => {
     expect(screen.queryByText('ROW-qc-b')).not.toBeInTheDocument();
   });
 });
+
+describe('QC testing ใบนำส่งรายใบ', () => {
+  // P-2612-0049: P443 ส่งและ QC รับแล้ว, P444/P445 ยังไม่สแกนส่ง → การ์ด P444/P445 ต้องไม่ขึ้นเป็น "รอรับ/รอสแกนรับ"
+  it('แสดงเฉพาะใบนำส่งที่ QC รับแล้ว ไม่แสดงใบที่ยังไม่ส่งเป็นงานรอรับ', async () => {
+    mocks.user = { employeeId: 'E1', name: 'Reviewer', roles: ['qc-head'] };
+    const group = (n: number) => ({ key: `B${n}|`, qc: `P44${n}` });
+    mocks.items = [petition('P-2612-0049', 'R1', {
+      status: 'sampleSent', dept: 'production', routeTargets: ['qc'],
+      sampleSentAt: '2026-09-19T00:00:00.000Z',
+      items: [3, 4, 5].map((n) => ({ seq: n, sampleName: 'S', batchNo: `B${n}`, sendToQc: true, sendToLab: false, labelSampledDate: '2026-09-19' })),
+      sampleLabelNumbers: { year: 2569, groups: [group(3), group(4), group(5)] },
+      labelDeliveries: [{ key: 'B3|' }],
+      labelReceipts: [{ side: 'qc', key: 'B3|', receivedAt: '2026-09-19T01:00:00.000Z' }],
+    } as Partial<Petition>)];
+    renderPage(<QCTestingPage />);
+    await screen.findByText('ใบนำส่ง P443/69');
+    expect(screen.queryByText('ใบนำส่ง P444/69')).not.toBeInTheDocument();
+    expect(screen.queryByText('ใบนำส่ง P445/69')).not.toBeInTheDocument();
+    expect(screen.queryByText('รอสแกนรับ')).not.toBeInTheDocument();
+  });
+});

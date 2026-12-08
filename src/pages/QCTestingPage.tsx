@@ -117,9 +117,10 @@ export default function QCTestingPage() {
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
     ...(data?.items ?? []),
     ...(staleReceivedData?.items ?? []),
-  ].filter(isVisibleInQcTestingQueue).flatMap(splitPetitionByQcSlip)
+  ].filter(isVisibleInQcTestingQueue).flatMap((petition) => splitPetitionByQcSlip(petition)
     // รับทีละป้าย: card แสดงเฉพาะตัวอย่างที่ QC รับแล้ว ป้ายที่ยังไม่ส่ง/ยังไม่รับไม่ขึ้นเป็นงาน
-    .map((card) => (card.qcReceivedAt ? card : { ...card, items: (card.items ?? []).filter((item) => !isItemLabelPending(card, item, 'qc')) }))
+    // ต้องเช็กกับคำร้องเต็ม: card ที่แยกแล้วเหลือป้ายเดียว labelReceiptChoices จึงคืน null และไม่กรอง
+    .map((card) => (card.qcReceivedAt ? card : { ...card, items: (card.items ?? []).filter((item) => !isItemLabelPending(petition, item, 'qc')) })))
     .filter((card) => (card.items ?? []).length > 0);
   const personFilter = personOptions(visiblePetitions, qcReceivedBy);
   const personPetitions = visiblePetitions.filter((p) => matchesPerson(p, person, qcReceivedBy));
