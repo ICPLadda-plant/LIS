@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { getClassification, getCommonName } from "./productClassification";
+import { getClassification, getCommonName, getProductTypeWithDensityFallback } from "./productClassification";
 
 describe("productClassification", () => {
   it("treats SG as a sand formulation common name", () => {
@@ -27,5 +27,14 @@ describe("productClassification", () => {
   it("still accepts a concentration unit when it is the entire value", () => {
     expect(getClassification("W/V")?.code).toBe("W/V");
     expect(getClassification("W/W")?.code).toBe("W/W");
+  });
+});
+
+describe("getProductTypeWithDensityFallback (ParameterSettings master items)", () => {
+  it("uses the density-ranges full name when no field has a formulation code", () => {
+    expect(getProductTypeWithDensityFallback(["CYPERMETHRIN 25% W/V (LIVE STOCK)", undefined, "RSLS-CY25-LS-MP"])).toBe("water");
+    expect(getProductTypeWithDensityFallback(["ABAMECTIN 1.8% W/V"])).toBe("");
+    expect(getProductTypeWithDensityFallback(["THIAMETHOXAM 25% WG", "X"])).toBe("powder");
+    expect(getProductTypeWithDensityFallback([null, ""])).toBe("");
   });
 });

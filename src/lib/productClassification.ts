@@ -147,4 +147,12 @@ export function getCommonNameWithDensityFallback(value: unknown): string {
   return getCommonName(value) || formulationCodeFromDensityNames(value);
 }
 
+/** group (water/sand/powder) จากหลายช่องชื่อ: จับรหัสจากข้อความรวมก่อน แล้ว fallback ชื่อเต็มทีละช่อง */
+export function getProductTypeWithDensityFallback(values: readonly unknown[]): string {
+  const filled = values.filter((v) => v !== undefined && v !== null && String(v).trim() !== "");
+  return getClassification(filled.join(" "))?.group
+    ?? filled.map((v) => getClassification(formulationCodeFromDensityNames(v))?.group).find(Boolean)
+    ?? "";
+}
+
 const densityNames: string[] = (densityRanges as Array<{ commonName?: string }>).map((r) => String(r.commonName ?? "")).filter(Boolean);
