@@ -296,23 +296,15 @@ describe("CoaCenterPage", () => {
     expect(screen.getByText("อนุมัติแล้ว 1 รายการ")).toBeInTheDocument();
     expect(screen.getByText("งานที่ต้องดำเนินการ")).toBeInTheDocument();
     expect(screen.getByText("ข้อมูลซ้ำที่ต้องตรวจสอบ")).toBeInTheDocument();
-    expect(screen.getByText("ภาพรวมเอกสาร")).toBeInTheDocument();
+    expect(screen.queryByText("ภาพรวมเอกสาร")).not.toBeInTheDocument();
     expect(screen.getByTestId("coa-action-required-section")).toBeInTheDocument();
     expect(screen.getByTestId("coa-duplicate-check-section")).toBeInTheDocument();
-    expect(screen.getByTestId("coa-overview-section")).toBeInTheDocument();
+    expect(screen.queryByTestId("coa-overview-section")).not.toBeInTheDocument();
     expect(screen.getAllByText("00022026 · P-2608-0002").length).toBeGreaterThan(0);
     expect(screen.getByText("00062026 · P-2608-0005")).toBeInTheDocument();
     expect(screen.getByText("แก้ไข Lot ใหม่")).toBeInTheDocument();
     expect(screen.getAllByText("Common A").length).toBeGreaterThan(0);
     expect(screen.getByText("Batch B-001 · ผลิต 01/08/2026")).toBeInTheDocument();
-    expect(within(screen.getByTestId("coa-approved-summary")).getByText("00032026 · P-2608-0003")).toBeInTheDocument();
-    expect(within(screen.getByTestId("coa-daily-request-summary")).getByText("3 คำขอ")).toBeInTheDocument();
-
-    const approvedDetailsCommand = screen.getByText("ดูรายละเอียดเอกสารที่อนุมัติ");
-    expect(approvedDetailsCommand.closest("details")).not.toHaveAttribute("open");
-    fireEvent.click(approvedDetailsCommand);
-    expect(approvedDetailsCommand.closest("details")).toHaveAttribute("open");
-
     fireEvent.click(screen.getByRole("button", { name: "ดูรายการรออนุมัติ" }));
     expect(await screen.findByRole("row", { name: /00022026/ })).toBeInTheDocument();
 

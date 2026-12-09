@@ -230,13 +230,6 @@ type CoaDuplicateGroup = {
   documents: CoaDocument[];
 };
 
-type CoaDailyRequestSummary = {
-  dateKey: string;
-  label: string;
-  count: number;
-  approvedCount: number;
-};
-
 function normalizeNotificationValue(value?: string | null) {
   return String(value || "").trim().replace(/\s+/g, " ");
 }
@@ -412,32 +405,6 @@ function duplicateBatchProductionDateGroups(docs: CoaDocument[]) {
   return sortedDuplicateGroups(groups);
 }
 
-function dailyRequestSummaries(docs: CoaDocument[], limit = 7) {
-  const summaries = new Map<string, { count: number; approvedCount: number }>();
-  for (const doc of docs) {
-    const dateKey = normalizeDateKey(doc.createdAt || doc.updatedAt);
-    if (!dateKey) continue;
-    const current = summaries.get(dateKey) ?? { count: 0, approvedCount: 0 };
-    current.count += 1;
-    if (isCoaApprovedDocument(doc)) current.approvedCount += 1;
-    summaries.set(dateKey, current);
-  }
-  return Array.from(summaries.entries())
-    .sort(([left], [right]) => right.localeCompare(left))
-    .slice(0, limit)
-    .map(([dateKey, summary]) => ({
-      dateKey,
-      label: formatSummaryDate(dateKey),
-      count: summary.count,
-      approvedCount: summary.approvedCount,
-    }));
-}
-
-function approvedSummaryDate(doc: CoaDocument) {
-  const dateKey = normalizeDateKey(doc.approval?.approvedAt || doc.updatedAt || doc.createdAt);
-  return dateKey ? formatSummaryDate(dateKey) : "ไม่ระบุวันที่อนุมัติ";
-}
-
 type CoaNotificationAlertProps = {
   pendingApprovalDocs: CoaDocument[];
   pendingApprovalPreviewDocs: CoaDocument[];
@@ -448,8 +415,6 @@ type CoaNotificationAlertProps = {
   duplicateCommonNameGroups: CoaDuplicateGroup[];
   duplicateBatchProductionDateGroups: CoaDuplicateGroup[];
   approvedDocs: CoaDocument[];
-  approvedPreviewDocs: CoaDocument[];
-  dailyRequestSummaries: CoaDailyRequestSummary[];
   onOpenStage: (stage: CoaWorkflowStage) => void;
 };
 
@@ -463,8 +428,6 @@ function CoaNotificationAlert({
   duplicateCommonNameGroups,
   duplicateBatchProductionDateGroups,
   approvedDocs,
-  approvedPreviewDocs,
-  dailyRequestSummaries,
   onOpenStage,
 }: CoaNotificationAlertProps) {
   const duplicateRequestStage = duplicateRequestDocs.some((doc) => workflowStageFor(doc) === "pendingApproval")
@@ -714,80 +677,6 @@ function CoaNotificationAlert({
                         <Badge variant="primary-soft">{group.documents.length} ใบ</Badge>
                       </div>
                       <div className="mt-1">{group.documents.slice(0, 3).map(coaNotificationLabel).join(" · ")}</div>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </div>
-          )}
-            </div>
-          </section>
-        )}
-        {(approvedDocs.length > 0 || dailyRequestSummaries.length > 0) && (
-          <section data-testid="coa-overview-section" className="rounded-lg border bg-muted/20 p-4">
-            <div className="mb-4 flex items-start gap-3 border-b pb-3">
-              <span className="rounded-md bg-primary/10 p-2 text-primary"><CheckCircle2 className="h-4 w-4" /></span>
-              <div>
-              <h4 className="text-base font-semibold text-foreground">ภาพรวมเอกสาร</h4>
-              <p className="text-xs text-muted-foreground">สรุปเอกสารที่พร้อมใช้งาน และจำนวนคำขอรายวัน</p>
-              </div>
-            </div>
-            <div className="grid items-stretch gap-4 lg:grid-cols-2">
-          {approvedDocs.length > 0 && (
-            <div data-testid="coa-approved-summary" className="rounded-lg border bg-card p-4 shadow-sm">
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <FileCheck2 className="h-4 w-4" />
-                สรุปข้อมูลที่ผ่านการอนุมัติ
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">รวมเอกสารสถานะอนุมัติแล้ว พิมพ์แล้ว และออกซ้ำที่พร้อมใช้งาน</p>
-              <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-foreground">
-                <div className="rounded border bg-muted/50 p-2">
-                  <div className="text-lg font-bold text-foreground">{approvedDocs.length}</div>
-                  <div>รายการที่ผ่านอนุมัติ</div>
-                </div>
-                <div className="rounded border bg-muted/50 p-2">
-                  <div className="text-lg font-bold text-foreground">{approvedDocs.filter((doc) => isToday(doc.approval?.approvedAt || doc.updatedAt || doc.createdAt)).length}</div>
-                  <div>อนุมัติวันนี้</div>
-                </div>
-              </div>
-              <details className="group mt-3 border-t pt-2">
-                <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-primary [&::-webkit-details-marker]:hidden">
-                  ดูรายละเอียดเอกสารที่อนุมัติ
-                  <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
-                </summary>
-                <ul className="mt-2 space-y-2 text-xs text-foreground">
-                  {approvedPreviewDocs.map((doc) => (
-                    <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
-                      <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                      <div>{customerName(doc)} · อนุมัติ {approvedSummaryDate(doc)}</div>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </div>
-          )}
-          {dailyRequestSummaries.length > 0 && (
-            <div data-testid="coa-daily-request-summary" className="rounded-lg border bg-card p-4 shadow-sm">
-              <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                <BellRing className="h-4 w-4" />
-                สรุปจำนวนคำขอแต่ละวัน
-              </div>
-              <p className="mt-1 text-xs text-muted-foreground">
-                {dailyRequestSummaries.length} วัน · รวม {dailyRequestSummaries.reduce((sum, summary) => sum + summary.count, 0)} คำขอ
-              </p>
-              <details className="group mt-3 border-t pt-2">
-                <summary className="flex cursor-pointer list-none items-center justify-between text-xs font-semibold text-primary [&::-webkit-details-marker]:hidden">
-                  ดูรายละเอียดคำขอแต่ละวัน
-                  <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" />
-                </summary>
-                <ul className="mt-2 space-y-2 text-xs text-foreground">
-                  {dailyRequestSummaries.map((summary) => (
-                    <li key={summary.dateKey} className="flex flex-wrap items-center justify-between gap-2 rounded border bg-muted/50 px-2 py-1.5">
-                      <span className="font-semibold">{summary.label}</span>
-                      <span className="flex flex-wrap items-center gap-2">
-                        <Badge variant="primary-soft">{summary.count} คำขอ</Badge>
-                        {summary.approvedCount > 0 && <Badge variant="primary-soft">อนุมัติ {summary.approvedCount}</Badge>}
-                      </span>
                     </li>
                   ))}
                 </ul>
@@ -1106,11 +995,9 @@ export default function CoaCenterPage() {
   const duplicateCommonNameAlertGroups = useMemo(() => duplicateCommonNameGroups(alertScopeItems), [alertScopeItems]);
   const duplicateBatchProductionAlertGroups = useMemo(() => duplicateBatchProductionDateGroups(alertScopeItems), [alertScopeItems]);
   const approvedDocs = useMemo(() => alertScopeItems.filter(isCoaApprovedDocument), [alertScopeItems]);
-  const dailyRequestAlertSummaries = useMemo(() => dailyRequestSummaries(alertScopeItems), [alertScopeItems]);
   const pendingApprovalPreviewDocs = useMemo(() => latestCoaDocuments(pendingApprovalDocs), [pendingApprovalDocs]);
   const correctionPreviewDocs = useMemo(() => latestCoaDocuments(correctionDocs), [correctionDocs]);
   const duplicateRequestPreviewDocs = useMemo(() => latestCoaDocuments(duplicateRequestDocs), [duplicateRequestDocs]);
-  const approvedPreviewDocs = useMemo(() => latestCoaDocuments(approvedDocs), [approvedDocs]);
   const notificationButtonCount = pendingApprovalDocs.length
     + correctionDocs.length
     + duplicateRequestDocs.length
@@ -1248,8 +1135,6 @@ export default function CoaCenterPage() {
                 duplicateCommonNameGroups={duplicateCommonNameAlertGroups}
                 duplicateBatchProductionDateGroups={duplicateBatchProductionAlertGroups}
                 approvedDocs={approvedDocs}
-                approvedPreviewDocs={approvedPreviewDocs}
-                dailyRequestSummaries={dailyRequestAlertSummaries}
                 onOpenStage={showWorkflowStage}
               />
             </div>
