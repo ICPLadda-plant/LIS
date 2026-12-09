@@ -9,7 +9,8 @@ export function extractScannedCode(raw: string): string {
   if (!text || text.startsWith('LIS-EXTRA-')) return text;
   try {
     const payload = JSON.parse(text);
-    const value = payload?.additionalSampleCode ?? payload?.qrCode ?? payload?.id ?? payload?.petitionId ?? payload?.petitionNo ?? payload?.sampleId;
+    // ป้ายรุ่นใหม่มีทั้ง id และ label: ใช้เลขใบนำส่งเป็นตัวตนหลัก เพื่อไม่ผูกงานผิดเมื่อ QR มี id เก่า/ค้าง
+    const value = payload?.additionalSampleCode ?? payload?.qrCode ?? payload?.label ?? payload?.id ?? payload?.petitionId ?? payload?.petitionNo ?? payload?.sampleId;
     if (typeof value === 'string' && value.trim()) return value.trim();
   } catch {
     if (text.startsWith('{')) return text;

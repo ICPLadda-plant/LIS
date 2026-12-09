@@ -20,6 +20,10 @@ describe('additional sample QR boundaries', () => {
     expect(extractScannedCode('https://example.test/LIS/petition/old-id')).toBe('old-id');
   });
 
+  it('uses the delivery label over a stale petition id', () => {
+    expect(extractScannedCode(JSON.stringify({ id: 'stale-petition', label: 'P451/69', itemSeq: 1 }))).toBe('P451/69');
+  });
+
   it('resolves only matching server round metadata', () => {
     expect(getScannedAdditionalSample(petition, request.qrCode, 'qc')).toEqual(request);
     expect(() => getScannedAdditionalSample({ ...petition, scannedAdditionalSampleCode: 'other' }, request.qrCode, 'qc')).toThrow(/ไม่ตรง/);
