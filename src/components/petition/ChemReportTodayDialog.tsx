@@ -11,7 +11,7 @@ import { api, type ParameterItem } from '@/lib/api';
 import { fetchLabRequestsByPetition, usePetitionList } from '@/hooks/usePetition';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
 import { buddhistDate } from '@/lib/labReport';
-import { buildChemAnalysisSheets, CHEM_REPORT_SAMPLES_PER_SHEET, type ChemReportSheet } from '@/lib/chemAnalysisReport';
+import { buildChemAnalysisSheets, CHEM_REPORT_SAMPLES_PER_SHEET, joinSentTimes, type ChemReportSheet } from '@/lib/chemAnalysisReport';
 import { itemRequiresSide } from '@/lib/itemApprovals';
 import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { labReceivedAt } from '@/lib/receiveStatus';
@@ -35,7 +35,7 @@ function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
     const chunk = single.slice(start, start + CHEM_REPORT_SAMPLES_PER_SHEET);
     const [first] = chunk;
     const join = (get: (sheet: ChemReportSheet) => string | undefined) => joinUnique(chunk.map(get));
-    // วันที่ส่งตัวอย่าง = วันที่ตัวอย่างถูกส่งครั้งแรก (ใบที่ส่งเก่าสุด) พร้อมเวลาของใบนั้น
+    // วันที่ส่งตัวอย่าง = วันที่ตัวอย่างถูกส่งครั้งแรก (ใบที่ส่งเก่าสุด), เวลาส่งแสดงครบทุกตัวอย่าง
     const earliestSent = chunk.filter((s) => s.customer.sentDate).sort((a, b) => dateSortKey(a.customer.sentDate).localeCompare(dateSortKey(b.customer.sentDate)))[0] ?? first;
     merged.push({
       runNo: join((s) => s.runNo),
@@ -46,7 +46,7 @@ function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
         sampleCount: String(chunk.length),
         submissionNo: join((s) => s.customer.submissionNo),
         sentDate: earliestSent.customer.sentDate,
-        sentTime: earliestSent.customer.sentTime,
+        sentTime: joinSentTimes(chunk.map((s) => s.customer.sentTime)),
         importDate: join((s) => s.customer.importDate),
         batchNo: join((s) => s.customer.batchNo),
         testRound: join((s) => s.customer.testRound),

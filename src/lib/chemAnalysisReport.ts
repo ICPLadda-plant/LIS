@@ -190,13 +190,18 @@ function timeOf(iso?: string | null): string {
   return `${String(date.getHours()).padStart(2, "0")}.${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
+// รวมเวลาส่งหลายตัวอย่าง: "08.34 น." + "10.05, 08.34 น." → "08.34, 10.05 น."
+export function joinSentTimes(times: string[]): string {
+  const all = unique(times.flatMap((t) => t.replace(/\s*น\.$/, "").split(", "))).sort();
+  return all.length ? `${all.join(", ")} น.` : "";
+}
+
 // เวลาส่งของแต่ละตัวอย่าง = เวลา Lab รับป้ายนั้น ถ้าไม่มีใช้เวลา Lab รับของคำร้อง
 function sheetSentTimes(petition: Petition, items: PetitionItem[]): string {
-  const times = unique(items.map((item) => timeOf(
+  return joinSentTimes(items.map((item) => timeOf(
     petition.labelReceipts?.find((r) => r.side === "lab" && r.key === sampleLabelGroupKey(item))?.receivedAt
       || labReceivedAt(petition),
-  ))).sort();
-  return times.length ? `${times.join(", ")} น.` : "";
+  )));
 }
 
 /**

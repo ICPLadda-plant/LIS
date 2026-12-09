@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
 import type { LabReportPage } from "@/lib/labReport";
-import { buildChemAnalysisSheets, canPrintChemAnalysisReport, sheetSentAt } from "./chemAnalysisReport";
+import { buildChemAnalysisSheets, canPrintChemAnalysisReport, joinSentTimes, sheetSentAt } from "./chemAnalysisReport";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 function page(batchNo: string, ai: string): LabReportPage {
@@ -121,6 +121,10 @@ describe("buildChemAnalysisSheets", () => {
     } as unknown as Petition;
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1"), page("B2", "35.2")]);
     expect(sheet.customer.sentTime).toBe("08.34, 10.05 น.");
+  });
+
+  it("รวมใบจากหลายคำร้อง: แสดงเวลาส่งทุกใบ", () => {
+    expect(joinSentTimes(["10.05 น.", "08.34 น.", "", "08.34, 09.00 น."])).toBe("08.34, 09.00, 10.05 น.");
   });
 });
 
