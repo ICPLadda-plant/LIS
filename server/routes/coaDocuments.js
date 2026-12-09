@@ -286,8 +286,8 @@ async function latestAiLabData(petitions, sample) {
   const commonName = manualText(sample?.commonName);
   const selection = findLatestAiLabItems(petitions, sample);
   const hasBatch = Boolean(manualText(sample?.batchNo || sample?.lotNo));
-  const allowCoverage = ['grWpSp', 'liquid'].includes(formKindForCommonName(commonName));
-  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact' || (allowCoverage && ['previous', 'sample'].includes(candidate.matchKind)));
+  const allowPreviousBatch = ['grWpSp', 'liquid'].includes(formKindForCommonName(commonName));
+  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous'));
   const candidates = (hasBatch ? batchCandidates : selection.candidates).slice(0, 100);
   if (candidates.length) {
     const petitionIds = [...new Set(candidates.map((candidate) => String(candidate.petition._id)))];
@@ -938,6 +938,12 @@ function syntheticDevRolesFromEmail(email) {
   return mergeBaseRolesForFamilies(roleIds);
 }
 
+function isSyntheticDevActor(actor = {}) {
+  return process.env.ALLOW_DEV_STATUS === 'true'
+    && process.env.NODE_ENV !== 'production'
+    && String(actor.email || '').trim().toLowerCase().endsWith(SYNTHETIC_DEV_EMAIL_SUFFIX);
+}
+
 async function actorFromRequest(body = {}) {
   const requested = body._user || body.actor || {};
   const requestedActor = actorFromBody(body);
@@ -1324,10 +1330,8 @@ router.post('/erp-manual', async (req, res) => {
     const source = requests.find((row) => row._id === baseExternalRequestId(req.body.externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
     const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
-    const number = req.body.autoAssignNumber === true ? await nextCoaNumber() : {};
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
-        ...number,
         sourceType: 'erpManual', externalRequestId: req.body.externalRequestId,
         externalCoaRequest: source.externalCoaRequest,
         petitionNoSnapshot: source.petitionNoSnapshot,
@@ -1485,7 +1489,10 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     const legacyBatchResultData = resultRowsFromLegacyLabs(
       (legacyAiMatch || legacyMatch)?.matchingRows, sample.commonName,
     );
-    const aiResultData = legacyBatchResultData.ai ? legacyBatchResultData : aiLabData.resultData;
+    const legacyAiMatchKind = legacyAiMatch?.matchKind === 'exactBatch' ? 'exact' : legacyAiMatch ? 'previous' : null;
+    const useLegacyAi = Boolean(legacyBatchResultData.ai
+      && aiCandidateMatchRank({ matchKind: legacyAiMatchKind }) > aiCandidateMatchRank(aiLabData.best || {}));
+    const aiResultData = useLegacyAi ? legacyBatchResultData : aiLabData.resultData;
     resultData.rows = mergeResultRows(
       resultData.rows,
       legacyResultData.rows.filter((row) => !isAiContentTestItem(row.testItem)),
@@ -1507,13 +1514,11 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
         testItem: 'Date of analysis', criteria: '-', result: resultData.analysisDate, unit: '', method: '',
       });
     }
-    const analysisMatch = aiLabData.best || lab.best;
+    const analysisMatch = useLegacyAi ? null : aiLabData.best;
     if (analysisMatch && analysisMatch.matchKind !== 'exact') {
       sample.analysisBatchNo = manualText(analysisMatch.item?.batchNo || analysisMatch.item?.lotNo);
-    } else if (legacyAiMatch && legacyAiMatch.matchKind !== 'exactBatch') {
+    } else if (useLegacyAi && legacyAiMatch?.matchKind !== 'exactBatch') {
       sample.analysisBatchNo = legacyAiMatch.batchNo;
-    } else if (legacyMatch?.matchKind === 'productHistory' && authoritativeBatch) {
-      sample.analysisBatchNo = legacyMatch.batchNo;
     }
     let density = resultData.density;
     if (sample.batchNo) {
@@ -1642,10 +1647,14 @@ router.get('/lab-ai-lookup', async (req, res) => {
       requireAi: true, allowPreviousBatch: true,
     });
     const legacyResultData = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
-    const resultData = legacyResultData.ai ? legacyResultData : lab.resultData;
+    const legacyMatchKind = legacyMatch?.matchKind === 'exactBatch' ? 'exact' : legacyMatch ? 'previous' : null;
+    const labMatchRank = aiCandidateMatchRank(lab.best || {});
+    const legacyMatchRank = aiCandidateMatchRank({ matchKind: legacyMatchKind });
+    const useLegacy = Boolean(legacyResultData.ai && legacyMatchRank > labMatchRank);
+    const resultData = useLegacy ? legacyResultData : lab.resultData;
     const ai = resultData.rows.find((row) => isAiContentTestItem(row.testItem)) || null;
     if (!ai) return res.json({ batchNo, commonName, ai: null, analysisDate: '', match: null });
-    const match = legacyResultData.ai ? {
+    const match = useLegacy ? {
       petitionId: `legacy:${legacyMatch?.row?._id || ''}`,
       petitionNo: 'ผล Lab เดิม',
       itemSeq: 1,
@@ -1869,7 +1878,7 @@ router.post('/:id/submit', async (req, res) => {
     const actor = await actorFromRequest(req.body);
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
-    if (doc.sourceType === 'erpManual' && !isQcLine(actor)) {
+    if (doc.sourceType === 'erpManual' && !isQcLine(actor) && !isSyntheticDevActor(actor)) {
       return res.status(403).json({ error: 'COA จาก ERP ต้องผ่านการตรวจสอบและกดเสร็จสิ้นโดย QC Line' });
     }
     const snapshots = doc.sourceType === 'erpManual' ? validateManualCoa(doc)
@@ -2107,6 +2116,7 @@ router.delete('/:id', async (req, res) => {
 module.exports = router;
 module.exports.freezeSnapshots = freezeSnapshots;
 module.exports.actorFromRequest = actorFromRequest;
+module.exports.isSyntheticDevActor = isSyntheticDevActor;
 module.exports.withCoaTransaction = withCoaTransaction;
 module.exports.externalCoaRowsToDocuments = externalCoaRowsToDocuments;
 module.exports.groupExternalCoaDocumentsByProductionDate = groupExternalCoaDocumentsByProductionDate;

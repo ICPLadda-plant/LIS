@@ -257,6 +257,10 @@ function LiquidCoaPage({ page, index }: { page: CoaReportPage; index: number }) 
 function BromadioloneCoaPage({ page, index }: { page: CoaReportPage; index: number }) {
   const sample = page.samples[0];
   const appearance = sample?.rows.find((row) => /^appearance$/i.test(row.testItem?.trim() ?? ""));
+  const multiple = page.samples.length > 1;
+  const batchResults = (value: (item: CoaReportSample) => string) => page.samples
+    .map((item) => `${item.batchLabel}: ${value(item) === "-" ? "" : value(item)}`)
+    .join("\n");
 
   return (
     <section className="coa-page coa-brom-page" key={page.coaNo + "-" + index}>
@@ -282,7 +286,7 @@ function BromadioloneCoaPage({ page, index }: { page: CoaReportPage; index: numb
           </tr>
         </thead>
         <tbody>
-          {sample?.selectedResultsOnly ? <SelectedCoaRows sample={sample} /> : <>
+          <>
           <tr>
             <td>Appearance</td>
             <td>{appearance?.criteria && appearance.criteria !== "-" ? appearance.criteria : "Red wax block"}</td>
@@ -290,23 +294,23 @@ function BromadioloneCoaPage({ page, index }: { page: CoaReportPage; index: numb
           </tr>
           <tr>
             <td colSpan={2}>BATCH NO.</td>
-            <td style={{ whiteSpace: "pre-line" }}>{sample?.batchLabel === "-" ? "" : sample?.batchLabel}</td>
+            <td style={{ whiteSpace: "pre-line" }}>{page.samples.map((item) => item.batchLabel).filter((value) => value !== "-").join(", ")}</td>
           </tr>
           <tr>
             <td>%AI content (W/W)</td>
             <td>{sample?.aiContentCriteria === "-" ? "0.005% ± 0.00125" : sample?.aiContentCriteria}</td>
-            <td className="coa-ai-result"><AiResultValue>{sample?.aiContentResult === "-" ? "" : sample?.aiContentResult}</AiResultValue></td>
+            <td className="coa-ai-result" style={{ whiteSpace: "pre-line" }}><AiResultValue>{multiple ? batchResults((item) => item.aiContentResult) : sample?.aiContentResult === "-" ? "" : sample?.aiContentResult}</AiResultValue></td>
           </tr>
           <tr>
             <td>Wax block size</td>
             <td>{sample?.waxBlockSizeCriteria || "5.88 gm ± 5%"}</td>
-            <td>{sample?.waxBlockSizeResult === "-" ? "" : sample?.waxBlockSizeResult}</td>
+            <td style={{ whiteSpace: "pre-line" }}>{multiple ? batchResults((item) => item.waxBlockSizeResult) : sample?.waxBlockSizeResult === "-" ? "" : sample?.waxBlockSizeResult}</td>
           </tr>
           <tr>
             <td colSpan={2}>Date of analysis</td>
-            <td>{sample?.dateOfAnalysis === "-" ? "" : sample?.dateOfAnalysis}</td>
+            <td style={{ whiteSpace: "pre-line" }}>{multiple ? batchResults((item) => item.dateOfAnalysis) : sample?.dateOfAnalysis === "-" ? "" : sample?.dateOfAnalysis}</td>
           </tr>
-          </>}
+          </>
         </tbody>
       </table>
 

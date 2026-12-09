@@ -140,7 +140,6 @@ export type ManualCoaInput = {
   sample?: CoaSampleSnapshot;
   samples?: CoaSampleSnapshot[];
   results: CoaResultSnapshot[];
-  autoAssignNumber?: boolean;
   remark?: string;
   _user?: unknown;
 };

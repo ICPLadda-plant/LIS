@@ -296,23 +296,15 @@ describe("CoaCenterPage", () => {
     expect(screen.getByText("อนุมัติแล้ว 1 รายการ")).toBeInTheDocument();
     expect(screen.getByText("งานที่ต้องดำเนินการ")).toBeInTheDocument();
     expect(screen.getByText("ข้อมูลซ้ำที่ต้องตรวจสอบ")).toBeInTheDocument();
-    expect(screen.getByText("ภาพรวมเอกสาร")).toBeInTheDocument();
+    expect(screen.queryByText("ภาพรวมเอกสาร")).not.toBeInTheDocument();
     expect(screen.getByTestId("coa-action-required-section")).toBeInTheDocument();
     expect(screen.getByTestId("coa-duplicate-check-section")).toBeInTheDocument();
-    expect(screen.getByTestId("coa-overview-section")).toBeInTheDocument();
+    expect(screen.queryByTestId("coa-overview-section")).not.toBeInTheDocument();
     expect(screen.getAllByText("00022026 · P-2608-0002").length).toBeGreaterThan(0);
     expect(screen.getByText("00062026 · P-2608-0005")).toBeInTheDocument();
     expect(screen.getByText("แก้ไข Lot ใหม่")).toBeInTheDocument();
     expect(screen.getAllByText("Common A").length).toBeGreaterThan(0);
     expect(screen.getByText("Batch B-001 · ผลิต 01/08/2026")).toBeInTheDocument();
-    expect(within(screen.getByTestId("coa-approved-summary")).getByText("00032026 · P-2608-0003")).toBeInTheDocument();
-    expect(within(screen.getByTestId("coa-daily-request-summary")).getByText("3 คำขอ")).toBeInTheDocument();
-
-    const approvedDetailsCommand = screen.getByText("ดูรายละเอียดเอกสารที่อนุมัติ");
-    expect(approvedDetailsCommand.closest("details")).not.toHaveAttribute("open");
-    fireEvent.click(approvedDetailsCommand);
-    expect(approvedDetailsCommand.closest("details")).toHaveAttribute("open");
-
     fireEvent.click(screen.getByRole("button", { name: "ดูรายการรออนุมัติ" }));
     expect(await screen.findByRole("row", { name: /00022026/ })).toBeInTheDocument();
 
@@ -559,7 +551,7 @@ describe("CoaCenterPage", () => {
     expect(screen.getByLabelText("Lot No.")).toHaveValue("26S-PCB25-480-091069");
   });
 
-  it("creates numbered ERP drafts by shipment date for QC review", async () => {
+  it("creates unnumbered ERP drafts by shipment date for QC review", async () => {
     const request = (id: string, shipmentDate: string, batchNo: string) => ({
       _id: id, coaNo: null, coaYear: 2026, revision: 0, status: "requested" as const,
       petitionId: id, petitionNoSnapshot: id, selectedItemSeqs: [10000],
@@ -599,7 +591,7 @@ describe("CoaCenterPage", () => {
     await waitFor(() => expect(api.createErpManualCoaDocument).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.map(([body]) => body.externalRequestId))
       .toEqual(["first", "later"]);
-    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.every(([body]) => body.autoAssignNumber === true)).toBe(true);
+    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.every(([body]) => !("autoAssignNumber" in body))).toBe(true);
     expect(api.submitCoaDocument).not.toHaveBeenCalled();
     expect(api.approveCoaDocument).not.toHaveBeenCalled();
   });
@@ -792,6 +784,10 @@ describe("CoaCenterPage", () => {
     expect(screen.getByRole("button", { name: "แก้ไข COA 00012026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "เสร็จสิ้น COA 00012026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ลบ COA 00012026" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "เสร็จสิ้น COA 00012026" }));
+    await waitFor(() => expect(api.submitCoaDocument).toHaveBeenCalledWith("c1", expect.any(Object)));
+    expect(screen.getByRole("button", { name: "สถานะ รออนุมัติ" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("simulates a BROMADIOLONE 0.005% COA through QC Head approval", async () => {

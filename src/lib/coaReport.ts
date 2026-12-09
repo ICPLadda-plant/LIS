@@ -118,7 +118,9 @@ function aiContentCriteria(rows: CoaResultSnapshot[], sample: CoaSampleSnapshot)
 }
 
 function waxBlockSizeResult(rows: CoaResultSnapshot[]): string {
-  return rows.find((row) => /wax\s*block\s*size/i.test(row.testItem ?? ""))?.result || "-";
+  const row = rows.find((item) => /wax\s*block\s*size/i.test(item.testItem ?? ""));
+  if (!row?.result) return "-";
+  return row.unit && !row.result.toLowerCase().endsWith(row.unit.toLowerCase()) ? `${row.result} ${row.unit}` : row.result;
 }
 
 function waxBlockSizeCriteria(rows: CoaResultSnapshot[], sample: CoaSampleSnapshot): string {
@@ -181,9 +183,13 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
       dateOfAnalysis: dateOfAnalysis(rows),
     };
   });
-  const sampleGroups = samples.some((sample) => templateKindFor([sample]) !== "standard")
-    ? samples.map((sample) => [sample])
-    : [samples];
+  const allBromadiolone = samples.length > 0 && samples.every((sample) => isBromadiolone0005CommonName(sample.commonName));
+  const sameProductionDate = new Set(samples.map((sample) => sample.productionDate?.slice(0, 10) || "")).size <= 1;
+  const sampleGroups = allBromadiolone && sameProductionDate
+    ? [samples]
+    : samples.some((sample) => templateKindFor([sample]) !== "standard")
+      ? samples.map((sample) => [sample])
+      : [samples];
   return sampleGroups.map((group) => {
     const template = templateKindFor(group);
     return {

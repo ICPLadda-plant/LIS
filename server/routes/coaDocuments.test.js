@@ -153,7 +153,8 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     CoaDocument.findById = () => ({ then: (resolve) => resolve(document), lean: async () => document });
     const body = { externalRequestId: 'external-coa-request-SO-1-10000',
       sample: { sampleName: 'Trade', commonName: 'Chemical', batchNo: 'B1', productionDate: '2026-10-01' },
-      results: [{ testItem: 'Appearance', criteria: 'Clear', result: 'Conform' }], _user: { email: 'qc@example.com' } };
+      results: [{ testItem: 'Appearance', criteria: 'Clear', result: 'Conform' }],
+      autoAssignNumber: true, _user: { email: 'qc@example.com' } };
     const missing = await invoke('/erp-manual', 'post', { body: { ...body, externalRequestId: 'missing' } });
     assert.equal(missing.statusCode, 404);
     const invalid = await invoke('/erp-manual', 'post', { body: { ...body, results: [] } });
@@ -164,6 +165,7 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     assert.equal(document.petitionId, undefined);
     assert.equal(document.sourceType, 'erpManual');
     assert.equal(document.status, 'draft');
+    assert.equal(document.coaNo, undefined);
     const edited = await invoke('/:id', 'patch', { params: { id: document._id }, body: {
       ...body, results: [{ testItem: 'Appearance', criteria: 'Amber liquid', result: 'Conform', method: 'Visual' }],
     } });
@@ -197,6 +199,24 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     global.fetch = originals.fetch; CoaDocument.create = originals.create;
     CoaDocument.findById = originals.findById; CoaAuditLog.create = originals.auditCreate;
     Petition.findById = originals.petitionFindById; restoreActor();
+  }
+});
+
+test('DEV actor can finish an ERP COA while production actors still require QC Line', () => {
+  const previousAllowDev = process.env.ALLOW_DEV_STATUS;
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.ALLOW_DEV_STATUS = 'true';
+    process.env.NODE_ENV = 'development';
+    assert.equal(router.isSyntheticDevActor({ email: 'admin-dept-it.dev@icpladda.com' }), true);
+    assert.equal(router.isSyntheticDevActor({ email: 'admin@icpladda.com' }), false);
+    process.env.NODE_ENV = 'production';
+    assert.equal(router.isSyntheticDevActor({ email: 'admin-dept-it.dev@icpladda.com' }), false);
+  } finally {
+    if (previousAllowDev === undefined) delete process.env.ALLOW_DEV_STATUS;
+    else process.env.ALLOW_DEV_STATUS = previousAllowDev;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
   }
 });
 
@@ -945,7 +965,7 @@ test('ERP request list resolves the real Batch from Lab and Density history', ()
   );
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, '028');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-06');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-07');
 });
 
 test('ERP request list keeps the real Lab Batch when no newer Density Batch exists', () => {
@@ -963,7 +983,7 @@ test('ERP request list keeps the real Lab Batch when no newer Density Batch exis
   );
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, '20260420');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-02');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-03');
 });
 
 test('production petition lookup includes every item in a grouped sale order', () => {
@@ -1919,7 +1939,7 @@ test('ERP autofill leaves production date blank without Lot Description', async 
   }
 });
 
-test('ERP autofill averages AI only from records with the exact batch', async () => {
+test('ERP autofill prefers averaged exact LIS results over a previous legacy batch', async () => {
   const originals = {
     fetch: global.fetch,
     petitionFind: Petition.find,
@@ -1930,7 +1950,7 @@ test('ERP autofill averages AI only from records with the exact batch', async ()
     densityFind: ResultDensity.find,
   };
   const commonName = 'GLYPHOSATE 48% W/V SL';
-  const batchNo = 'FG260902-008';
+  const batchNo = '143';
   const externalRow = {
     SaleOrderNo: 'SO-AI-AVERAGE', Line: 10000, ItemNo: 'F-TEST-1X20', TradeName: 'Test Trade',
     CommonName: commonName, CustomerName: 'Customer', PackingSize: '20*1 L',
@@ -1965,7 +1985,11 @@ test('ERP autofill averages AI only from records with the exact batch', async ()
     Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => petitions }) }) });
     LabRequest.find = () => ({ lean: async () => [] });
     CoaDocument.find = () => sortedLimitedLean([]);
-    LegacyLabResult.find = () => ({ lean: async () => [] });
+    LegacyLabResult.find = () => ({ lean: async () => [{
+      _id: 'legacy-previous', sample_name: commonName, batch_no: '142',
+      production_date: '11/10/2569', test_date: '11/10/2569',
+      tests: [{ test_name: 'Glyphosate', result: '47.90 %W/V', criteria: '45.60-50.40' }],
+    }] });
     QCTestResult.find = (query) => {
       if (typeof query.itemSeq === 'number') {
         return { sort: () => ({ lean: async () => [
@@ -1989,6 +2013,7 @@ test('ERP autofill averages AI only from records with the exact batch', async ()
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.results.find((row) => row.testItem === '%AI content').result, '24.305%');
     assert.equal(res.body.results.find((row) => row.testItem === 'Date of analysis').result, '2026-10-12');
+    assert.equal(res.body.sample.analysisBatchNo, undefined);
   } finally {
     global.fetch = originals.fetch;
     Petition.find = originals.petitionFind;
@@ -2437,7 +2462,44 @@ test('real-time Lab AI lookup uses the previous batch for liquid coverage', asyn
   }
 });
 
-test('real-time Lab AI lookup uses the nearest same-product batch for liquid coverage', async () => {
+test('real-time Lab AI lookup prefers an approved exact LIS batch over a previous legacy batch', async () => {
+  const originals = {
+    petitionFind: Petition.find,
+    legacyFind: LegacyLabResult.find,
+    qcFind: QCTestResult.find,
+  };
+  const commonName = 'FENOBUCARB 50% EC';
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [{
+      _id: 'petition-exact', petitionNo: 'P-EXACT', labApprovedAt: '2026-10-09T00:00:00.000Z',
+      items: [{ seq: 1, sampleName: 'Product A', commonName, batchNo: '143' }],
+    }] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [{
+      _id: 'legacy-previous', sample_name: commonName, batch_no: '142',
+      production_date: '08/10/2569', test_date: '08/10/2569',
+      tests: [{ test_name: 'Fenobucarb', result: '49.10 %W/V', criteria: '47.50-52.50' }],
+    }] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [{
+      petitionId: 'petition-exact', itemSeq: 1, parameterName: '%AI',
+      values: { '%AI::fenobucarb': '50.12' }, updatedAt: '2026-10-09T00:00:00.000Z',
+    }] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '143', commonName, sampleName: 'Product A' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai.result, '50.12%');
+    assert.equal(res.body.match.batchNo, '143');
+    assert.equal(res.body.match.matchKind, 'exact');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
+test('real-time Lab AI lookup never uses a future same-product batch', async () => {
   const originals = {
     petitionFind: Petition.find,
     legacyFind: LegacyLabResult.find,
@@ -2460,9 +2522,8 @@ test('real-time Lab AI lookup uses the nearest same-product batch for liquid cov
     });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.ai.result, '50.12%');
-    assert.equal(res.body.match.batchNo, '030');
-    assert.equal(res.body.match.matchKind, 'sample');
+    assert.equal(res.body.ai, null);
+    assert.equal(res.body.match, null);
   } finally {
     Petition.find = originals.petitionFind;
     LegacyLabResult.find = originals.legacyFind;

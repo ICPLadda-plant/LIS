@@ -168,11 +168,7 @@ function productionDateFromRow(row, fallback = '') {
   const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
   const registeringDate = pick(row, ['registering_date', 'registeringDate']);
-  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
-  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && createdDate && productionDate) {
-    productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
-      .toISOString().slice(0, 10);
-  }
+  const productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
   // ponytail: LIS production data is modern; widen this if pre-2000 records are imported intentionally.
   return productionDate && Number(productionDate.slice(0, 4)) >= 2000 ? productionDate : '';
 }
@@ -439,27 +435,25 @@ function physicalFromQc(result) {
   };
 }
 
-function aiValueFromRow(row, commonName) {
-  const substance = normalizeText(commonName).split(/\s|\+|,/)[0];
+function aiValuesFromRow(row) {
   const values = [];
   for (const [key, value] of Object.entries(row || {})) {
     if (isAiContentTestItem(key) && text(value)) {
       values.push({ key, value });
     }
   }
-  const selected = values.find((entry) => substance && normalizeText(entry.key).includes(`::${substance}`))
-    || values.find((entry) => normalizeText(entry.key) !== '%ai')
-    || values[0];
-  if (!selected) return null;
-  const raw = text(selected.value);
-  const numericText = raw.replace(/,/g, '').match(/[-+]?(?:\d+(?:\.\d+)?|\.\d+)/)?.[0] || '';
-  const numeric = Number(numericText);
-  return {
-    key: selected.key,
-    raw,
-    numeric: Number.isFinite(numeric) ? numeric : null,
-    decimals: numericText.includes('.') ? numericText.split('.')[1].length : 0,
-  };
+  const specific = values.filter((entry) => normalizeText(entry.key).includes('::'));
+  return (specific.length ? specific : values.slice(0, 1)).map((entry) => {
+    const raw = text(entry.value);
+    const numericText = raw.replace(/,/g, '').match(/[-+]?(?:\d+(?:\.\d+)?|\.\d+)/)?.[0] || '';
+    const numeric = Number(numericText);
+    return {
+      key: entry.key,
+      raw,
+      numeric: Number.isFinite(numeric) ? numeric : null,
+      decimals: numericText.includes('.') ? numericText.split('.')[1].length : 0,
+    };
+  });
 }
 
 function aiFromQcResults(qcResults, commonName) {
@@ -469,28 +463,31 @@ function aiFromQcResults(qcResults, commonName) {
       ? result.entries
       : [result?.values || {}];
     for (const row of rows) {
-      const selected = aiValueFromRow(row, commonName);
-      if (selected) values.push(selected);
+      values.push(...aiValuesFromRow(row));
     }
   }
   if (!values.length) return null;
-  const numericValues = values.filter((entry) => entry.numeric !== null);
-  if (numericValues.length <= 1) {
-    const selected = numericValues[0] || values[0];
-    return {
-      result: selected.raw.includes('%') ? selected.raw : `${selected.raw}%`,
-      key: selected.key,
-      valueCount: 1,
-    };
+  const groups = new Map();
+  for (const value of values) {
+    const key = normalizeText(value.key);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(value);
   }
-  const average = numericValues.reduce((sum, entry) => sum + entry.numeric, 0) / numericValues.length;
-  const maxDecimals = Math.max(...numericValues.map((entry) => entry.decimals));
-  const precision = Math.min(10, maxDecimals + Math.ceil(Math.log10(numericValues.length)));
-  const formatted = average.toFixed(precision).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+  const formatted = [...groups.values()].map((group) => {
+    const numericValues = group.filter((entry) => entry.numeric !== null);
+    if (numericValues.length <= 1) {
+      const selected = numericValues[0] || group[0];
+      return selected.raw.includes('%') ? selected.raw : `${selected.raw}%`;
+    }
+    const average = numericValues.reduce((sum, entry) => sum + entry.numeric, 0) / numericValues.length;
+    const maxDecimals = Math.max(...numericValues.map((entry) => entry.decimals));
+    const precision = Math.min(10, maxDecimals + Math.ceil(Math.log10(numericValues.length)));
+    return `${average.toFixed(precision).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')}%`;
+  });
   return {
-    result: `${formatted}%`,
-    key: numericValues[0].key,
-    valueCount: numericValues.length,
+    result: formatted.join(' + '),
+    key: [...groups.keys()].join(' + '),
+    valueCount: values.length,
   };
 }
 
@@ -506,6 +503,18 @@ function densityReadingsFromQc(result) {
     }
   }
   return readings;
+}
+
+function waxBlockWeightFromQc(results) {
+  for (const result of results || []) {
+    if (!/ชั่ง\s*น้ำหนักยาหนู|wax\s*block/i.test(text(result?.parameterName))) continue;
+    const rows = Array.isArray(result?.entries) && result.entries.length ? result.entries : [result?.values || {}];
+    for (const row of rows) {
+      const value = Object.entries(row || {}).find(([key, entry]) => /น้ำหนัก|weight/i.test(key) && text(entry));
+      if (value) return text(value[1]).replace(/\s*(?:g|gm|กรัม)\s*$/i, '');
+    }
+  }
+  return '';
 }
 
 function findBestLabItem(petitions, sample) {
@@ -553,7 +562,7 @@ function findLatestAiLabItems(petitions, sample) {
   if (!commonName) return { best: null, candidates: [] };
   const candidates = [];
   for (const petition of petitions || []) {
-    if (petition?.status === 'rejected' || isExcludedResultSubmitter(petition?.submittedBy?.name)) continue;
+    if (petition?.status === 'rejected' || (!petition?.labApprovedAt && !petition?.approvedAt) || isExcludedResultSubmitter(petition?.submittedBy?.name)) continue;
     const eligibleItems = (petition.items || []).filter((item) => (
       normalizeText(item.commonName) === commonName
       && !isAfterDryingLabItem(item)
@@ -1225,6 +1234,9 @@ function resultRowsFromQc(qcResults, commonName, options = {}) {
   const physical = eligibleResults.map(physicalFromQc).find((entry) => entry.raw);
   const ai = options.includeAi === false ? null : aiFromQcResults(eligibleResults, commonName);
   const density = averagedDensity(eligibleResults.flatMap(densityReadingsFromQc));
+  const waxBlockWeight = /^BROMADIOLONE\s+0\.005%(?:\s|$)/i.test(text(commonName))
+    ? waxBlockWeightFromQc(eligibleResults)
+    : '';
   const rows = [];
   if (physical?.raw) rows.push({
     testItem: 'Appearance', criteria: physical.english || physical.raw, result: 'Conform', method: 'Visual', unit: '',
@@ -1235,13 +1247,16 @@ function resultRowsFromQc(qcResults, commonName, options = {}) {
   if (density) rows.push({
     testItem: 'Density at 30°C (g/cm³)', criteria: '-', result: density, unit: 'g/cm³', method: 'DMA 501',
   });
+  if (waxBlockWeight) rows.push({
+    testItem: 'Wax block size', criteria: '5.88 gm ± 5%', result: waxBlockWeight, unit: 'g', method: '',
+  });
   const analysisDate = eligibleResults
     .map((entry) => normalizeIsoDate(entry.updatedAt || entry.enteredAt))
     .filter(Boolean)
     .sort()
     .at(-1) || '';
   if (analysisDate) rows.push({ testItem: 'Date of analysis', criteria: '-', result: analysisDate, unit: '', method: '' });
-  return { rows, physical, ai, density, analysisDate };
+  return { rows, physical, ai, density, waxBlockWeight, analysisDate };
 }
 
 function formKindForCommonName(commonName) {

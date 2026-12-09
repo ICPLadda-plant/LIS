@@ -220,7 +220,7 @@ export default function ScannerPage() {
     }
     try {
       const found = await fetchPetitionByScannedCode(code);
-      const request = getScannedAdditionalSample(found, code);
+      const request = getScannedAdditionalSample(found, id);
       if (request && (request.status === 'sent' || deliveredRounds.current.has(request._id))) {
         throw new Error('ตัวอย่างเพิ่มรอบนี้นำส่งแล้ว ไม่สามารถนำส่งซ้ำได้');
       }
