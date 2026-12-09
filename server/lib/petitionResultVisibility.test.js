@@ -7,7 +7,13 @@ function matchesCondition(createdAt, condition) {
   if (!condition.$nor) return true;
   return !condition.$nor.some((clause) => {
     const range = clause.createdAt;
-    return createdAt >= range.$gte && createdAt < range.$lt;
+    if (!(createdAt >= range.$gte && createdAt < range.$lt)) return false;
+    const resultAt = clause.__resultAt;
+    return !resultAt || clause.$or.some(({ firstResultAt }) => {
+      if (firstResultAt === null) return resultAt === null;
+      if (firstResultAt.$lt) return resultAt < firstResultAt.$lt;
+      return resultAt >= firstResultAt.$gte;
+    });
   });
 }
 
@@ -19,6 +25,12 @@ test('พ.ย. 2026 (เวลาไทย) ถูกซ่อนทั้งเ
     new Date('2026-11-30T23:59:59+07:00'), // ปลายเดือน
   ];
   for (const d of samples) assert.equal(matchesCondition(d, cond), false, d.toISOString());
+});
+
+test('ใบนำส่ง พ.ย. 2026 ที่บันทึกผลใน ธ.ค. 2026 แสดงได้', () => {
+  const cond = hiddenPetitionCreatedAtCondition();
+  const clause = { ...cond.$nor[0], __resultAt: new Date('2026-12-10T12:00:00+07:00') };
+  assert.equal(matchesCondition(new Date('2026-11-15T12:00:00+07:00'), { $nor: [clause] }), true);
 });
 
 test('พ.ย. 2025 (ปีอื่น) ยังแสดงปกติ', () => {
