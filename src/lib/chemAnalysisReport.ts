@@ -11,6 +11,7 @@ import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 import { displayDrugName } from '@/lib/drugDisplayName';
 import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
 import { matchSubstanceKey, parseSubstances } from "@/lib/substances";
+import { productionItemNote } from "@/lib/samplePart";
 // วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
 // ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
@@ -63,6 +64,8 @@ export interface ChemReportSheet {
     reportDate: string;
     samples: ChemReportSample[];
     criteria: string;
+    /** หมายเหตุจากฝ่ายผลิตของตัวอย่างในใบ (แสดงท้ายบรรทัดเกณฑ์มาตรฐาน) */
+    note: string;
     analystName: string;
     labHeadName: string;
   };
@@ -265,6 +268,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         reportDate: clean(first.reportDate),
         samples: samples.map(({ ai, sg, batchNo, productionDate, testRound: round }) => ({ ai, sg, batchNo, productionDate, testRound: round })),
         criteria: unique(samples.map((sample) => sample.criteria)).join(" · "),
+        note: unique(chunk.map(({ item }) => productionItemNote(item.note))).join(" / "),
         analystName: clean(first.analystName),
         labHeadName: clean(first.labHeadName),
       },
