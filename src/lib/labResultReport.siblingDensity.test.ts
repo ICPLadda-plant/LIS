@@ -65,4 +65,12 @@ describe('lab report density with labelGroup split (same batch)', () => {
     const sgs = buildChemAnalysisSheets(split, pages).flatMap((s) => s.lab.samples.map((x) => x.sg));
     expect(sgs).toEqual(['1.044', '1.045']);
   });
+
+  // P-2612-0066: ยืนยัน ถพ. ครั้งเดียวทำให้ sgConfirmedValue ทุกแถวเป็นค่าเดียวกัน — ต้องใช้ค่าที่วัดของชุดตัวเอง และเรียงตามเลขที่ตัวอย่าง
+  it('prefers the measured density over a shared confirmed value and sorts by sample number', () => {
+    const swapped = { ...split, items: items.map((it) => ({ ...it, sgConfirmedValue: '1.044', sampleId: it.sampleId && String(3670 - it.seq) })) } as unknown as Petition;
+    const pages = buildLabResultReportPages({ petition: swapped, labRequests: [], parameters, qcResults: qc, groupMembership: new Map() });
+    const samples = buildChemAnalysisSheets(swapped, pages)[0].lab.samples;
+    expect(samples.map((x) => [x.sampleNo, x.sg])).toEqual([['3666/69', '1.045'], ['3668/69', '1.044']]);
+  });
 });

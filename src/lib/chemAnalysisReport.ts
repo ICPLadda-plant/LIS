@@ -220,11 +220,13 @@ function sheetSentTimes(petition: Petition, items: PetitionItem[]): string {
  * ใช้เฉพาะรายการที่ส่ง Lab และแบ่งใบละ 7 ตัวอย่างตามช่องในฟอร์ม
  */
 export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportPage[], qcResults: QCTestResult[] = []): ChemReportSheet[] {
+  // เรียงตามเลขที่ตัวอย่างน้อยไปมาก — ยังไม่มีเลขไว้ท้าย (sort คงลำดับเดิมเมื่อเท่ากัน)
   const entries = (petition.items ?? [])
     .map((item, index) => ({ item, page: labPages[index] }))
     .filter((entry): entry is { item: PetitionItem; page: LabReportPage } => (
       Boolean(entry.page?.sample) && itemRequiresSide(petition, entry.item, "lab")
-    ));
+    ))
+    .sort((a, b) => (Number(a.item.sampleId) || Infinity) - (Number(b.item.sampleId) || Infinity));
   if (!entries.length) return [];
 
   const sheets: ChemReportSheet[] = [];
@@ -238,7 +240,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       return {
         ai: positionedAiValues(ai, item),
         // ใบนี้มีหัวข้อ ถ.พ. อยู่แล้ว — ตัดหน่วย เช่น "0.966 g/cm³" เหลือ "0.966"
-        sg: formatSpecificGravity(aiValue(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq))),
+        // ค่าที่วัดจริงของชุดตัวอย่างนี้ (บน/ล่าง) มาก่อน: sgConfirmedValue ที่ยืนยันก่อนแยกรายการอาจเป็นค่าของอีกชุด
+        sg: formatSpecificGravity(aiValue(clean(sg?.result) || qcSpecificGravity(qcResults, item.seq) || clean(item.sgConfirmedValue))),
         batchNo: clean(page.sample.batchNo),
         productionDate: clean(page.sample.productionDate),
         note: clean(productionItemNote(item.note)),

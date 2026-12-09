@@ -148,9 +148,10 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
       // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
       const today = buddhistDate(new Date().toISOString());
-      // เรียงตามเลข Batch น้อยไปมาก (numeric: -9 ก่อน -10)
-      const byBatch = (a: ChemReportSheet, b: ChemReportSheet) => (a.lab.samples[0]?.batchNo ?? '').localeCompare(b.lab.samples[0]?.batchNo ?? '', undefined, { numeric: true });
-      setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(byBatch))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+      // เรียงตามเลขที่ตัวอย่างน้อยไปมาก (3715/69 ก่อน 3717/69) ยังไม่มีเลขไว้ท้าย แล้วค่อยเรียงตาม Batch
+      const sortKey = (s: ChemReportSheet) => `${s.lab.samples[0]?.sampleNo || '\uffff'} ${s.lab.samples[0]?.batchNo ?? ''}`;
+      const bySampleNo = (a: ChemReportSheet, b: ChemReportSheet) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true });
+      setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(bySampleNo))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
       return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
