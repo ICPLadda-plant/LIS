@@ -90,6 +90,9 @@ test('drugKey คงตัวเลขในชื่อสาร (2,4-D) แล
   assert.equal(drugKey('GLUFOSINATE-AMMONIUM 15% W/V SL (BLUE)'), 'glufosinateammonium');
   assert.equal(drugKey('Cartap HCl 4% GR'), 'cartaphcl');
   assert.equal(drugKey('ABAMECTIN 1.8% W/V EC'), 'abamectin');
+  const { substanceNameKey } = require('./dailyCalibration');
+  assert.equal(substanceNameKey('2,4-d', 'ANILOFOS 27.84% + 2,4-D BE 66.55%'), substanceNameKey('2,4-d-butyl', '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR (RED)'));
+  assert.notEqual(substanceNameKey('2,4-d', '2,4-D DIMETHYLAMMONIUM 84% SL'), '24dbutyl');
 });
 
 test('สารขึ้นต้นตัวเลข (2,4-D-BUTYL) ได้ค่า Area ของวันนี้แยกตามสาร', () => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { Button } from "@/components/ui/button";
 import { RotateCcw } from "lucide-react";
-import { aiSubstanceFromKey, drugNameKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
+import { aiSubstanceFromKey, drugNameKey, substanceNameKey, calculateAi, calculateCcsFromValues, controlRangeFor, formatCalculatedAi, CCS_CONC_LABEL, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, STANDARD_NO_LABEL } from "@/lib/aiCalculation";
 
 const AREA_LABELS = ["Area Inj.1", "Area Inj.2", "Area Inj.3"];
 const CONTROL_LABELS_LIST = [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL];
@@ -83,7 +83,8 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
   // ค่าล่าสุดที่ก้อนนี้เติมให้เองต่อช่อง
   const autoRef = useRef<Record<string, string>>({});
   const name = drugKey(commonName);
-  const subOf = (key: string, isArea: boolean) => (aiSubstanceFromKey(key) ? drugKey(aiSubstanceFromKey(key)) : (isArea ? name : ""));
+  const subKey = (key: string) => (aiSubstanceFromKey(key) ? substanceNameKey(aiSubstanceFromKey(key), commonName) : "");
+  const subOf = (key: string, isArea: boolean) => subKey(key) || (isArea ? name : "");
 
   useEffect(() => {
     listeners.add(setVersion);
@@ -137,7 +138,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       // สารที่ไม่มีในตารางเกณฑ์ → ปล่อยว่าง (ห้ามดึงค่าที่จำไว้ของสารอื่น/ก้อนอื่น)
       else if (bound >= 0) return;
       else {
-        const explicitSubstance = drugKey(aiSubstanceFromKey(key));
+        const explicitSubstance = subKey(key);
         const candidates = explicitSubstance ? [explicitSubstance] : (isArea && name ? [name] : []);
         // ช่องที่แยกตามสาร (key มี ::สาร) ใช้ค่าของสารนั้นเท่านั้น ห้ามใช้ค่ารวม (any) ที่อาจมาจากสารอื่น
         const pick = (s?: Slot) => candidates.map((c) => s?.bySubstance?.[c]).find(Boolean) ?? (isArea || aiSubstanceFromKey(key) ? undefined : s?.any);
@@ -197,7 +198,7 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
     keys.forEach((key) => {
       const slot = local.slots[baseLabel(key)];
       if (!slot) return;
-      const sub = drugKey(aiSubstanceFromKey(key));
+      const sub = subKey(key);
       if (sub) delete slot.bySubstance?.[sub]; else { slot.bySubstance = {}; }
       delete slot.any;
     });

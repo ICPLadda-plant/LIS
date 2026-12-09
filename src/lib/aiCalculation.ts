@@ -201,7 +201,16 @@ export function drugNameKey(name: string): string {
   const text = String(name ?? '');
   const percent = text.search(/\d+(?:[.,]\d+)?\s*%/);
   const head = percent >= 0 ? text.slice(0, percent) : text.split(/\s\d/, 1)[0];
-  return head.split('(', 1)[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+  const key = head.split('(', 1)[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+  // 2,4-D BE = 2,4-D butyl ester = 2,4-D-BUTYL
+  return key === '24dbe' ? '24dbutyl' : key;
+}
+
+/** สารใน key ("2,4-d") → key ชื่อเต็มจากชื่อสามัญของรายการ ("2,4-D BE 66.55%" → "24dbutyl") ให้ยาต่างชื่อสารเดียวกันจับคู่กันได้ */
+export function substanceNameKey(substance: string, commonName = ''): string {
+  const sub = drugNameKey(substance);
+  const part = String(commonName).split('+').find((p) => drugNameKey(p.trim().split(/\s+/)[0]) === sub);
+  return part ? drugNameKey(part) : sub;
 }
 
 export function controlRangeFor(name: string): [string, string] | undefined {

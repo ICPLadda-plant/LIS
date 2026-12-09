@@ -28,7 +28,16 @@ function drugKey(name) {
   const text = String(name ?? '');
   const percent = text.search(/\d+(?:[.,]\d+)?\s*%/);
   const head = percent >= 0 ? text.slice(0, percent) : text.split(/\s\d/, 1)[0];
-  return head.split('(', 1)[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+  const key = head.split('(', 1)[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+  // 2,4-D BE = 2,4-D butyl ester = 2,4-D-BUTYL
+  return key === '24dbe' ? '24dbutyl' : key;
+}
+
+// mirror substanceNameKey (src/lib/aiCalculation.ts): สารใน key ("2,4-d") → ชื่อเต็มจากชื่อสามัญ ("2,4-D BE 66.55%")
+function substanceNameKey(substance, commonName = '') {
+  const sub = drugKey(substance);
+  const part = String(commonName ?? '').split('+').find((p) => drugKey(p.trim().split(/\s+/)[0]) === sub);
+  return part ? drugKey(part) : sub;
 }
 
 function canonicalLabel(base) {
@@ -41,7 +50,7 @@ function slotOf(key, commonName) {
   const label = canonicalLabel(base);
   if (!label) return null;
   const isArea = SUBSTANCE_ONLY.includes(label);
-  return { label, isArea, substance: drugKey(substance.trim() || (isArea ? commonName : '')) };
+  return { label, isArea, substance: substance.trim() ? substanceNameKey(substance.trim(), commonName) : (isArea ? drugKey(commonName) : '') };
 }
 
 /**
@@ -81,4 +90,4 @@ function pickDailyCalibration(docs, clears = [], now = new Date()) {
   return out;
 }
 
-module.exports = { AREA_LABELS, CONTROL_LABELS, DAILY_LABELS, CLEARABLE_LABELS, SUBSTANCE_ONLY, bkkDayStart, drugKey, pickDailyCalibration };
+module.exports = { AREA_LABELS, CONTROL_LABELS, DAILY_LABELS, CLEARABLE_LABELS, SUBSTANCE_ONLY, bkkDayStart, drugKey, substanceNameKey, pickDailyCalibration };

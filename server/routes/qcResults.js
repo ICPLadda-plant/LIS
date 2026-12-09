@@ -19,7 +19,7 @@ function flattenLegacyDottedValues(values = {}) {
 const mongoose = require('mongoose');
 const QCTestResult = require("../models/QCTestResult");
 const DailyCalibrationClear = require("../models/DailyCalibrationClear");
-const { CLEARABLE_LABELS, SUBSTANCE_ONLY, drugKey, pickDailyCalibration } = require("../lib/dailyCalibration");
+const { CLEARABLE_LABELS, SUBSTANCE_ONLY, drugKey, substanceNameKey, pickDailyCalibration } = require("../lib/dailyCalibration");
 const Parameter = require("../models/Parameter");
 const Petition = require("../models/Petition");
 const { scheduleOrUnlockPhase2 } = require("../lib/phaseAdvance");
@@ -380,7 +380,7 @@ router.post("/daily-calibration/clear", async (req, res) => {
       const label = CLEARABLE_LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
       if (!label || !value) continue;
       const isArea = SUBSTANCE_ONLY.includes(label);
-      const sub = drugKey(substance.trim() || (isArea ? commonName : ""));
+      const sub = substance.trim() ? substanceNameKey(substance.trim(), commonName) : (isArea ? drugKey(commonName) : "");
       // ค่ารวม (r / Mid-level / CCS) ล้างทั้งค่ารวมและค่าของสาร (ถ้ามี) เพราะเติมได้ทั้งสองทาง
       const subs = isArea ? [sub] : [...new Set(["", sub])];
       for (const s of subs) {
