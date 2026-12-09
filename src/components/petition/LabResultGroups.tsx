@@ -57,10 +57,20 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
       <div className={cn("font-mono text-lg font-semibold break-words", row.abnormal ? "text-destructive" : pass || aiOk ? "text-green-700 dark:text-green-300" : "text-foreground")}>
         {row.mediaUrls && row.mediaUrls.length > 0 ? <MediaThumbnails urls={row.mediaUrls} /> : row.value || "-"}
       </div>
-      {row.standardText && (
+      {row.aiCriteria && (row.aiCriteria.dept || row.aiCriteria.qc) ? (
+        <div className="space-y-0.5 text-xs">
+          {([["เกณฑ์กรม", row.aiCriteria.dept, row.aiCriteria.deptPass, "text-destructive"], ["เกณฑ์ QC", row.aiCriteria.qc, row.aiCriteria.qcPass, "text-orange-600 dark:text-orange-400"]] as const).map(([name, range, ok, failCls]) => range && (
+            <p key={name} className="flex flex-wrap justify-between gap-x-2">
+              <span className="text-muted-foreground">{name} {range}{row.unit ? ` ${row.unit}` : ""}</span>
+              {ok !== undefined && <span className={cn("font-medium", ok ? "text-green-700 dark:text-green-300" : failCls)}>{ok ? "ผ่าน" : "ไม่ผ่าน"}</span>}
+            </p>
+          ))}
+          {row.statusText && <p className="font-medium text-orange-600 dark:text-orange-400">{row.statusText}</p>}
+        </div>
+      ) : row.standardText && (
         <p className="text-xs text-muted-foreground whitespace-pre-line break-words">เกณฑ์: {row.standardText}</p>
       )}
-      {row.statusText && <p className="text-xs font-medium text-orange-600 dark:text-orange-400">{row.statusText}</p>}
+      {row.statusText && !row.aiCriteria && <p className="text-xs font-medium text-orange-600 dark:text-orange-400">{row.statusText}</p>}
       {row.note && <p className="text-xs text-muted-foreground break-words">หมายเหตุ: {row.note}</p>}
     </div>
   );

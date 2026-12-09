@@ -34,6 +34,8 @@ export interface ApprovalFieldRow {
   statusText?: string;
   /** %AI ไม่ผ่านเกณฑ์ 25%: ค่าสูง (over) หรือต่ำ (under) กว่าช่วง */
   toleranceDirection?: "over" | "under";
+  /** %AI: ช่วงเกณฑ์กรม/เกณฑ์ QC พร้อมผลผ่าน (undefined = ยังไม่มีค่า) ให้หน้าอนุมัติแสดงแยกสองบรรทัด */
+  aiCriteria?: { dept?: string; deptPass?: boolean; qc?: string; qcPass?: boolean };
   abnormal: boolean;
   note: string;
   phase: 1 | 2;
@@ -234,6 +236,7 @@ export function buildApprovalGroups(
                 let rowAbnormal: boolean;
                 let rowStatusText: string | undefined;
                 let rowToleranceDirection: "over" | "under" | undefined;
+                let rowAiCriteria: ApprovalFieldRow["aiCriteria"];
                 if (unit.labelTolerance) {
                   // %AI ฝั่ง Lab ตัดสินด้วยเกณฑ์กรมเท่านั้น; ฝั่ง QC ใช้ช่วงผ่าน 25% + เกณฑ์กรม
                   const isLabSide = side === "lab";
@@ -249,6 +252,16 @@ export function buildApprovalGroups(
                   rowStandardText = [range, statusNote].filter(Boolean).join(" · ");
                   rowAbnormal = rv.status === "fail";
                   const num = Number(asStr(raw));
+                  // หน้าอนุมัติแสดงทั้งสองเกณฑ์เสมอ (ทั้งฝั่ง Lab และ QC) แยกจากการตัดสิน abnormal ด้านบน
+                  const full = isLabSide ? resolveLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, raw) : rv;
+                  const fmtRange = (r?: [number, number] | null) => r ? `${formatLabelToleranceNumber(r[0], full.center)}–${formatLabelToleranceNumber(r[1], full.center)}` : undefined;
+                  const judged = full.status !== "none";
+                  rowAiCriteria = {
+                    dept: fmtRange(full.headRange),
+                    deptPass: judged ? full.status !== "fail" : undefined,
+                    qc: fmtRange(full.autoRange),
+                    qcPass: judged ? full.status === "pass" : undefined,
+                  };
                   if (!isLabSide && rv.status === "review" && rv.autoRange && Number.isFinite(num)) {
                     const [lo, hi] = rv.autoRange;
                     const bound = Math.abs(num - lo) <= Math.abs(num - hi) ? lo : hi;
@@ -271,6 +284,7 @@ export function buildApprovalGroups(
                   standardText: rowStandardText,
                   statusText: rowStatusText,
                   toleranceDirection: rowToleranceDirection,
+                  aiCriteria: rowAiCriteria,
                   abnormal: rowAbnormal,
                   note,
                   phase,
