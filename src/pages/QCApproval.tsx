@@ -235,7 +235,8 @@ const QCApproval = () => {
     if (kind === "returned") return `ไม่ผ่าน — รอ ${side === "qc" ? "QC" : "Lab"} ทดสอบใหม่`;
     const summary = summaries[row.id];
     if (side === "qc") return summary?.physical ?? (kind === "waiting-result" ? "รอผล QC" : "-");
-    return summary?.ai ?? (kind === "waiting-result" ? "รอผล Lab" : "-");
+    if (kind === "waiting-result") return "รอผล Lab";
+    return summary?.ai ?? "-";
   };
 
   const columns: ResponsiveDataTableColumn<SlipSetRow>[] = [

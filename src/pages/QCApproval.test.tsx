@@ -120,6 +120,11 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
+vi.mock("@/lib/approvalSlipSets", async () => ({
+  ...(await vi.importActual<typeof import("@/lib/approvalSlipSets")>("@/lib/approvalSlipSets")),
+  qcAiSummary: () => "4.01 ปกติ",
+}));
+
 vi.mock("@/hooks/useItemGroupMembership", () => ({
   useItemGroupMembership: () => new Map(),
 }));
@@ -164,6 +169,15 @@ describe("QCApproval", () => {
 
     fireEvent.click(within(row).getByRole("button", { name: "ดูรายละเอียด" }));
     await waitFor(() => expect(navigateMock).toHaveBeenCalledWith("/qc-approval/p1?tab=qc&set="));
+  });
+
+  it("hides %AI until Lab issues results, shows it once Lab is pending approval", () => {
+    renderPage();
+    expect(within(screen.getByRole("row", { name: /P-2608-0002/ })).getByText("4.01 ปกติ")).toBeInTheDocument();
+    openWaitingTab();
+    const waiting = screen.getByRole("row", { name: /P-2608-0001/ });
+    expect(within(waiting).getByText("รอผล Lab")).toBeInTheDocument();
+    expect(within(waiting).queryByText("4.01 ปกติ")).not.toBeInTheDocument();
   });
 
   it("shows the substance name and batch in the delivery-slip column, legacy rows included", () => {
