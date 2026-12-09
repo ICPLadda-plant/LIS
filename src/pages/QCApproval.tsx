@@ -110,7 +110,7 @@ const QCApproval = () => {
   }, []);
 
   // ผลที่ QC บันทึก (กายภาพ + %AI ของ QC) ของทุกคำร้องในหน้า — ใช้สรุปคอลัมน์กายภาพ / AI
-  const qcParameterIds = useMemo(() => parameters.filter((param) => (param.scope ?? "qc") !== "lab" && param._id).map((param) => String(param._id)), [parameters]);
+  const qcParameterIds = useMemo(() => parameters.filter((param) => ((param.scope ?? "qc") !== "lab" || /%\s*ai/i.test(param.name ?? "")) && param._id).map((param) => String(param._id)), [parameters]);
   useEffect(() => {
     getAiStatus().then((s) => setOllamaAvailable(s.available));
   }, []);
@@ -235,7 +235,8 @@ const QCApproval = () => {
     if (kind === "returned") return `ไม่ผ่าน — รอ ${side === "qc" ? "QC" : "Lab"} ทดสอบใหม่`;
     const summary = summaries[row.id];
     if (side === "qc") return summary?.physical ?? (kind === "waiting-result" ? "รอผล QC" : "-");
-    return summary?.ai ?? (kind === "waiting-result" ? "รอผล Lab" : "-");
+    if (kind === "waiting-result") return "รอผล Lab";
+    return summary?.ai ?? "-";
   };
 
   const columns: ResponsiveDataTableColumn<SlipSetRow>[] = [
@@ -297,7 +298,7 @@ const QCApproval = () => {
       card: "status",
       cell: (row) => {
         const text = summaryText(row, side);
-        const bad = text === "มีค่าผิดปกติ" || text.includes("batch ผิดปกติ") || text.startsWith("ไม่ผ่าน");
+        const bad = text === "มีค่าผิดปกติ" || /\d ผิดปกติ/.test(text) || text.startsWith("ไม่ผ่าน");
         return <span className={bad ? "text-destructive inline-flex items-center gap-1" : undefined}>{bad && <AlertTriangle className="h-4 w-4 shrink-0" />}{text}</span>;
       },
       cardCell: (row) => (

@@ -1,5 +1,5 @@
 import type { Petition, PetitionItem } from "@/types/petition.types";
-import { getClassification, getCommonName } from "./productClassification";
+import { getClassification, getCommonName, getCommonNameWithDensityFallback } from "./productClassification";
 import { isResearchAndDevelopmentPetition, requiresQcTrack, shouldSendItemToLab, shouldSendItemToQc } from "./petitionRouting";
 
 // mirror: server/lib/sgConfirmation.js — แก้กฎต้องแก้ทั้งสองฝั่ง
@@ -42,17 +42,45 @@ export function isWaterFormulationItem(item: Pick<SgItem, "commonName" | "formul
     const byFormulation = getClassification(formulation);
     if (byFormulation) return byFormulation.group === "water";
   }
-  const code = getCommonName(item.commonName);
+  const code = getCommonNameWithDensityFallback(item.commonName);
   return code ? getClassification(code)?.group === "water" : false;
 }
 
 /** ตัวอย่างที่ต้องให้ QC ยืนยันค่า ถพ. ก่อนปล่อยไป Lab */
-export function itemNeedsSgConfirmation(item: SgItem | null | undefined): boolean {
-  return Boolean(item) && isWaterFormulationItem(item) && shouldSendItemToLab(item) && shouldSendItemToQc(item);
+type PairItem = SgItem & { seq?: number; labelGroup?: string };
+
+const sampleKey = (item: PairItem) => {
+  const batch = String(item.batchNo ?? "").trim().toLowerCase();
+  return batch ? `${batch}|${String(item.commonName ?? item.sampleName ?? "").trim().toLowerCase()}` : "";
+};
+const groupOf = (item: PairItem) => String(item.labelGroup ?? "").trim();
+const isQcOnly = (item: PairItem) => shouldSendItemToQc(item) && !shouldSendItemToLab(item);
+const isLabOnly = (item: PairItem) => !shouldSendItemToQc(item) && shouldSendItemToLab(item);
+
+/** รายการ QC ที่ให้ค่า ถพ. แก่รายการส่ง Lab อย่างเดียว (กติกาเดียวกับ densitySourceItem: batch+ชื่อ, labelGroup เดียวกันก่อน) */
+export function sgSourceItem<T extends PairItem>(item: T, items: T[]): T | undefined {
+  const key = sampleKey(item);
+  if (!key || !isLabOnly(item)) return undefined;
+  const candidates = items.filter((other) => other.seq !== item.seq && isQcOnly(other) && sampleKey(other) === key);
+  return candidates.find((other) => groupOf(item) && groupOf(other) === groupOf(item)) ?? candidates[0];
 }
 
-export function itemAwaitingSgConfirmation(item: SgItem | null | undefined): boolean {
-  return itemNeedsSgConfirmation(item) && !item?.sgConfirmedAt;
+/** รายการส่ง Lab อย่างเดียวที่ใช้ค่า ถพ. จากรายการ QC นี้ (ตัวอย่างเดียวกันแต่แยกรายการ) */
+export function sgPairedLabItems<T extends PairItem>(item: T, items: T[]): T[] {
+  if (!isQcOnly(item)) return [];
+  return items.filter((other) => sgSourceItem(other, items) === item);
+}
+
+/** ตัวอย่างกลุ่มน้ำฝั่ง QC ยืนยันได้จากใบนำส่งที่รับมา; รายการ Lab-only อาศัยคู่ QC ของตัวอย่างเดียวกัน */
+export function itemNeedsSgConfirmation(item: PairItem | null | undefined, items: PairItem[] = []): boolean {
+  if (!item || !isWaterFormulationItem(item)) return false;
+  if (shouldSendItemToQc(item)) return true;
+  return Boolean(sgSourceItem(item, items)) || sgPairedLabItems(item, items).length > 0;
+}
+
+export function itemAwaitingSgConfirmation(item: PairItem | null | undefined, items: PairItem[] = []): boolean {
+  if (!itemNeedsSgConfirmation(item, items)) return false;
+  return !(item?.sgConfirmedAt || (item && sgSourceItem(item, items)?.sgConfirmedAt));
 }
 
 function labTrackStarted(petition: SgPetition): boolean {
@@ -78,7 +106,7 @@ export function labSgPendingItems<T extends SgItem & { seq?: number }>(
 ): T[] {
   if (!petition || !Array.isArray(petition.items)) return [];
   if (isResearchAndDevelopmentPetition(petition) || !requiresQcTrack(petition)) return [];
-  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item));
+  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item, petition.items));
 }
 
 /** ข้อความแจ้งเหตุที่ปุ่มส่งผล/พิมพ์ใบคำนวณใช้ไม่ได้ เช่น "รอยืนยันค่า ถพ.: ยา A (B1)" */
@@ -93,5 +121,5 @@ export function isLabAwaitingSgConfirmation(petition: SgPetition | null | undefi
   if (!petition || !Array.isArray(petition.items)) return false;
   if (isResearchAndDevelopmentPetition(petition as Petition) || !requiresQcTrack(petition)) return false;
   if (labTrackStarted(petition)) return false;
-  return petition.items.some((item) => itemAwaitingSgConfirmation(item));
+  return petition.items.some((item) => itemAwaitingSgConfirmation(item, petition.items));
 }

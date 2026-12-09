@@ -146,7 +146,7 @@ function petitionNotices(petition, log) {
       add('physical-pass', { people: [...qcOwners, ...submitter] }, `✅ ผลกายภาพผ่านแล้ว ${no}`, seqs ? `รายการที่ ${seqs}` : undefined, { level: 'success' });
     }
     if (meta.decision === 'reject') {
-      add('item-reject', { people: sideOwners(petition, meta.side) }, `⛔ ไม่อนุมัติผล ${SIDE_LABELS[meta.side] || ''} ${no}`, log.note, { level: 'error' });
+      add('item-reject', { people: meta.side === 'lab' ? submitter : sideOwners(petition, meta.side) }, `⛔ ไม่อนุมัติผล ${SIDE_LABELS[meta.side] || ''} ${no}`, log.note, { level: 'error' });
     }
     if (meta.preResult) {
       add('pre-result', { roles: ['qc-head'] }, `🧾 ${no} อนุมัติครบทุกรายการ — พร้อมออก Final Report`, undefined, { link: `/qc-approval/${id}`, level: 'success' });

@@ -47,6 +47,13 @@ export function bangkokDayKey(date: Date): string {
   return BANGKOK_DAY.format(date);
 }
 
+/** วันสุดท้ายที่บอร์ด Assign แสดงล่วงหน้า: ปกติวันถัดไป แต่วันเสาร์รวมงานวันจันทร์ */
+export function assignBoardPreviewDate(todayKey: string): Date {
+  const today = new Date(`${todayKey}T12:00:00+07:00`);
+  const dayOffset = new Date(`${todayKey}T00:00:00Z`).getUTCDay() === 6 ? 2 : 1;
+  return new Date(today.getTime() + dayOffset * 86_400_000);
+}
+
 export function toDayKey(value?: string | null): string | null {
   const raw = value?.trim();
   if (!raw) return null;

@@ -34,8 +34,11 @@ export default function PendingPetitionSelect({ petitions, onPick, placeholder, 
   const tomorrowKey = bangkokDayKey(new Date(Date.now() + 24 * 60 * 60 * 1000));
   const isEarly = (p: Petition) => (petitionSendDayKey(p) ?? '') > tomorrowKey;
   const allOptions = newestFirst.flatMap((p) => {
-    const labels = side ? pendingSideLabels(p, side).filter((label) => !label.key || isLabelKeyDelivered(p, label.key)) : [];
+    const pending = side ? pendingSideLabels(p, side) : [];
+    const labels = pending.filter((label) => !label.key || isLabelKeyDelivered(p, label.key));
     const early = isEarly(p);
+    // มีใบนำส่งแต่ยังไม่สแกนส่งสักใบ → ไม่ขึ้น (ไม่ fallback เป็นเลขคำร้องทั้งใบ)
+    if (!labels.length && pending.length) return [];
     if (!labels.length && side && p.status === 'deliveringQC' && !p.sampleSentAt) return [];
     if (!labels.length) return [{ key: p._id, value: p.petitionNo, title: p.petitionNo, info: batchInfo(p, ''), early }];
     return labels.map((label) => ({ key: p._id + ':' + label.label, value: label.label, title: label.label, info: batchInfo(p, label.key), early }));

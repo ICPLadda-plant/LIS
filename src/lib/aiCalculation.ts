@@ -88,7 +88,18 @@ const valuesForSubstance = (values: Record<string, unknown>, substance: string) 
   return Object.fromEntries(plain.length || wanted ? plain : inputs);
 };
 
-export function calculateAi(values: Record<string, unknown>, density: number | null = null, substance = ''): AiCalculationResult {
+/** GLYPHOSATE ทุกชนิด รายงาน %W/V = % Sample Average × ถพ. × ค่าคงที่นี้ — mirror: server/lib/aiResultBackfill.js */
+export const GLYPHOSATE_FACTOR = 1.3496;
+
+const isGlyphosate = (name: string) => String(name ?? '').toLowerCase().replace(/[^a-z0-9]/g, '').includes('glyphosate');
+
+/** ตัวคูณ %AI ของสาร: ช่องแยกรายสาร (%AI::สาร) ใช้ชื่อสารนั้น; ช่องรวมใช้ชื่อสามัญของรายการ ยกเว้นยาผสม (มี +) */
+export function aiSubstanceFactor(substance = '', commonName = ''): number {
+  const name = substance.trim() || (String(commonName ?? '').includes('+') ? '' : String(commonName ?? ''));
+  return isGlyphosate(name) ? GLYPHOSATE_FACTOR : 1;
+}
+
+export function calculateAi(values: Record<string, unknown>, density: number | null = null, substance = '', commonName = ''): AiCalculationResult {
   // MANCOZEB (ไทเทรต 0.1 N I2): %AI = Report จากใบคำนวณ
   if (Object.keys(values).some((key) => key.startsWith('MCZ '))) {
     const mcz = calculateMancozeb(values, density != null && Number(density) > 0 ? Number(density) : null);
@@ -113,7 +124,7 @@ export function calculateAi(values: Record<string, unknown>, density: number | n
     sampleAverage,
     areaRsd: rsd(areas, areaAverage),
     sampleRsd: rsd(samples, sampleAverage),
-    ai: sampleAverage == null || safeDensity == null ? null : sampleAverage * safeDensity,
+    ai: sampleAverage == null || safeDensity == null ? null : sampleAverage * safeDensity * aiSubstanceFactor(substance, commonName),
   };
 }
 
@@ -130,7 +141,8 @@ export function calculateCcs(mid: unknown, ccs: unknown): CcsCalculationResult {
 
 export function calculateCcsFromValues(values: Record<string, unknown>, substance = '') {
   const k = (label: string) => (substance ? label + '::' + substance : label);
-  return calculateCcs(valueByLabel(values, k(MID_LEVEL_STANDARD_LABEL)), valueByLabel(values, k(CCS_CONC_LABEL)));
+  const value = (label: string) => valueByLabel(values, k(label)) ?? valueByLabel(values, label);
+  return calculateCcs(value(MID_LEVEL_STANDARD_LABEL), value(CCS_CONC_LABEL));
 }
 
 export function ccsDifference(mid: unknown, ccs: unknown) {
@@ -173,7 +185,7 @@ export function isControlSampleLabel(label: string) {
 const CONTROL_RANGES: Record<string, [string, string]> = {
   acetochlor: ['49.51', '52.60'], ametryn: ['42.58', '46.27'], anilofos: ['30.41', '33.33'],
   bifenthrin: ['10.89', '11.34'], bromadiolone: ['0.24692', '0.27363'], butachlor: ['53.71', '60.90'],
-  cartaphcl: ['3.62', '4.51'], cypermethrin: ['10.81', '13.09'], fenobucarb: ['49.51', '52.60'],
+  cartaphcl: ['3.62', '4.51'], cartaphydrochloride: ['3.62', '4.51'], cypermethrin: ['10.81', '13.09'], fenobucarb: ['49.51', '52.60'],
   fipronil: ['4.68', '5.08'], glufosinateammonium: ['14.32', '14.82'], glyphosate: ['28.92', '32.39'],
   omethoate: ['46.46', '50.85'], oxadiazon: ['25.60', '27.53'], propanil: ['34.10', '35.83'],
 };

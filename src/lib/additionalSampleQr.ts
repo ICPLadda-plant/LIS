@@ -1,6 +1,7 @@
 import { api } from '@/lib/api';
 import { normalizeRoles, type RoleHolder } from '@/lib/roles';
 import type { AdditionalSampleRequest, Petition } from '@/types/petition.types';
+import { sampleLabelSideNumber } from '@/lib/petitionSampler';
 
 export type { AdditionalSampleRequest } from '@/types/petition.types';
 
@@ -9,7 +10,8 @@ export function extractScannedCode(raw: string): string {
   if (!text || text.startsWith('LIS-EXTRA-')) return text;
   try {
     const payload = JSON.parse(text);
-    const value = payload?.additionalSampleCode ?? payload?.qrCode ?? payload?.id ?? payload?.petitionId ?? payload?.petitionNo ?? payload?.sampleId;
+    // ป้ายรุ่นใหม่ใช้เลขใบนำส่งเป็นตัวตนหลัก; รหัสรอบและฟิลด์เก่าเป็น fallback เมื่อไม่มี label
+    const value = payload?.label ?? payload?.additionalSampleCode ?? payload?.qrCode ?? payload?.id ?? payload?.petitionId ?? payload?.petitionNo ?? payload?.sampleId;
     if (typeof value === 'string' && value.trim()) return value.trim();
   } catch {
     if (text.startsWith('{')) return text;
@@ -68,6 +70,21 @@ export function getScannedAdditionalSample(petition: Petition, code: string, sid
 
 export function additionalSamplePayload(request?: AdditionalSampleRequest | null) {
   return request ? { additionalSampleId: request._id, additionalSampleCode: request.qrCode, side: request.side } : {};
+}
+
+export function additionalSampleQrValue(
+  petition: Petition,
+  request: AdditionalSampleRequest,
+  itemSeq: number,
+): string {
+  const item = petition.items.find((entry) => entry.seq === itemSeq);
+  const number = item && sampleLabelSideNumber(petition, request.side, item);
+  return JSON.stringify({
+    ...(number ? { label: `${number.seq}/${number.year}` } : {}),
+    additionalSampleCode: request.qrCode,
+    petitionNo: petition.petitionNo,
+    itemSeq,
+  });
 }
 
 export function canPrintAdditionalSamples(

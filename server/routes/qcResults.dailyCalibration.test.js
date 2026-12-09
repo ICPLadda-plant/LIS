@@ -21,13 +21,14 @@ test('GET /daily-calibration ดึงเฉพาะวันนี้ แล�
       { values: { [R]: '0.9995' }, calibStamps: [{ label: R, at: now }], commonName: 'X 1%' },
     ] }) }) }) };
   });
-  context.mock.method(DailyCalibrationClear, 'find', () => ({ lean: async () => [{ label: R, substance: '', value: '0.9995', clearedAt: new Date(now.getTime() + 1000) }] }));
+  context.mock.method(DailyCalibrationClear, 'find', () => ({ lean: async () => [{ label: R, substance: 'x', value: '0.9995', clearedAt: new Date(now.getTime() + 1000) }] }));
   const res = response();
   await handler('/daily-calibration', 'get')(req(), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   const since = filter.$or[0]['calibStamps.at'].$gte;
   assert.ok(since instanceof Date && now.getTime() - since.getTime() <= 24 * 3600 * 1000);
-  assert.equal(res.body[R].any, '0.9991');
+  assert.equal(res.body[R].any, undefined);
+  assert.equal(res.body[R].bySubstance.x, '0.9991');
 });
 
 test('POST /daily-calibration/clear บันทึกค่าที่ล้าง (ค่ารวม + ตามสาร Area)', async (context) => {
@@ -40,5 +41,5 @@ test('POST /daily-calibration/clear บันทึกค่าที่ล้�
     commonName: 'CLOMAZONE 48% EC', petitionId: 'p1', itemSeq: 2,
   }), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
-  assert.deepEqual(saved.map((d) => [d.label, d.substance, d.value]), [[R, '', '0.9995'], ['Area Inj.1', 'clomazone', '111']]);
+  assert.deepEqual(saved.map((d) => [d.label, d.substance, d.value]), [[R, 'clomazone', '0.9995'], ['Area Inj.1', 'clomazone', '111']]);
 });

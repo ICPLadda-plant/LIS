@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Eraser, Loader2, Printer } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -93,19 +93,27 @@ interface Props {
   groupMembership: Map<string, string[]>;
   todayKey: string;
   adminOnly?: boolean;
+  /** เปิดจากหน้ารายละเอียดคำร้องเดียว: แสดงเฉพาะ petitions ที่ส่งมา ไม่ดึง 100 ใบล่าสุด และไม่ตัดด้วยวันนี้ */
+  singlePetitionOnly?: boolean;
+  /** จำกัดเฉพาะรายการ (seq) ที่ส่งมา — ไม่ส่ง = ทุกรายการของคำร้อง */
+  itemSeqs?: number[];
+  /** ข้ามขั้นเลือกยา: สร้างใบตัวอย่างทันทีเมื่อเปิด (ใช้กับรายการที่เปิดอยู่) */
+  skipSelection?: boolean;
 }
 
 /** พิมพ์ใบรายงานผลการวิเคราะห์ (F-CHM-01-01) ของตัวอย่างที่เข้าวันนี้ ไม่ต้องรอผลอนุมัติ — ช่องที่ยังไม่มีผลเว้นว่าง */
-export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey, adminOnly }: Props) {
+export default function ChemReportTodayDialog({ open, onOpenChange, petitions, parameters, groupMembership, todayKey, adminOnly, singlePetitionOnly, itemSeqs, skipSelection }: Props) {
   // คำร้องที่ไปสถานะอื่นแล้ว (รออนุมัติ/อนุมัติแล้ว) ไม่อยู่ในคิว assign — ดึงล่าสุดทุกสถานะเพิ่ม
   // ponytail: 100 ใบล่าสุดตามวันที่สร้าง พอสำหรับงานต่อวัน ถ้าเกินให้เพิ่ม filter วันที่ใส่เลขตัวอย่างฝั่ง server
-  const { data: recentData, loading: recentLoading } = usePetitionList({ page: 1, limit: 100, adminOnly });
+  // โหมดคำร้องเดียว: petitions ที่ส่งมาครบแล้ว ไม่ต้องดึงเพิ่ม
+  const { data: recentData, loading: recentLoading } = usePetitionList({ page: 1, limit: 100, adminOnly }, { enabled: !singlePetitionOnly });
   // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
-  const rows = useMemo(() => [...new Map([...(recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
-    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && numberedOn(petition, item, todayKey)) }))
+  const rows = useMemo(() => [...new Map([...(singlePetitionOnly ? [] : recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
+    // โหมดคำร้องเดียว: แสดงทุกยาที่ต้องตรวจฝั่ง lab ของคำร้องนั้น ไม่ตัดด้วยเงื่อนไข "วันนี้"
+    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && (singlePetitionOnly || numberedOn(petition, item, todayKey)) && (!itemSeqs || itemSeqs.includes(item.seq))) }))
     .filter((row) => row.items.length > 0)
     // เรียงตามเลขรันมุมขวาบน (01, 02, ...) — ยังไม่มีเลขไว้ท้ายสุด
-    .sort((a, b) => (Number(a.petition.labDailyRunNo) || Infinity) - (Number(b.petition.labDailyRunNo) || Infinity)), [petitions, recentData?.items, todayKey]);
+    .sort((a, b) => (Number(a.petition.labDailyRunNo) || Infinity) - (Number(b.petition.labDailyRunNo) || Infinity)), [petitions, recentData?.items, todayKey, singlePetitionOnly, itemSeqs]);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
@@ -123,7 +131,7 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
     });
   }
 
-  async function preview() {
+  async function preview(): Promise<boolean> {
     setLoading(true);
     try {
       const built = await Promise.all(rows.map(async ({ petition, items }) => {
@@ -143,25 +151,41 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       // เรียงตามเลข Batch น้อยไปมาก (numeric: -9 ก่อน -10)
       const byBatch = (a: ChemReportSheet, b: ChemReportSheet) => (a.lab.samples[0]?.batchNo ?? '').localeCompare(b.lab.samples[0]?.batchNo ?? '', undefined, { numeric: true });
       setSheets([...byDrug.values()].flatMap((group) => mergeSheets([...group].sort(byBatch))).map((sheet) => sheet.lab.reportDate ? sheet : { ...sheet, lab: { ...sheet.lab, reportDate: today } }));
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'โหลดข้อมูลใบรายงานไม่สำเร็จ');
+      return false;
     } finally {
       setLoading(false);
     }
   }
 
+  // ข้ามขั้นเลือกยา: สร้างใบทันที ถ้าสร้างไม่สำเร็จให้ปิด dialog (แจ้ง error แล้วใน preview)
+  useEffect(() => {
+    if (!open || !skipSelection || sheets || loading) return;
+    void preview().then((ok) => { if (!ok) onOpenChange(false); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, skipSelection]);
+
   return (
     <>
-      <Dialog open={open && !sheets} onOpenChange={onOpenChange}>
+      {skipSelection && !sheets && loading && open && (
+        <p role="status" className="fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md bg-card px-3 py-2 text-sm shadow"><Loader2 className="h-4 w-4 animate-spin" />กำลังสร้างใบรายงาน...</p>
+      )}
+      <Dialog open={open && !sheets && !skipSelection} onOpenChange={onOpenChange}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
           <DialogHeader>
             <DialogTitle>ใบรายงานผลการวิเคราะห์</DialogTitle>
-            <DialogDescription>เลือกยาที่ใส่เลขตัวอย่างวันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง</DialogDescription>
+            <DialogDescription>
+              {singlePetitionOnly
+                ? 'เลือกยาของคำร้องนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง'
+                : 'เลือกยาที่ใส่เลขตัวอย่างวันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง'}
+            </DialogDescription>
           </DialogHeader>
           {rows.length === 0 && recentLoading ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />กำลังโหลด...</p>
           ) : rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">วันนี้ยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง</p>
+            <p className="text-sm text-muted-foreground">{singlePetitionOnly ? 'คำร้องนี้ยังไม่มีรายการที่ต้องตรวจฝั่ง Lab' : 'วันนี้ยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง'}</p>
           ) : (
             <div className="space-y-3">
               {rows.map(({ petition, items }) => (
@@ -206,7 +230,7 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       {sheets && (
         <PrintPreviewDialog
           open
-          onOpenChange={(next) => { if (!next) setSheets(null); }}
+          onOpenChange={(next) => { if (!next) { setSheets(null); onOpenChange(false); } }}
           docType="coa"
           title="ใบรายงานผลการวิเคราะห์"
           css={CHEM_ANALYSIS_REPORT_CSS}

@@ -74,6 +74,7 @@ export function productMatchKey(value: string): string {
   });
   text = text
     .replace(/(^|[^a-z0-9])w\/v(?=[^a-z0-9]|$)/g, "$1 ")
+    .replace(/-/g, " ")
     .replace(/(\d+\.\d*?)0+(?=\D|$)/g, "$1")
     .replace(/(\d)\.(?=\D|$)/g, "$1")
     .replace(/\s*%/g, "%")
@@ -102,6 +103,20 @@ export function extractSubstanceName(raw: string): string {
 // parseSubstances() output) so they line up regardless of trailing % / form spec.
 export function matchSubstanceKey(name: string): string {
   return substanceKey(extractSubstanceName(name));
+}
+
+// mirror: server/lib/abnormalFlags.js substanceNameTokensJS
+// คำของชื่อสารแบบไม่สนขีดกับช่องว่าง ("GLUFOSINATE-AMMONIUM" = "GLUFOSINATE AMMONIUM") ใช้เทียบเกณฑ์เท่านั้น ไม่ใช้เป็นคีย์เก็บค่า
+function substanceNameTokens(value: string): string[] {
+  return String(value ?? "").toLowerCase().replace(/-/g, " ").split(/\s+/).filter(Boolean);
+}
+
+/** ชื่อสารในเกณฑ์ (ไม่มี %) ตรงกับชื่อก่อน "%" ของ rawSpec เมื่อมองขีดเป็นช่องว่าง เช่น "GLUFOSINATE AMMONIUM" กับ "GLUFOSINATE-AMMONIUM 15% SL" */
+export function substanceNameMatches(standardName: string, rawSpec: string): boolean {
+  const std = String(standardName ?? "").trim();
+  if (!std || std.includes("%")) return false;
+  const namePart = String(rawSpec ?? "").match(/^(.*?)\d+(?:\.\d+)?\s*%/)?.[1] ?? extractSubstanceName(rawSpec);
+  return substanceNameTokens(std).join(" ") === substanceNameTokens(namePart).join(" ");
 }
 
 // Storage key for a per-substance value inside result.values:

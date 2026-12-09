@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+﻿import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParameterItem } from "@/lib/api";
 import type { Petition, QCTestResult } from "@/types/petition.types";
@@ -8,6 +8,7 @@ const mockNavigate = vi.hoisted(() => vi.fn());
 const mockSaveQCResult = vi.hoisted(() => vi.fn());
 const mockCompleteLabSlip = vi.hoisted(() => vi.fn());
 const mockCompletePetitionTrack = vi.hoisted(() => vi.fn());
+const mockRefreshPetition = vi.hoisted(() => vi.fn());
 const mockAuthRoles = vi.hoisted(() => ({ roles: ["admin"] as string[] }));
 
 const fixtures = vi.hoisted(() => {
@@ -128,6 +129,7 @@ const researchFixtures = vi.hoisted(() => {
 const mockState = vi.hoisted(() => ({
   activeFixtures: fixtures,
   parametersError: false,
+  includeActivePetitionInWorklist: false,
 }));
 
 vi.mock("react-router-dom", () => ({
@@ -150,8 +152,8 @@ vi.mock("@/components/lis/PageHeader", () => ({
 }));
 
 vi.mock("@/components/lis/PrintPreviewDialog", () => ({
-  default: ({ open, title, children }: { open: boolean; title: string; children: React.ReactNode }) =>
-    open ? <section aria-label={title}>{children}</section> : null,
+  default: ({ open, title, children, onOpenChange }: { open: boolean; title: string; children: React.ReactNode; onOpenChange?: (open: boolean) => void }) =>
+    open ? <section aria-label={title}><button type="button" onClick={() => onOpenChange?.(false)}>ปิดตัวอย่าง</button>{children}</section> : null,
 }));
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -179,8 +181,13 @@ vi.mock("@/hooks/useItemGroupMembership", () => ({
 }));
 
 vi.mock("@/hooks/usePetition", () => ({
-  usePetition: () => ({ data: mockState.activeFixtures.petition, loading: false, error: null }),
-  usePetitionList: () => ({ data: { items: [] }, loading: false, error: null }),
+  fetchLabRequestsByPetition: vi.fn().mockResolvedValue([]),
+  usePetition: () => ({ data: mockState.activeFixtures.petition, loading: false, error: null, refresh: mockRefreshPetition }),
+  usePetitionList: () => ({
+    data: { items: mockState.includeActivePetitionInWorklist ? [mockState.activeFixtures.petition] : [] },
+    loading: false,
+    error: null,
+  }),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -209,11 +216,35 @@ describe("LabTestingDetailPage", () => {
 
   beforeEach(() => {
     mockNavigate.mockClear();
+    mockRefreshPetition.mockClear();
     mockAuthRoles.roles = ["admin"];
     mockState.activeFixtures = fixtures;
     mockState.parametersError = false;
+    mockState.includeActivePetitionInWorklist = false;
     mockSaveQCResult.mockReset();
     mockSaveQCResult.mockResolvedValue({});
+    mockCompleteLabSlip.mockReset();
+    mockCompleteLabSlip.mockResolvedValue(fixtures.petition);
+    mockCompletePetitionTrack.mockReset();
+    mockCompletePetitionTrack.mockResolvedValue({
+      ...fixtures.petition,
+      labCompletedAt: "2026-07-13T03:00:00.000Z",
+    });
+  });
+
+  it("ให้ admin กรอกผลของรายการที่มอบหมายให้ผู้อื่นได้", async () => {
+    mockAuthRoles.roles = ["admin"];
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        assignedTo: { employeeId: "99999", name: "นายนคร อ่อนคง" },
+      },
+    };
+
+    render(<LabTestingDetailPage />);
+
+    expect((await screen.findAllByRole("spinbutton"))[0]).toBeEnabled();
   });
 
   // P-2612-0003: L174 รับแล้ว (กรอกครบ) L175 ยังไม่สแกนรับ → บันทึกเฉพาะใบ L174 ไม่เรียก /complete ทั้งคำร้อง
@@ -242,6 +273,34 @@ describe("LabTestingDetailPage", () => {
     expect(mockCompletePetitionTrack).not.toHaveBeenCalled();
   });
 
+  it("บันทึกใบนำส่งปัจจุบันได้เมื่อกรอกครบทั้งคำร้อง แต่ใบอื่นยังรอยืนยันค่า ถพ.", async () => {
+    const base = { ...fixtures.petition.items[0], sendToLab: true, sendToQc: true, sgConfirmedAt: "2026-12-09T01:00:00.000Z" };
+    const petition = {
+      ...fixtures.petition,
+      dept: "production",
+      sampleLabelNumbers: { year: 2569, groups: [{ key: "A1|", lab: "L227" }, { key: "A2|", lab: "L228" }] },
+      labelReceipts: [{ key: "A1|", side: "lab" as const }, { key: "A2|", side: "lab" as const }],
+      items: [{ ...base, seq: 1, batchNo: "A1" }, { ...base, seq: 2, batchNo: "A2", sgConfirmedAt: undefined }],
+    } as Petition;
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition,
+      results: [
+        fixtures.results[0],
+        { ...fixtures.results[0], itemSeq: 2, values: { "%AI::abamectin": "1.8" } },
+      ],
+    };
+    mockCompleteLabSlip.mockResolvedValue({ ...petition, labCompletedSlips: [{ slip: "L227/69", itemSeqs: [1] }] });
+
+    render(<LabTestingDetailPage />);
+
+    const save = await screen.findByRole("button", { name: "บันทึก" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(mockCompleteLabSlip).toHaveBeenCalledWith("petition-1", "L227/69", [1], expect.any(String)));
+    expect(mockCompletePetitionTrack).not.toHaveBeenCalled();
+  });
+
   it("prints the analysis calculation sheet with the current form value", async () => {
     // ยาน้ำส่ง Lab+QC: QC ยืนยันค่า ถพ. แล้วจึงพิมพ์ใบคำนวณได้
     const confirmed = { ...fixtures.petition, items: [{ ...fixtures.petition.items[0], sgConfirmedAt: "2026-07-13T02:00:00.000Z" }] } as Petition;
@@ -254,13 +313,48 @@ describe("LabTestingDetailPage", () => {
     const standardInput = box!.querySelector("input")!;
     fireEvent.change(standardInput, { target: { value: "03458" } });
     await waitFor(() => expect(standardInput).toHaveValue("03458"));
-    fireEvent.click(screen.getByRole("button", { name: "พิมพ์เอกสาร" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "ใบคำนวณ" }));
 
     const preview = screen.getByRole("region", { name: "ใบคำนวณผลวิเคราะห์" });
     expect(within(preview).getByText("03458")).toBeInTheDocument();
   });
 
-  it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ปุ่มพิมพ์ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ.", async () => {
+  it("ใบรายงานผลการวิเคราะห์แสดงเฉพาะรายการที่หน้านี้เปิดอยู่", async () => {
+    const two = { ...fixtures.petition, routeTargets: ["lab"], items: [
+      { ...fixtures.petition.items[0], seq: 1, commonName: "ITEM ONE", sampleName: "ITEM ONE", batchNo: "478", sampleId: "3679", sendToLab: true, sendToQc: false },
+      { ...fixtures.petition.items[0], seq: 2, commonName: "ITEM TWO", sampleName: "ITEM TWO", batchNo: "479", sampleId: "3680", sendToLab: true, sendToQc: false },
+    ] } as Petition;
+    mockState.activeFixtures = { ...fixtures, petition: two };
+    render(<LabTestingDetailPage />);
+
+    fireEvent.keyDown(await screen.findByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "ใบรายงานผลการวิเคราะห์" }));
+
+    const preview = await screen.findByRole("region", { name: "ใบรายงานผลการวิเคราะห์" });
+    expect(within(preview).getByText("ITEM ONE")).toBeInTheDocument();
+    expect(within(preview).queryByText("ITEM TWO")).not.toBeInTheDocument();
+    expect(screen.queryByRole("dialog", { name: "ใบรายงานผลการวิเคราะห์" })).not.toBeInTheDocument();
+  });
+
+  it("ใบรายงานผลการวิเคราะห์เปิด-ปิด-เปิดซ้ำได้", async () => {
+    const one = { ...fixtures.petition, routeTargets: ["lab"], items: [
+      { ...fixtures.petition.items[0], seq: 1, commonName: "ITEM ONE", sampleName: "ITEM ONE", batchNo: "478", sendToLab: true, sendToQc: false },
+    ] } as Petition;
+    mockState.activeFixtures = { ...fixtures, petition: one };
+    render(<LabTestingDetailPage />);
+
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.keyDown(await screen.findByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+      fireEvent.click(await screen.findByRole("menuitem", { name: "ใบรายงานผลการวิเคราะห์" }));
+      const preview = await screen.findByRole("region", { name: "ใบรายงานผลการวิเคราะห์" });
+      expect(within(preview).getByText("ITEM ONE")).toBeInTheDocument();
+      fireEvent.click(within(preview).getByRole("button", { name: "ปิดตัวอย่าง" }));
+      await waitFor(() => expect(screen.queryByRole("region", { name: "ใบรายงานผลการวิเคราะห์" })).not.toBeInTheDocument());
+    }
+  });
+
+  it("QC ยังไม่ยืนยันค่า ถพ.: กรอกได้ แต่ใบคำนวณถูกปิดพร้อมข้อความรอยืนยันค่า ถพ. ส่วนใบรายงานยังเปิดได้", async () => {
     mockState.activeFixtures = { ...fixtures, results: [...fixtures.results, savedDensity] };
     render(<LabTestingDetailPage />);
 
@@ -269,7 +363,9 @@ describe("LabTestingDetailPage", () => {
     while (box && !box.querySelector("input")) box = box.parentElement;
     expect(box!.querySelector("input")).not.toBeDisabled();
     expect(screen.getByTestId("lab-sg-pending")).toHaveTextContent("รอยืนยันค่า ถพ.: ABAMECTIN 1.8% W/V EC (A1)");
-    expect(screen.getByRole("button", { name: "พิมพ์เอกสาร" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("button", { name: "พิมพ์เอกสาร" }), { key: "Enter" });
+    expect(await screen.findByRole("menuitem", { name: "ใบคำนวณ" })).toHaveAttribute("data-disabled");
+    expect(screen.getByRole("menuitem", { name: "ใบรายงานผลการวิเคราะห์" })).not.toHaveAttribute("data-disabled");
   });
 
   it("shows label-tolerance criteria and saved-by metadata beside the parameter field name", async () => {
@@ -317,6 +413,29 @@ describe("LabTestingDetailPage", () => {
     const emamectinSummary = screen.getByRole("complementary", { name: "EMAMECTIN" });
     expect(within(within(abamectinSummary).getByText("Area Injection").closest("li")!).getByText(/^ครบ/)).toBeInTheDocument();
     expect(within(within(emamectinSummary).getByText("Area Injection").closest("li")!).getByText(/^ครบ/)).toBeInTheDocument();
+  });
+
+  it("แสดงเฉพาะชุดคำนวณของสารที่มอบหมายให้ผู้ใช้", async () => {
+    const name = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const base = `${name.toLowerCase()}||${name.toLowerCase()}`;
+    mockAuthRoles.roles = ["lab-analyze"];
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        items: [{ ...fixtures.petition.items[0], sampleName: name, commonName: name, sendToLab: true }],
+        substanceAssignments: [
+          { employeeId: "11650", name: "พรหมพิริยะ ทองรุ่งรัตนกุล", groupKey: `${base}$$0` },
+          { employeeId: "E2", name: "ผู้รับ Feno", groupKey: `${base}$$1` },
+        ],
+      },
+      results: [],
+    };
+    render(<LabTestingDetailPage />);
+
+    expect(await screen.findByRole("region", { name: /ชุด %AI สารที่ 1: CARTAP/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: /FENOBUCARB/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "FENOBUCARB" })).not.toBeInTheDocument();
   });
 
   it("shows the FG %AI parameter for a production petition without an item code", async () => {
@@ -393,19 +512,19 @@ describe("LabTestingDetailPage", () => {
     ).toBeTruthy();
   });
 
-  it("updates shared Standard input on every keystroke for the same drug", async () => {
+  it("แก้ไข Standard ของแต่ละตัวอย่างชื่อยาเดียวกันแยกกัน", async () => {
     mockState.activeFixtures = {
       ...fixtures,
       petition: {
         ...fixtures.petition,
         items: [
           { ...fixtures.petition.items[0], sampleName: "BROMADIOLONE 0.005% W/W", commonName: "BROMADIOLONE 0.005% W/W", batchNo: "A1" },
-          { ...fixtures.petition.items[0], seq: 2, sampleName: "BROMADIOLONE 0.005% W/W", commonName: "BROMADIOLONE 0.005% W/W", batchNo: "A2" },
+          { ...fixtures.petition.items[0], seq: 2, sampleId: "sample-2", sampleName: "BROMADIOLONE 0.005% W/W", commonName: "BROMADIOLONE 0.005% W/W", batchNo: "A2" },
         ],
       },
       results: [
         { ...fixtures.results[0], values: { ...fixtures.results[0].values, "เลขที่ Standard": "" } },
-        { ...fixtures.results[0], itemSeq: 2, values: { ...fixtures.results[0].values, "เลขที่ Standard": "03" } },
+        { ...fixtures.results[0], itemSeq: 2, sampleId: "sample-2", values: { ...fixtures.results[0].values, "เลขที่ Standard": "03" } },
       ],
     };
 
@@ -419,7 +538,9 @@ describe("LabTestingDetailPage", () => {
     });
     fireEvent.change(inputs[0], { target: { value: "03458" } });
 
-    await waitFor(() => expect(inputs[1]).toHaveValue("03458"));
+    await waitFor(() => expect(inputs[0]).toHaveValue("03458"));
+    await waitFor(() => expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 1, fieldLabel: "เลขที่ Standard", value: "03458" })));
+    expect(mockSaveQCResult).not.toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2, fieldLabel: "เลขที่ Standard", value: "03458" }));
   });
 
   it("calculates CCS difference and shows Pass or No pass with status color", async () => {
@@ -525,6 +646,118 @@ describe("LabTestingDetailPage", () => {
     }, { timeout: 2000 });
   });
 
+  it("enables final save for legacy results without persisted calculated fields", async () => {
+    const requiredCalculatedFields = [
+      "Area Average", "Area %RSD", "% Difference", "CCS Result",
+      "% Sample Average", "% Sample %RSD", "%AI",
+    ];
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        items: fixtures.petition.items.map((item) => ({
+          ...item,
+          testItems: "Active Ingredient, ค่า ถพ.",
+          sgConfirmedAt: "2026-07-13T02:00:00.000Z",
+        })),
+      },
+      parameters: [
+        {
+          ...fixtures.parameters[0],
+          valueFields: requiredCalculatedFields.map((label) => ({ label, type: "number" as const, required: true })),
+        },
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }] },
+      ],
+      results: [
+        {
+          petitionId: "petition-1",
+          itemSeq: 1,
+          parameterId: "param-1",
+          values: {
+            "Area Inj.1::abamectin": "3.545",
+            "Area Inj.2::abamectin": "3.545",
+            "Area Inj.3::abamectin": "3.545",
+            "% Sample 1::abamectin": "69.0548",
+            "% Sample 2::abamectin": "67.0587",
+            "% Sample 3::abamectin": "70.0587",
+            "Mid-level Standard Conc. (mg/mL)": "1",
+            "CCS Conc. (mg/mL)": "1.01",
+          },
+        } as QCTestResult,
+        { petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "ค่าถพ.::abamectin": 1.005 }] } as QCTestResult,
+      ],
+    };
+
+    render(<LabTestingDetailPage />);
+
+    expect(await screen.findByDisplayValue("69.07")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "บันทึก" }));
+    await waitFor(() => expect(mockCompletePetitionTrack).toHaveBeenCalledWith(
+      "petition-1",
+      "lab",
+      expect.any(String),
+      undefined,
+      expect.any(Array),
+    ));
+  });
+
+  // P-2612-0033: กรอก Sample ก่อน QC ใส่ ถพ. → %AI ถูกบันทึกว่าง แม้จอคำนวณได้ หน้าผล Lab จึงเป็น "-"
+  it("บันทึก %AI ที่คำนวณได้ เมื่อค่า ถพ. มาทีหลังผล Sample", async () => {
+    const base = { ...fixtures.petition.items[0], testItems: "Active Ingredient, ค่า ถพ." };
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: { ...fixtures.petition, items: [{ ...base, seq: 1, sendToQc: true, sendToLab: false }, { ...base, seq: 2, sendToQc: false, sendToLab: true }] },
+      parameters: [
+        ...fixtures.parameters,
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }] },
+      ],
+      results: [
+        { petitionId: "petition-1", itemSeq: 2, parameterId: "param-1", values: { "% Sample 1": "14.52", "% Sample 2": "14.52", "% Sample 3": "14.52", "%AI": "" } } as QCTestResult,
+        { petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "ค่าถพ.::abamectin": 1.066 }] } as QCTestResult,
+      ],
+    };
+
+    render(<LabTestingDetailPage />);
+
+    // 14.52 × 1.066
+    await waitFor(() => expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2, fieldLabel: "%AI::abamectin", value: "15.48" })), { timeout: 3000 });
+    // render หลายรอบ (autosave + state update) ต้องบันทึกครั้งเดียว
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mockSaveQCResult.mock.calls.filter(([arg]) => arg.fieldLabel === "%AI::abamectin")).toHaveLength(1);
+  });
+
+  const aiAfterDensityFixtures = (aiValue: string, petitionOver: Partial<Petition> = {}): typeof fixtures => {
+    const base = { ...fixtures.petition.items[0], testItems: "Active Ingredient, ค่า ถพ." };
+    return {
+      ...fixtures,
+      petition: { ...fixtures.petition, ...petitionOver, items: [{ ...base, seq: 1, sendToQc: true, sendToLab: false }, { ...base, seq: 2, sendToQc: false, sendToLab: true }] } as typeof fixtures.petition,
+      parameters: [
+        ...fixtures.parameters,
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }] },
+      ],
+      results: [
+        { petitionId: "petition-1", itemSeq: 2, parameterId: "param-1", values: { "% Sample 1": "14.52", "% Sample 2": "14.52", "% Sample 3": "14.52", "%AI::abamectin": aiValue } } as QCTestResult,
+        { petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "ค่าถพ.::abamectin": 1.066 }] } as QCTestResult,
+      ],
+    };
+  };
+
+  it("ไม่บันทึก %AI ซ้ำเมื่อค่าที่บันทึกตรงกับค่าคำนวณแล้ว", async () => {
+    mockState.activeFixtures = aiAfterDensityFixtures("15.48");
+    render(<LabTestingDetailPage />);
+    expect(await screen.findByDisplayValue("15.48")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mockSaveQCResult.mock.calls.filter(([arg]) => arg.fieldLabel === "%AI::abamectin")).toHaveLength(0);
+  });
+
+  it("ช่องที่ล็อก (Lab ออกผลแล้ว) ไม่บันทึก %AI อัตโนมัติ", async () => {
+    mockState.activeFixtures = aiAfterDensityFixtures("", { labApprovedAt: "2026-07-13T03:00:00.000Z" } as Partial<Petition>);
+    render(<LabTestingDetailPage />);
+    expect(await screen.findByDisplayValue("15.48")).toBeInTheDocument();
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(mockSaveQCResult.mock.calls.filter(([arg]) => arg.fieldLabel === "%AI::abamectin")).toHaveLength(0);
+  });
+
   // ตามที่เกิดกับคำร้อง P-2611-0068: รายการ 1 ส่ง QC (มีค่า ถพ.) รายการ 2 ส่ง Lab อย่างเดียว batch เดียวกัน
   it("multiplies %AI by the density QC saved on the QC-only item of the same batch", async () => {
     const base = { ...fixtures.petition.items[0], testItems: "Active Ingredient, ค่า ถพ." };
@@ -557,7 +790,61 @@ describe("LabTestingDetailPage", () => {
     expect(await screen.findByDisplayValue("15.64")).toBeInTheDocument();
   });
 
-  it("locks Lab inputs until QC selects and saves a density value", async () => {
+  // ตามที่เกิดกับ P-2612-0034: รับ L205 และ L206 แล้ว แต่ QC บันทึก ถพ. ให้ L205 เพียงใบเดียว
+  // แต่ละใบนำส่งกรอก Lab ได้ แม้ QC ยังไม่ได้บันทึกค่า ถพ. ของใบนั้น
+  it("allows Lab input per received slip even when one slip has no density", async () => {
+    mockState.includeActivePetitionInWorklist = true;
+    const base = {
+      ...fixtures.petition.items[0],
+      sampleName: "GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)",
+      commonName: "GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)",
+      testItems: "Active Ingredient, ค่า ถพ.",
+    };
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: {
+        ...fixtures.petition,
+        dept: "production",
+        labReceivedAt: undefined,
+        sampleLabelNumbers: {
+          year: 2569,
+          groups: [
+            { key: "26S-GLY48-059|", qc: "P415", lab: "L205" },
+            { key: "26S-GLY48-060|", qc: "P416", lab: "L206" },
+          ],
+        },
+        labelReceipts: [
+          { key: "26S-GLY48-059|", side: "qc", receivedAt: "2026-12-04T06:38:45.071Z" },
+          { key: "26S-GLY48-059|", side: "lab", receivedAt: "2026-12-04T06:52:21.964Z" },
+          { key: "26S-GLY48-060|", side: "qc", receivedAt: "2026-12-04T07:01:00.000Z" },
+          { key: "26S-GLY48-060|", side: "lab", receivedAt: "2026-12-04T07:02:00.000Z" },
+        ],
+        items: [
+          { ...base, seq: 1, sampleId: "sample-059", batchNo: "26S-GLY48-059", sendToQc: true, sendToLab: false },
+          { ...base, seq: 2, sampleId: "sample-059", batchNo: "26S-GLY48-059", sendToQc: false, sendToLab: true },
+          { ...base, seq: 3, sampleId: "sample-060", batchNo: "26S-GLY48-060", sendToQc: true, sendToLab: false },
+          { ...base, seq: 4, sampleId: "sample-060", batchNo: "26S-GLY48-060", sendToQc: false, sendToLab: true },
+        ],
+      } as unknown as typeof fixtures.petition,
+      parameters: [
+        ...fixtures.parameters,
+        { _id: "density-param", name: "ค่า ถพ.", scope: "qc", shareWithLab: true, applyAll: true, multiEntry: true, valueFields: [{ label: "ค่าถพ.", type: "number" }, { label: "อุณหภูมิ", type: "number" }] },
+      ],
+      results: [{ petitionId: "petition-1", itemSeq: 1, parameterId: "density-param", values: {}, entries: [{ "อุณหภูมิ": 30, "ค่าถพ.::glyphosate": 1.156 }] }],
+    };
+
+    render(<LabTestingDetailPage />);
+
+    await screen.findByText("Area Inj.1");
+    await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeEnabled());
+    expect(screen.queryByText(/รอ QC เลือกและบันทึกค่าถพ/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "L206/69" }));
+    await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeEnabled());
+    expect(screen.getByText(/กรอกและบันทึกร่างได้/)).toBeInTheDocument();
+  });
+
+  it("allows Lab inputs before QC selects and saves a density value", async () => {
     const densityParameter: ParameterItem = {
       _id: "density-param",
       name: "ค่า ถพ.",
@@ -577,8 +864,8 @@ describe("LabTestingDetailPage", () => {
     };
 
     render(<LabTestingDetailPage />);
-    expect((await screen.findAllByRole("spinbutton"))[0]).toBeDisabled();
-    expect(screen.getByText(/รอ QC เลือกและบันทึกค่าถพ/)).toBeInTheDocument();
+    expect((await screen.findAllByRole("spinbutton"))[0]).toBeEnabled();
+    expect(screen.getByText(/กรอกและบันทึกร่างได้/)).toBeInTheDocument();
 
     mockState.activeFixtures = {
       ...mockState.activeFixtures,
@@ -590,6 +877,7 @@ describe("LabTestingDetailPage", () => {
       }],
     };
     fireEvent.click(screen.getByRole("button", { name: "ตรวจค่าอีกครั้ง" }));
+    expect(mockRefreshPetition).toHaveBeenCalledOnce();
     await waitFor(() => expect((screen.getAllByRole("spinbutton"))[0]).not.toBeDisabled());
     expect(screen.queryByText(/รอ QC เลือกและบันทึกค่าถพ/)).not.toBeInTheDocument();
   });

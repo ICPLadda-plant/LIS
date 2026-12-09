@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
-import { isForcedWwReportingItem, isLabAwaitingSgConfirmation, isWaterFormulationItem, itemNeedsSgConfirmation } from "./sgConfirmation";
+import { isForcedWwReportingItem, isLabAwaitingSgConfirmation, isWaterFormulationItem, itemNeedsSgConfirmation, sgPairedLabItems } from "./sgConfirmation";
 import { isVisibleInAssignQueue } from "./petitionQueueVisibility";
 import { labTrackStatusBadge } from "./receiveStatus";
 
@@ -43,10 +43,41 @@ describe("sgConfirmation", () => {
     expect(isWaterFormulationItem({ commonName: "FIPRONIL 0.3% GR", formulation: "W/V" })).toBe(false);
   });
 
-  it("needs confirmation only for water samples sent to both QC and Lab", () => {
+  it("lets QC confirm every water sample routed to QC", () => {
     expect(itemNeedsSgConfirmation(waterItem)).toBe(true);
-    expect(itemNeedsSgConfirmation({ ...waterItem, sendToLab: false })).toBe(false);
+    expect(itemNeedsSgConfirmation({ ...waterItem, sendToLab: false })).toBe(true);
     expect(itemNeedsSgConfirmation({ ...waterItem, sendToQc: false })).toBe(false);
+  });
+
+  it("needs confirmation when the same water sample is split into a QC-only and a Lab-only item", () => {
+    const qc = { ...waterItem, seq: 1, sendToLab: false, sendToQc: true };
+    const lab = { ...waterItem, seq: 2, sendToLab: true, sendToQc: false };
+    expect(itemNeedsSgConfirmation(qc, [qc, lab])).toBe(true);
+    expect(itemNeedsSgConfirmation(lab, [qc, lab])).toBe(true);
+    expect(sgPairedLabItems(qc, [qc, lab])).toEqual([lab]);
+    // QC ยืนยันค่าของใบนำส่งที่รับมาได้ โดยไม่ต้องรอคู่ Lab ใน Petition
+    expect(itemNeedsSgConfirmation(qc, [qc])).toBe(true);
+    expect(itemNeedsSgConfirmation({ ...qc, commonName: "THIAMETHOXAM 25% WG" }, [{ ...qc, commonName: "THIAMETHOXAM 25% WG" }, { ...lab, commonName: "THIAMETHOXAM 25% WG" }])).toBe(false);
+    expect(itemNeedsSgConfirmation(qc, [qc, { ...lab, batchNo: "OTHER" }])).toBe(true);
+  });
+
+  it("pairs split items by labelGroup first (บน/ล่าง same batch)", () => {
+    const items = [
+      { ...waterItem, seq: 1, sendToLab: false, sendToQc: true, labelGroup: "1" },
+      { ...waterItem, seq: 2, sendToLab: true, sendToQc: false, labelGroup: "1" },
+      { ...waterItem, seq: 3, sendToLab: false, sendToQc: true, labelGroup: "2" },
+      { ...waterItem, seq: 4, sendToLab: true, sendToQc: false, labelGroup: "2" },
+    ];
+    expect(sgPairedLabItems(items[0], items).map((i) => i.seq)).toEqual([2]);
+    expect(sgPairedLabItems(items[2], items).map((i) => i.seq)).toEqual([4]);
+  });
+
+  it("Lab-only paired item waits for confirmation until QC confirms", () => {
+    const qc = { ...waterItem, seq: 1, sendToLab: false, sendToQc: true };
+    const lab = { ...waterItem, seq: 2, sendToLab: true, sendToQc: false };
+    expect(labSgPendingItems(petition({ items: [qc, lab] }), [2]).map((i) => i.seq)).toEqual([2]);
+    expect(labSgPendingItems(petition({ items: [qc, { ...lab, sgConfirmedAt: "x" }] }), [2])).toEqual([]);
+    expect(labSgPendingItems(petition({ items: [{ ...qc, sgConfirmedAt: "x" }, lab] }), [2])).toEqual([]);
   });
 
   it("sends water samples to Lab right away without waiting for the ถพ. value", () => {
@@ -73,3 +104,18 @@ describe("labSgPendingItems", () => {
     expect(labSgPendingMessage([waterItem])).toBe("รอยืนยันค่า ถพ.: CYPERMETHRIN 25% W/V EC (26S-CYP-001)");
   });
 });
+
+describe("density-name formulation fallback", () => {
+  it("uses the single matching full name from product-density-ranges", () => {
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK)" })).toBe(true);
+    expect(isWaterFormulationItem({ commonName: "cypermethrin  25% w/v (live stock)" })).toBe(true);
+    expect(isWaterFormulationItem({ commonName: "ABAMECTIN 1.8% W/V" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK) SAND" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK)", formulation: "WP" })).toBe(false);
+  });
+  it("ignores ambiguous matches", () => {
+    expect(formulationCodeFromDensityNames("X 1%", ["X 1% EC", "X 1% WP"])).toBe("");
+    expect(formulationCodeFromDensityNames("X 1%", ["X 1% EC"])).toBe("EC");
+  });
+});
+import { formulationCodeFromDensityNames } from "./productClassification";

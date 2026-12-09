@@ -21,13 +21,17 @@ const sameSampleKey = (item: PetitionItem) => {
 function withSiblingDensity(petition: Petition, groups: ApprovalItemGroup[]): ApprovalItemGroup[] {
   const items = petition.items ?? [];
   const isDensityGroup = (name: string) => /ถ\.?\s*พ|density/i.test(name);
+  // กายภาพ (สี/ลักษณะ) ก็ QC บันทึกเหมือนกัน → ยืมไปแสดง "สภาพตัวอย่าง"; ไม่เข้าตารางผล (rowsForItem กรองเฉพาะ scope lab / ถพ.)
+  const isPhysicalGroup = (name: string) => name.trim() === PHYSICAL_PARAMETER_NAME;
   return groups.map((group) => {
     const item = items.find((it) => it.seq === group.seq);
-    if (!item || shouldSendItemToQc(item) || group.params.some((p) => isDensityGroup(p.parameterName))) return group;
+    if (!item || shouldSendItemToQc(item)) return group;
+    const needs = [isDensityGroup, isPhysicalGroup].filter((is) => !group.params.some((p) => is(p.parameterName)));
+    if (!needs.length) return group;
     const key = sameSampleKey(item);
     const source = key ? preferSameLabelGroup(item, items.filter((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key), (other) => other)[0] : undefined;
-    const density = source && groups.find((g) => g.seq === source.seq)?.params.filter((p) => isDensityGroup(p.parameterName));
-    return density?.length ? { ...group, params: [...group.params, ...density] } : group;
+    const borrowed = source && groups.find((g) => g.seq === source.seq)?.params.filter((p) => needs.some((is) => is(p.parameterName)));
+    return borrowed?.length ? { ...group, params: [...group.params, ...borrowed] } : group;
   });
 }
 

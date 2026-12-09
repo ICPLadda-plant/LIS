@@ -158,6 +158,24 @@ describe("buildLabReportPages", () => {
     expect(printed[0].rows).toHaveLength(2); // แถวอุณหภูมิไม่พิมพ์
   });
 
+  it("ถ.พ. ยังไม่มีค่า: ไม่แสดงแถวอุณหภูมิเป็นชื่อยา", () => {
+    const [page] = buildLabReportPages(petition, labRequests, [{
+      ...groups[0],
+      params: [
+        groups[0].params[0],
+        {
+          parameterId: "density", parameterName: "ค่า ถพ.", scope: "qc", hasPhases: false,
+          rows: [
+            { key: "density", label: "ค่าถพ.", value: "", standardText: "", abnormal: false, note: "", phase: 1 },
+            { key: "temp", label: "อุณหภูมิ", unit: "C", value: "", standardText: "29.5 - 30.49", abnormal: false, note: "", phase: 1 },
+          ],
+        },
+      ],
+    }]);
+    expect(page.rows.map((r) => r.criteria)).not.toContain("29.50-30.49");
+    expect(page.rows).toHaveLength(1);
+  });
+
   it("แถว Density เว้นช่องวิธีทดสอบว่างตามตัวอย่างใบรายงาน", () => {
     const [page] = buildLabReportPages(petition, labRequests, [
       { ...groups[0], params: [{ ...groups[0].params[0], parameterName: "ความหนาแน่น", rows: [{ ...groups[0].params[0].rows[0], label: "Density" }] }] },

@@ -106,7 +106,7 @@ function returnSetToTesting(petition, set, side, note) {
   } else {
     let slips = (petition.labCompletedSlips || []).filter((slip) => !touches(slip));
     if (petition.labCompletedAt) {
-      slips = others.flatMap((entry) => {
+      const reconstructed = others.flatMap((entry) => {
         const label = slipLabel(petition, entry.key, 'lab');
         if (!label) return [];
         return [{
@@ -114,6 +114,8 @@ function returnSetToTesting(petition, set, side, note) {
           ...(petition.labApprovedAt ? { approvedAt: petition.labApprovedAt, approvedBy: petition.labApprovedBy } : {}),
         }];
       });
+      const reconstructedLabels = new Set(reconstructed.map((slip) => slip.slip));
+      slips = [...slips.filter((slip) => !reconstructedLabels.has(slip.slip)), ...reconstructed];
       petition.labCompletedAt = null;
       petition.labCompletedBy = undefined;
       petition.labApprovedAt = null;
@@ -207,9 +209,12 @@ router.post('/petitions/:id/items', serializePetitionWrite(async (req, res) => {
     let setFinalIssued = false;
     if (decision === 'reject') {
       // ส่งกลับทดสอบใหม่เฉพาะชุดใบนำส่งนี้ (ชุดอื่นที่อนุมัติ/บันทึกแล้วคงเดิม)
-      returnSetToTesting(petition, set, side, note);
-      if (petition.status === 'success') petition.status = 'inProgress';
-      petition.completedAt = null;
+      // ผล Lab ที่หัวหน้า Lab ออกแล้ว = งาน Lab จบ: ไม่ผ่าน = แจ้งผู้ขอว่าค่าไม่ผ่าน ไม่ตีกลับ/ไม่ล้างผล Lab
+      if (side === 'qc') {
+        returnSetToTesting(petition, set, side, note);
+        if (petition.status === 'success') petition.status = 'inProgress';
+        petition.completedAt = null;
+      }
       petition.reviewHistory.push({ action: 'reject', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel} (${sideLabel}): ${note}` });
     } else if (canIssueFinalReport(tabs)) {
       // หัวหน้า QC / admin: ชุดอนุมัติครบ = ออก Final Result ของชุด; ชุดสุดท้ายปิดคำร้อง
@@ -228,13 +233,15 @@ router.post('/petitions/:id/items', serializePetitionWrite(async (req, res) => {
       actor,
       note: decision === 'approve'
         ? `อนุมัติผล ${sideLabel} ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel}${setFinalIssued ? ' — ออก Final Result ของชุด' : ''}${note ? `: ${note}` : ''}`
-        : `ไม่อนุมัติผล ${sideLabel} ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel} — ส่งกลับ${sideLabel}ทดสอบใหม่: ${note}`,
-      metadata: { type: 'itemApproval', side, decision, setKey: set.key, setLabels: set.labels, seqs: targets.map((t) => t.seq), returnTo: decision === 'reject' ? side : undefined, preResult: preResult || undefined, setFinal: setFinalIssued || undefined },
+        : side === 'lab'
+          ? `ผล Lab ไม่ผ่าน ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel} — แจ้งผู้ขอ: ${note}`
+          : `ไม่อนุมัติผล ${sideLabel} ใบนำส่ง ${setLabel(set)} รายการที่ ${seqLabel} — ส่งกลับ${sideLabel}ทดสอบใหม่: ${note}`,
+      metadata: { type: 'itemApproval', side, decision, setKey: set.key, setLabels: set.labels, seqs: targets.map((t) => t.seq), returnTo: decision === 'reject' && side === 'qc' ? side : undefined, preResult: preResult || undefined, setFinal: setFinalIssued || undefined },
     }, decision === 'reject');
     if (finalPayload) writeAudit(petition, finalPayload, true);
 
     const batches = decision === 'approve' ? newlyApprovedBatches(petition, batchesBefore) : [];
-    if (batches.length) notifyProductionBatches(petition, batches);
+    if (batches.length || (decision === 'reject' && side === 'lab')) notifyProductionBatches(petition, batches);
 
     res.json(petition.toObject());
   } catch (err) {

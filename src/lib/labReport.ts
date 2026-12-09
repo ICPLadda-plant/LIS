@@ -163,7 +163,8 @@ function mergeDensityAndUnit(rows: LabReportRow[], fallbackName: string): LabRep
   const den = rows.find(isDensity);
   const hasDensity = Boolean(den && den.result !== DASH);
   const unit = hasDensity ? "%W/V" : "%W/W";
-  const tempRow = hasDensity ? rows.find((r) => /อุณหภูมิ|temp/i.test(r.testItem)) : undefined;
+  // อุณหภูมิเป็นส่วนของ Density เสมอ — ถ.พ. ยังไม่มีค่าก็ไม่แสดงแยกเป็นแถวชื่อยา
+  const tempRow = rows.find((r) => /อุณหภูมิ|temp/i.test(r.testItem));
   const out = rows
     .filter((r) => !isDensity(r) && r !== tempRow)
     .map((r) => {

@@ -90,13 +90,17 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 vi.mock("@/lib/labResultReport", () => ({
-  buildLabResultReportPages: () => [{ reportNo: "LR-1", rows: [{ testItem: "AI", result: "1", criteria: "-", method: "-" }] }],
+  buildLabResultReportPages: () => [{ reportNo: "LR-1", sample: { submissionNo: "L1" }, rows: [{ testItem: "AI", result: "1", criteria: "-", method: "-" }] }],
 }));
 
 function renderDetail() {
   return render(
     <MemoryRouter initialEntries={["/petition/petition-1"]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
-      <Routes><Route path="/petition/:id" element={<PetitionTimelineDetailPage />} /></Routes>
+      <Routes>
+        <Route path="/petition/:id" element={<PetitionTimelineDetailPage />} />
+        <Route path="/qc-testing/:id" element={<div>หน้ากรอกผล QC</div>} />
+        <Route path="/lab-testing/:id" element={<div>หน้ากรอกผล Lab</div>} />
+      </Routes>
     </MemoryRouter>,
   );
 }
@@ -182,6 +186,36 @@ afterEach(() => {
 });
 
 describe("PetitionTimelineDetailPage", () => {
+  it("เปิดหน้ากรอกผล QC ได้เมื่อรับตัวอย่างแล้วและผู้ใช้มีสิทธิ์", async () => {
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole("button", { name: "กรอกผล QC" }));
+
+    expect(await screen.findByText("หน้ากรอกผล QC")).toBeInTheDocument();
+  });
+
+  it("เปิดหน้ากรอกผล Lab ได้เมื่อรับตัวอย่างแล้วและผู้ใช้มีสิทธิ์", async () => {
+    Object.assign(mocks.petition, { labReceivedAt: "2026-07-13T04:30:00.000Z" });
+    renderDetail();
+
+    fireEvent.click(await screen.findByRole("button", { name: "กรอกผล Lab" }));
+
+    expect(await screen.findByText("หน้ากรอกผล Lab")).toBeInTheDocument();
+  });
+
+  it("ไม่แสดงปุ่มกรอกผลแก่ผู้ใช้ที่ไม่มีสิทธิ์", async () => {
+    mocks.user = { employeeId: "VIEWER-1", name: "Viewer", roles: ["viewer"] };
+    Object.assign(mocks.petition, {
+      assignedTo: { employeeId: "VIEWER-1", name: "Viewer", assignedAt: "2026-07-13T04:00:00.000Z" },
+      labReceivedAt: "2026-07-13T04:30:00.000Z",
+    });
+    renderDetail();
+
+    expect(await screen.findByRole("heading", { name: "P-2607-001" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "กรอกผล QC" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "กรอกผล Lab" })).not.toBeInTheDocument();
+  });
+
   it.each(['employeeId', 'workflowEmail'] as const)('opens bell route and prints extra samples for requester matched by %s without exposing timeline results', async (identity) => {
     mocks.user = { employeeId: identity === 'employeeId' ? 'REQUESTER-1' : 'OTHER', name: 'Different display name', roles: ['viewer'] };
     Object.assign(mocks.user, { email: 'requester@example.test' });

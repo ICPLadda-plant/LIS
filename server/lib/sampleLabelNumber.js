@@ -120,7 +120,13 @@ function sampleLabelGroups(petition) {
     }
   }
   if (!groups.size) groups.set(sampleLabelGroupKey({}), new Set(sides));
-  return [...groups].map(([key, groupSides]) => ({ key, sides: ['qc', 'lab'].filter((side) => groupSides.has(side)) }));
+  return [...groups].map(([key, groupSides]) => ({ key, sides: ['qc', 'lab'].filter((side) => groupSides.has(side) && !isSideCancelled(petition, key, side)) }));
+}
+
+// ใบนำส่งที่ Production ยกเลิกแล้ว (cancelledLabels) และยังไม่ได้ออกเลขใหม่ฝั่งเดิม = ไม่ออกเลข/ไม่ต้องส่ง/ไม่ต้องรับ
+function isSideCancelled(petition, key, side) {
+  if (!(petition?.cancelledLabels ?? []).some((entry) => entry.key === key && entry.side === side)) return false;
+  return !(petition?.sampleLabelNumbers?.groups ?? []).find((group) => group.key === key)?.[side];
 }
 
 async function nextSampleLabelSequence(side, year) {
@@ -272,7 +278,8 @@ function labelNumber(label) {
 // - body.labelKeys = กลุ่มที่เลือก, body.label = เลขใบนำส่ง (L174/69), body.itemSeq = รายการจาก QR บนป้าย
 // - ไม่ระบุ (สแกน QR/เลขคำร้อง) = ส่งทุกใบที่ยังค้าง
 function planLabelDelivery(petition, body = {}) {
-  if (petition?.sampleSentAt) return null;
+  // sampleSentAt ถูกตั้งตอนฝั่งหนึ่งรับครบ ทั้งที่ใบอื่นยังไม่ส่ง (P-2612-0031 P410) → ส่งทีละใบแล้วดู labelDeliveries
+  if (petition?.sampleSentAt && !(petition.labelDeliveries ?? []).length) return null;
   const groups = deliveryLabelGroups(petition);
   if (!groups.length) return null;
   let keys;
@@ -310,11 +317,44 @@ function planLabelDelivery(petition, body = {}) {
   };
 }
 
-// รับตัวอย่างได้เฉพาะใบนำส่งที่สแกนส่งแล้ว (ระหว่างที่คำขอยังส่งไม่ครบ)
+// คำขอที่ส่งทีละใบนำส่ง (มี labelDeliveries): รับได้เฉพาะใบที่สแกนส่งแล้ว เสมอ
+// ไม่ดู sampleSentAt เพราะ route รับตัวอย่างตั้งค่านี้ตอนฝั่งใดฝั่งหนึ่งรับครบ ทั้งที่ใบอื่นยังไม่ได้ส่ง
 function undeliveredLabelKeys(petition, keys) {
-  if (petition?.sampleSentAt || !(petition?.labelDeliveries ?? []).length) return [];
+  if (!(petition?.labelDeliveries ?? []).length) return [];
   const groups = deliveryLabelGroups(petition);
   return keys.filter((key) => groups.some((group) => group.key === key) && !isLabelDelivered(petition, key));
 }
 
-module.exports = { formatSampleLabelNo, sampleLabelSides, sampleLabelGroupKey, productionItemNote, assignSampleLabelGroups, withSampleLabelGroups, sampleLabelGroups, sideLabelGroups, pendingSideLabels, planLabelReceipt, assignMissingSampleLabelNumbers, deliveryLabelGroups, planLabelDelivery, undeliveredLabelKeys };
+function isSideReceived(petition, side, key) {
+  return Boolean(petition?.[`${side}ReceivedAt`]) || isLabelReceived(petition, side, key);
+}
+
+// ใบนำส่งรายใบให้ Production (รวมใบที่ยกเลิก): [{ label_no, side, key, batch_no, status, received_at, cancelled_at, replaced_by }]
+function labelStatuses(petition) {
+  const year = shortYear(petition);
+  const fmt = (no) => (year && !String(no).includes('/') ? `${no}/${year}` : String(no));
+  const batchOf = (key) => {
+    const batches = [...new Set((petition?.items ?? []).filter((item) => sampleLabelGroupKey(item) === key).map((item) => String(item.batchNo || '').trim()).filter(Boolean))];
+    return batches.join(', ') || String(key).split('|')[0] || null;
+  };
+  const receivedAt = (side, key) => {
+    const receipt = (petition?.labelReceipts ?? []).find((entry) => entry.side === side && entry.key === key);
+    const at = receipt?.receivedAt || petition?.[`${side}ReceivedAt`];
+    return at ? new Date(at).toISOString() : null;
+  };
+  const active = ['qc', 'lab'].flatMap((side) => sideLabelGroups(petition, side).map((group) => ({
+    label_no: group.label, side, key: group.key, batch_no: batchOf(group.key),
+    status: isSideReceived(petition, side, group.key) ? 'received' : 'not_received',
+    received_at: isSideReceived(petition, side, group.key) ? receivedAt(side, group.key) : null,
+    cancelled_at: null, replaced_by: null,
+  })));
+  const cancelled = (petition?.cancelledLabels ?? []).map((entry) => ({
+    label_no: fmt(entry.labelNo), side: entry.side, key: entry.key, batch_no: batchOf(entry.key),
+    status: 'cancelled', received_at: null,
+    cancelled_at: entry.at ? new Date(entry.at).toISOString() : null,
+    replaced_by: entry.replacedBy ? fmt(entry.replacedBy) : null,
+  }));
+  return [...active, ...cancelled];
+}
+
+module.exports = { labelStatuses, isSideReceived, formatSampleLabelNo, nextSampleLabelSequence, sampleLabelSides, sampleLabelGroupKey, productionItemNote, assignSampleLabelGroups, withSampleLabelGroups, sampleLabelGroups, sideLabelGroups, pendingSideLabels, planLabelReceipt, assignMissingSampleLabelNumbers, deliveryLabelGroups, planLabelDelivery, undeliveredLabelKeys };

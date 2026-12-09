@@ -123,9 +123,25 @@ beforeEach(() => {
   mocks.patch.mockReset();
   mocks.toastError.mockReset();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe('assign board split by send day', () => {
+  it('วันเสาร์รวมงานส่งวันจันทร์ไว้ในแท็บพรุ่งนี้', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-12-05T02:00:00.000Z')); // เสาร์ 09:00 เวลาไทย
+    mocks.items = [sentOn('ROW-monday', '2026-12-07', { assignedTo: analyst() })];
+
+    renderPage(<PetitionAssignPage />);
+
+    expect(await screen.findByRole('tab', { name: 'พรุ่งนี้ (1)' })).toBeInTheDocument();
+    expect(card('ROW-monday')).not.toBeInTheDocument();
+    await openTab(/พรุ่งนี้/);
+    expect(await within(column('Test Analyst')).findByRole('button', { name: 'ROW-monday' })).toBeInTheDocument();
+  });
+
   it('filters pool and staff columns by the selected day tab, with matching counts', async () => {
     mocks.items = [
       sentOn('ROW-today-assigned', today, { assignedTo: analyst() }),

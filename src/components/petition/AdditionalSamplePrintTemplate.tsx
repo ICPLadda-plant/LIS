@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import type { AdditionalSampleRequest, Petition } from '@/types/petition.types';
 import { A4_PRINT_FONT_FAMILY } from '@/lib/printConfig';
 import { formatDateTime } from '@/lib/dateTime';
+import { additionalSampleQrValue } from '@/lib/additionalSampleQr';
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 export default function AdditionalSamplePrintTemplate({ petition, request }: {
@@ -9,7 +10,8 @@ export default function AdditionalSamplePrintTemplate({ petition, request }: {
   request: AdditionalSampleRequest;
 }) {
   const round = (petition.additionalSampleRequests ?? []).findIndex((entry) => entry._id === request._id) + 1;
-  const qr = QRCode.create(request.qrCode, { errorCorrectionLevel: 'M' });
+  const qrValue = additionalSampleQrValue(petition, request, request.items[0]?.itemSeq);
+  const qr = QRCode.create(qrValue, { errorCorrectionLevel: 'M' });
   const size = qr.modules.size;
 
   return (
@@ -34,7 +36,7 @@ export default function AdditionalSamplePrintTemplate({ petition, request }: {
             <p>ผู้ขอเพิ่ม: {request.requestedBy.name}</p>
             <p>ขอเพิ่มเมื่อ: {formatDateTime(request.requestedAt)}</p>
           </div>
-          <svg role="img" aria-label={`QR ${request.qrCode}`} viewBox={`-4 -4 ${size + 8} ${size + 8}`} className="shrink-0" style={{ width: '36mm', height: '36mm' }} shapeRendering="crispEdges">
+          <svg role="img" aria-label={`QR ${qrValue}`} viewBox={`-4 -4 ${size + 8} ${size + 8}`} className="shrink-0" style={{ width: '36mm', height: '36mm' }} shapeRendering="crispEdges">
             <rect x="-4" y="-4" width={size + 8} height={size + 8} fill="#fff" />
             {Array.from(qr.modules.data).map((filled, index) => filled ? <rect key={index} x={index % size} y={Math.floor(index / size)} width="1" height="1" fill="#000" /> : null)}
           </svg>

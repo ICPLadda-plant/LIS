@@ -29,7 +29,7 @@ export const LAB_REPORT_CSS = `
 .lr-root, .lr-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
 /* ponytail: 283mm = A4 297mm ลบขอบกระดาษ default ของ print dialog (~6.35mm x2) กันล้นไปหน้า 2; ถ้าเนื้อหายาวเกินยังล้นได้ */
 .lr-page { width: 210mm; min-height: 283mm; padding: 10mm 12mm; background: #fff; display: flex; flex-direction: column; }
-.lr-page > .lr-results { flex: 1; }
+.lr-page > .lr-results { flex: 1; min-height: 0; }
 .lr-results thead tr { height: 1px; }
 .lr-dates { border: 0.8pt solid #000; }
 .lr-tbl.lr-dates td { border: 0; padding-top: 1.2mm; padding-bottom: 1.2mm; }
@@ -228,6 +228,7 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
 
           <div className="lr-foot">
             <span>F-CHM-01-03 Rev 00 16/01/69</span>
+            <span className="lr-foot-c">End of Report</span>
           </div>
         </section>
       ))}

@@ -60,6 +60,21 @@ describe("DailyCalibrationPrefill — mixed product (clomazone + propanil)", () 
   });
 });
 
+describe("DailyCalibrationPrefill — different drug names", () => {
+  beforeEach(() => { localStorage.clear(); server.data = {}; });
+
+  it("does not copy CCS values to a different drug when keys have no substance suffix", async () => {
+    const Comp = await freshModule();
+    const keys = [MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL];
+    const other = vi.fn();
+    render(<Comp keys={keys} values={{ [MID_LEVEL_STANDARD_LABEL]: "0.5", [CCS_CONC_LABEL]: "0.49" }} commonName="CLOMAZONE 48% EC" onChange={vi.fn()} />);
+    render(<Comp keys={keys} values={{}} commonName="PROPANIL 36% EC" onChange={other} />);
+    await act(async () => { await new Promise((r) => setTimeout(r, 20)); });
+    expect(other).not.toHaveBeenCalledWith(MID_LEVEL_STANDARD_LABEL, "0.5", expect.anything());
+    expect(other).not.toHaveBeenCalledWith(CCS_CONC_LABEL, "0.49", expect.anything());
+  });
+});
+
 describe("DailyCalibrationPrefill — page-level ล้างค่าผล Lab", () => {
   it("does not refill fields that were emptied from outside", async () => {
     server.data = { [R]: { any: "0.9", bySubstance: { clomazone: "0.9" } } };

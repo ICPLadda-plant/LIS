@@ -397,12 +397,12 @@ describe("CoaCenterPage", () => {
     expect(screen.queryByRole("row", { name: /00022026/ })).not.toBeInTheDocument();
   });
 
-  it("allows the COA creator to review the document from the preview", async () => {
+  it("allows QC Head to review the document from the preview", async () => {
     authMock.current = {
-      name: "COA Creator",
-      email: "creator@example.com",
-      role: "lab-staff",
-      roles: ["lab-staff"],
+      name: "QC Head",
+      email: "head@example.com",
+      role: "qc-head",
+      roles: ["qc-head"],
       permissions: [],
     };
     renderPage();
@@ -415,7 +415,7 @@ describe("CoaCenterPage", () => {
 
     await waitFor(() => expect(api.approveCoaDocument).toHaveBeenCalledWith(
       "c2",
-      expect.objectContaining({ _user: expect.objectContaining({ email: "creator@example.com" }) }),
+      expect.objectContaining({ _user: expect.objectContaining({ email: "head@example.com" }) }),
     ));
   });
 
@@ -557,6 +557,51 @@ describe("CoaCenterPage", () => {
     expect(screen.getByLabelText("Batch No. *")).toHaveValue("480");
     expect(screen.getByLabelText("วันที่ผลิต *")).toHaveValue("2026-10-09");
     expect(screen.getByLabelText("Lot No.")).toHaveValue("26S-PCB25-480-091069");
+  });
+
+  it("creates numbered ERP drafts by shipment date for QC review", async () => {
+    const request = (id: string, shipmentDate: string, batchNo: string) => ({
+      _id: id, coaNo: null, coaYear: 2026, revision: 0, status: "requested" as const,
+      petitionId: id, petitionNoSnapshot: id, selectedItemSeqs: [10000],
+      customerSnapshot: { name: "Customer" },
+      sampleSnapshots: [{
+        itemSeq: 10000, sampleName: "Trade", commonName: "PRODUCT 25% WG",
+        batchNo, productionDate: "2026-09-01",
+      }],
+      resultSnapshots: [], externalRequestId: id,
+      externalCoaRequest: { saleOrderNo: id, shipmentDate, hasInventory: true },
+    });
+    vi.mocked(api.getCoaDocuments).mockResolvedValueOnce({
+      items: [request("later", "2026-12-20", "B-2"), request("first", "2026-12-10", "B-1")],
+    });
+    vi.mocked(api.getErpCoaAutofill).mockImplementation(async (id) => ({
+      externalRequestId: id, source: {},
+      sample: { itemSeq: 10000, sampleName: "Trade", commonName: "PRODUCT 25% WG", batchNo: id, productionDate: "2026-09-01" },
+      results: [
+        { itemSeq: 10000, testItem: "Appearance", criteria: "White", result: "Conform" },
+        { itemSeq: 10000, testItem: "%AI content", criteria: "25% ± 1.30", result: "25%" },
+        { itemSeq: 10000, testItem: "Date of analysis", criteria: "-", result: "2026-12-01" },
+      ],
+      match: { petitionId: "p1", itemSeq: 1, batchNo: id, matchKind: "exact", batchScore: 1 }, candidates: [], stockCandidates: [], mfCandidates: [],
+      form: { template: "grWpSp", aiCriteria: "25% ± 1.30", needsDensity: false }, warnings: [],
+      dataSources: { erp: true, stock: true, mf: true, lab: true, density: false },
+    }));
+    vi.mocked(api.createErpManualCoaDocument).mockImplementation(async (body) => ({
+      _id: `coa-${body.externalRequestId}`, sourceType: "erpManual", externalRequestId: body.externalRequestId,
+      status: "draft", revision: 0, petitionId: "", petitionNoSnapshot: body.externalRequestId,
+      selectedItemSeqs: [10000], sampleSnapshots: body.samples || [], resultSnapshots: body.results,
+    }));
+    vi.mocked(api.submitCoaDocument).mockImplementation(async (id) => ({ _id: id, status: "pendingApproval" } as never));
+    vi.mocked(api.approveCoaDocument).mockImplementation(async (id) => ({ _id: id, status: "approved", coaNo: id } as never));
+
+    renderPage();
+
+    await waitFor(() => expect(api.createErpManualCoaDocument).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.map(([body]) => body.externalRequestId))
+      .toEqual(["first", "later"]);
+    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.every(([body]) => body.autoAssignNumber === true)).toBe(true);
+    expect(api.submitCoaDocument).not.toHaveBeenCalled();
+    expect(api.approveCoaDocument).not.toHaveBeenCalled();
   });
 
   it("keeps the averaged AI visible when an older batch lookup finishes late", async () => {

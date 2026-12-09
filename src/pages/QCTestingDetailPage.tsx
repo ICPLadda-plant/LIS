@@ -944,15 +944,26 @@ export default function QCTestingDetailPage() {
     return receivedQcItems.filter((other) => other.seq !== item.seq && slipKeyOf(other) === key);
   };
   // พารามิเตอร์ที่แสดง/ตรวจครบของรายการ: รายการรองในใบแสดงเฉพาะพารามิเตอร์ที่ฟอร์มหลักไม่มี
+  // ตัวอย่างกลุ่มน้ำ: ค่า ถพ. ต้องกรอก/ยืนยันแยกรายการ ไม่ใช้ฟอร์มร่วมของใบนำส่ง
+  // (แถวซ้ำที่ซ่อนไว้ ชื่อ+batch+ส่วน+labelGroup เดียวกัน ยังได้ค่าเดียวกัน)
+  const sgRowKey = (item: PetitionItem) => [item.sampleName ?? item.commonName ?? '', item.batchNo ?? '', item.part ?? '', item.labelGroup ?? '']
+    .map((v) => String(v).trim().toUpperCase()).join('|');
+  const isSgParamOf = (item: PetitionItem, param: ParameterItem) =>
+    itemNeedsSgConfirmation(item, petition.items) &&
+    (param.valueFields ?? []).some((f) => f.label === SG_VALUE_LABEL || f.label.startsWith(`${SG_VALUE_LABEL} —`));
+  const isPerItemSgParam = (item: PetitionItem, param: ParameterItem, other?: PetitionItem) =>
+    isSgParamOf(item, param) && (!other || sgRowKey(item) !== sgRowKey(other));
   const paramsFor = (item: PetitionItem): ParameterItem[] => {
     const primary = slipPrimaryOf(item);
     const matched = matchedParamsOf(item);
     if (!primary) return matched;
-    const shared = new Set(matchedParamsOf(primary).map((param) => param._id));
+    const shared = new Set(matchedParamsOf(primary).filter((param) => !isPerItemSgParam(primary, param, item) && !isPerItemSgParam(item, param, primary)).map((param) => param._id));
     return matched.filter((param) => !shared.has(param._id));
   };
   const sharedSiblingsFor = (item: PetitionItem, param: ParameterItem) =>
-    slipSiblingsOf(item).filter((sibling) => matchedParamsOf(sibling).some((candidate) => candidate._id === param._id));
+    slipSiblingsOf(item).filter((sibling) =>
+      !isPerItemSgParam(item, param, sibling) && !isPerItemSgParam(sibling, param, item) &&
+      matchedParamsOf(sibling).some((candidate) => candidate._id === param._id));
   const forSlipItems = (item: PetitionItem, param: ParameterItem, write: (target: PetitionItem) => void) => {
     write(item);
     sharedSiblingsFor(item, param).forEach(write);
@@ -1191,10 +1202,11 @@ export default function QCTestingDetailPage() {
   // งานที่ถูกส่งกลับให้แก้ต้องบันทึกทั้งคำร้อง (server ไม่รับบันทึกรายใบ)
   const otherQcSlipsOpen = multiQcSlip && !petition.qcCompletedAt && !petition.qcReturnNote
     && qcSlips.some((label) => label.key !== currentQcSlip?.key && !savedQcSlipKeys.has(label.key));
-  const currentSlipSaved = !!currentQcSlip && savedQcSlipKeys.has(currentQcSlip.key);
+  // ใบนำส่งที่บันทึกแล้วเป็นอิสระจากใบอื่น: แสดงสถานะส่งแล้วของใบนั้นและแก้ไขต่อได้ (autosave) จนกว่าจะอนุมัติ
+  const currentSlipSaved = multiQcSlip && !petition.qcCompletedAt && !petition.qcReturnNote
+    && !!currentQcSlip && savedQcSlipKeys.has(currentQcSlip.key);
   const unsavedQcSlips = otherQcSlipsOpen && currentQcSlip && !currentSlipSaved ? [currentQcSlip] : [];
   const isComplete = validate(unsavedQcSlips.length ? slipItems : items).length === 0;
-  const savedQcSlipText = qcSlips.filter((label) => savedQcSlipKeys.has(label.key)).map((label) => label.label).join(', ');
 
   const handleSaveDraft = async () => {
     if (pendingSample || submitting) return;
@@ -1236,9 +1248,12 @@ export default function QCTestingDetailPage() {
       await autosaves.flush();
       if (unsavedQcSlips.length) {
         for (const label of unsavedQcSlips) await api.completeQcSlip(petition._id, label.key, user?.name ?? 'system');
-        toast.success(`บันทึกผลใบนำส่ง ${unsavedQcSlips.map((label) => label.label).join(', ')} เรียบร้อย — รอใบนำส่งที่เหลือ`);
+        toast.success(`บันทึกผลใบนำส่ง ${unsavedQcSlips.map((label) => label.label).join(', ')} เรียบร้อย — ใบนี้เสร็จแล้ว`);
         navigate(returnPath);
         return;
+      }
+      if (multiQcSlip && currentQcSlip && !petition.qcReturnNote && !savedQcSlipKeys.has(currentQcSlip.key)) {
+        await api.completeQcSlip(petition._id, currentQcSlip.key, user?.name ?? 'system');
       }
       const updated = await api.completePetitionTrack(petition._id, 'qc', user?.name ?? 'system');
       toast.success(
@@ -1256,7 +1271,7 @@ export default function QCTestingDetailPage() {
 
   // Final approval/rejection locks the QC form; submitted results remain editable.
   const isLocked = (!editOverride && ['approved', 'rejected'].includes(petition.status)) || !!pendingSample;
-  const hasSubmittedQc = !!petition.qcCompletedAt;
+  const hasSubmittedQc = !!petition.qcCompletedAt || currentSlipSaved;
 
   return (
     <AppLayout title={petition.petitionNo} splitList={<SplitPetitionList title="การทดสอบ QC" basePath="/qc-testing" status="sampleSent,pendingReview,inProgress,success" />}>
@@ -1557,7 +1572,7 @@ export default function QCTestingDetailPage() {
                     const outputResult = isOutputMode ? resolveConditionalOutput(unit.field, condCtx) : null;
                     const isAiParameter = (param.valueFields ?? []).some((candidate) => calculatedAiFieldKind(candidate.label) === 'ai');
                     const aiFieldKind = isAiParameter ? calculatedAiFieldKind(unit.field.label) : null;
-                    const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries), aiSubstanceFromKey(unit.key)) : null;
+                    const calculatedAi = aiFieldKind ? calculateAi(srcValues, aiDensity(srcValues, condCtx, aiSubstanceFromKey(unit.key), densityEntries), aiSubstanceFromKey(unit.key), item.commonName) : null;
                     const beforeRef =
                       param.hasPhases &&
                       effectivePhase === 2 &&
@@ -1752,7 +1767,7 @@ export default function QCTestingDetailPage() {
                                 expandFieldForItem(candidate, item.commonName, { includeRestrictedStandards: canSeeRestrictedStandards, category: petitionCategory })
                                   .forEach((derivedUnit) => {
                                     const substance = aiSubstanceFromKey(derivedUnit.key);
-                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries), substance)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
+                                    onUnitChange(derivedUnit.key, formatCalculatedAi(calculateAi(nextValues, aiDensity(nextValues, condCtx, substance, densityEntries), substance, item.commonName)[kind], { twoDecimals: kind === 'ai' && aiReportsTwoDecimals(item.commonName) }));
                                   });
                               });
                             }
@@ -1958,7 +1973,7 @@ export default function QCTestingDetailPage() {
                           phaseSaves[k],
                         )
                       )}
-                      {itemNeedsSgConfirmation(item) && (param.valueFields ?? []).some(
+                      {itemNeedsSgConfirmation(item, petition.items) && (param.valueFields ?? []).some(
                         (f) => f.label === SG_VALUE_LABEL || f.label.startsWith(`${SG_VALUE_LABEL} —`),
                       ) && (() => {
                         const formIndex = Number(values[k]?.[FORM_ENTRY_INDEX_KEY] ?? 0);
@@ -1977,7 +1992,7 @@ export default function QCTestingDetailPage() {
                             confirmedTemperature={item.sgConfirmedTemperature}
                             disabled={['approved', 'rejected'].includes(petition.status) || submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}
                             confirming={sgConfirmingSeq === item.seq}
-                            onConfirm={() => forSlipItems(item, param, (target) => { if (itemNeedsSgConfirmation(target)) void handleConfirmSg(petition, target); })}
+                            onConfirm={() => void handleConfirmSg(petition, item)}
                           />
                         );
                       })()}
@@ -2003,7 +2018,9 @@ export default function QCTestingDetailPage() {
         <div className="rounded-lg border border-blue-200 bg-blue-50 p-4 flex flex-col items-center gap-2">
           <CheckCircle2 className="h-6 w-6 text-blue-500" />
           <p className="text-sm font-semibold text-blue-700">
-            บันทึกผล QC แล้ว — รอ Lab ตรวจให้ครบ
+            {currentSlipSaved && !petition.qcCompletedAt
+              ? `บันทึกผลใบนำส่ง ${currentQcSlip?.label} แล้ว`
+              : 'บันทึกผล QC แล้ว — รอ Lab ตรวจให้ครบ'}
           </p>
           <p className="text-xs text-blue-600">
             ยังไม่มีการอนุมัติ QC — สามารถแก้ไขผลแล้วกดบันทึกได้
@@ -2034,9 +2051,6 @@ export default function QCTestingDetailPage() {
         <div className="fixed bottom-[var(--mobile-bottom-nav-h,0px)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 py-3 bg-background border-t border-border shadow-[0_-4px_20px_rgba(0,0,0,0.08)] flex flex-wrap items-center justify-end gap-2 sm:gap-3">
           {qcReceivedAt(petition) && (
             <Button variant="outline" onClick={() => setAdditionalSampleOpen(true)} disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}>ขอตัวอย่างเพิ่ม</Button>
-          )}
-          {!hasSubmittedQc && otherQcSlipsOpen && savedQcSlipText && (
-            <span className="text-sm text-muted-foreground">บันทึกใบนำส่ง {savedQcSlipText} แล้ว · รอใบนำส่งที่เหลือ</span>
           )}
           <Button
             variant={isComplete && !(otherQcSlipsOpen && !unsavedQcSlips.length) ? 'primary' : 'outline'}

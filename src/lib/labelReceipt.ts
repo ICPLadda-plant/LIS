@@ -4,7 +4,10 @@ import { sampleLabelCopySide, sampleLabelGroupKey, type SampleLabelSide } from '
 import { toDayKey } from '@/lib/petitionQueueVisibility';
 import { productionItemNote } from '@/lib/samplePart';
 
-export type SideLabel = { key: string; label: string; received: boolean };
+/** sent = false เฉพาะคำขอที่ส่งทีละใบนำส่ง (มี labelDeliveries) และใบนี้ยังไม่ได้สแกนส่ง — รับไม่ได้ */
+export type SideLabel = { key: string; label: string; received: boolean; sent?: boolean };
+
+const canReceive = (label: SideLabel) => !label.received && label.sent !== false;
 
 /**
  * เลขป้ายของฝั่งนั้นที่ต้องรับทีละป้าย (mirror server/lib/sampleLabelNumber.js sideLabelGroups)
@@ -45,7 +48,12 @@ export function labelGroupNote(petition: Petition, key: string): string {
 export function labelReceiptChoices(petition: Petition, side: SampleLabelSide): SideLabel[] | null {
   if (petition[`${side}ReceivedAt`]) return null;
   const labels = sideLabels(petition, side);
-  return labels.length > 1 ? labels : null;
+  if (labels.length < 2) return null;
+  // mirror server undeliveredLabelKeys: ส่งทีละใบแล้ว ใบที่ยังไม่ส่งรับไม่ได้ (ไม่ดู sampleSentAt)
+  const deliveries = petition.labelDeliveries ?? [];
+  if (!deliveries.length) return labels;
+  const sent = new Set(deliveries.map((entry) => entry.key));
+  return labels.map((label) => ({ ...label, sent: sent.has(label.key) }));
 }
 
 /** ความคืบหน้าการรับป้ายของฝั่งนั้น เช่น { received: 1, total: 2 } — null เมื่อไม่ได้รับทีละป้าย */
@@ -115,8 +123,13 @@ export function deliveryLabels(petition: Petition): DeliveryLabel[] {
 
 /** ใบนำส่งนี้สแกนส่งแล้วหรือยัง (คำร้องที่ส่งครบ/ส่งแบบทั้งคำร้องถือว่าส่งแล้ว) */
 export function isLabelKeyDelivered(petition: Petition, key: string): boolean {
+  const deliveries = petition.labelDeliveries ?? [];
+  // mirror server undeliveredLabelKeys: ส่งทีละใบแล้วดู labelDeliveries เสมอ (sampleSentAt ถูกตั้งตอนฝั่งหนึ่งรับครบ)
+  if (deliveries.length && deliveryLabels(petition).some((group) => group.key === key)) {
+    return deliveries.some((entry) => entry.key === key);
+  }
   if (petition.sampleSentAt || petition.status !== 'deliveringQC') return true;
-  return (petition.labelDeliveries ?? []).some((entry) => entry.key === key);
+  return deliveries.some((entry) => entry.key === key);
 }
 
 /** ป้ายของฝั่งนี้ที่ยังไม่รับ — ใช้ทำรายการเลือกตามเลขนำส่ง */
@@ -133,7 +146,7 @@ export function pendingSideLabels(petition: Petition, side: SampleLabelSide): Si
  * (ป้ายที่ไม่มีวันส่งนับรวมกับวันแรก)
  */
 export function earliestDayPendingKeys(petition: Petition, labels: SideLabel[]): string[] {
-  const pending = labels.filter((label) => !label.received);
+  const pending = labels.filter(canReceive);
   const dayOf = new Map<string, string>();
   for (const item of petition.items ?? []) {
     const day = toDayKey(item.labelSampledDate);
@@ -167,12 +180,15 @@ export function pickScannedLabels(
     if (!matched.length) return { error: 'ไม่พบป้าย ' + code + ' ฝั่ง ' + sideName };
     const pending = matched.filter((entry) => !entry.received);
     if (!pending.length) return { error: 'ป้าย ' + matched[0].label + ' รับฝั่ง ' + sideName + ' แล้ว' };
-    return { labels, keys: pending.map((entry) => entry.key) };
+    const sendable = pending.filter(canReceive);
+    if (!sendable.length) return { error: 'ใบนำส่ง ' + pending[0].label + ' ยังไม่ได้สแกนส่ง กรุณาส่งตัวอย่างก่อนรับ' };
+    return { labels, keys: sendable.map((entry) => entry.key) };
   }
-  if (itemSeq == null) return { labels, keys: labels.filter((label) => !label.received).map((label) => label.key) };
+  if (itemSeq == null) return { labels, keys: labels.filter(canReceive).map((label) => label.key) };
   const item = (petition.items ?? []).find((entry) => Number(entry.seq) === itemSeq);
   const label = item ? labels.find((entry) => entry.key === sampleLabelGroupKey(item)) : undefined;
   if (!label) return { error: `ป้ายนี้ไม่ได้ส่งฝั่ง ${sideName}` };
   if (label.received) return { error: `ป้าย ${label.label} รับฝั่ง ${sideName} แล้ว` };
+  if (label.sent === false) return { error: `ใบนำส่ง ${label.label} ยังไม่ได้สแกนส่ง กรุณาส่งตัวอย่างก่อนรับ` };
   return { labels, keys: [label.key] };
 }

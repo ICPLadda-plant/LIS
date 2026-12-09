@@ -30,7 +30,7 @@ import PageHeader from '@/components/lis/PageHeader';
 import PageToolbar from '@/components/lis/PageToolbar';
 import { ResponsiveDataTable, type ResponsiveDataTableColumn } from '@/components/lis/ResponsiveDataTable';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
-import { qcReceivedAt, qcReceivedBy, qcTrackStatusBadge, qcWorkReceived } from '@/lib/receiveStatus';
+import { isQcCardSaved, qcReceivedAt, qcReceivedBy, qcTrackStatusBadge, qcWorkReceived } from '@/lib/receiveStatus';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
 import { isItemLabelPending, isLabelKeyDelivered, pendingSideLabels } from '@/lib/labelReceipt';
 import { requiresQcTrack } from '@/lib/petitionRouting';
@@ -65,8 +65,10 @@ function dateFromKey(key: string): Date | undefined {
  *   เสร็จแล้ว → วันที่ QC บันทึกผลเสร็จ
  *   รอทำ     → วันที่ QC รับตัวอย่าง (ถ้ายังไม่รับ ใช้วันที่ส่งตัวอย่าง/วันที่สร้างคำร้อง)
  */
-function qcFilterDateKey(p: Petition): string | null {
+function qcFilterDateKey(p: SendDayPetition): string | null {
   if (p.qcCompletedAt) return localDateKey(p.qcCompletedAt);
+  const slipAt = (p.qcCompletedSlips ?? []).find((s) => s.key === (p.qcSlipKey ?? ''))?.completedAt;
+  if (slipAt) return localDateKey(slipAt);
   return localDateKey(qcReceivedAt(p) ?? p.sampleSentAt ?? p.createdAt);
 }
 
@@ -115,9 +117,10 @@ export default function QCTestingPage() {
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
     ...(data?.items ?? []),
     ...(staleReceivedData?.items ?? []),
-  ].filter(isVisibleInQcTestingQueue).flatMap(splitPetitionByQcSlip)
+  ].filter(isVisibleInQcTestingQueue).flatMap((petition) => splitPetitionByQcSlip(petition)
     // รับทีละป้าย: card แสดงเฉพาะตัวอย่างที่ QC รับแล้ว ป้ายที่ยังไม่ส่ง/ยังไม่รับไม่ขึ้นเป็นงาน
-    .map((card) => (card.qcReceivedAt ? card : { ...card, items: (card.items ?? []).filter((item) => !isItemLabelPending(card, item, 'qc')) }))
+    // ต้องเช็กกับคำร้องเต็ม: card ที่แยกแล้วเหลือป้ายเดียว labelReceiptChoices จึงคืน null และไม่กรอง
+    .map((card) => (card.qcReceivedAt ? card : { ...card, items: (card.items ?? []).filter((item) => !isItemLabelPending(petition, item, 'qc')) })))
     .filter((card) => (card.items ?? []).length > 0);
   const personFilter = personOptions(visiblePetitions, qcReceivedBy);
   const personPetitions = visiblePetitions.filter((p) => matchesPerson(p, person, qcReceivedBy));
@@ -150,8 +153,8 @@ export default function QCTestingPage() {
   const datedPetitions = selectedDate
     ? petitions.filter((p) => qcFilterDateKey(p) === selectedDate)
     : petitions;
-  const donePetitions = datedPetitions.filter((p) => !!p.qcCompletedAt);
-  const waitingPetitions = datedPetitions.filter((p) => !p.qcCompletedAt);
+  const donePetitions = datedPetitions.filter((p) => isQcCardSaved(p));
+  const waitingPetitions = datedPetitions.filter((p) => !isQcCardSaved(p));
   const shownPetitions = tab === 'done' ? donePetitions : waitingPetitions;
   // ponytail: ยังไม่มีวันนัดส่งตัวอย่าง จึงใช้วันครบกำหนดเฟส 2 แทน; ถ้า backend มีวันนัดส่งให้เปลี่ยนมาใช้ฟิลด์นั้น
   const tomorrowKey = localDateKey(new Date(Date.now() + 86_400_000));
@@ -224,7 +227,7 @@ export default function QCTestingPage() {
       card: 'body',
       hideOnTablet: true,
       metaText: (p) => {
-        const names = (p.items ?? []).map((it) => it.commonName || '-');
+        const names = (p.items ?? []).map((it) => (it.batchNo ? `${it.commonName || '-'} (${it.batchNo})` : it.commonName || '-'));
         return names.length > 0 ? names.join(', ') : null;
       },
       cell: (p) => {
@@ -299,7 +302,7 @@ export default function QCTestingPage() {
               navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
             }}
           >
-            {p.qcCompletedAt ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
+            {isQcCardSaved(p) ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
           </Button>
         ) : (
           <span className="text-xs text-muted-foreground">รอสแกนรับ</span>
@@ -308,12 +311,14 @@ export default function QCTestingPage() {
         qcWorkReceived(p) ? (
           <Button
             size="sm"
+            // iPad แนวตั้ง (< lg) ใช้ปุ่มเต็มความกว้างเหมือนการ์ดมือถือ; desktop (>= lg) ปุ่มขนาดปกติ
+            className="w-full whitespace-nowrap lg:w-auto"
             onClick={(e) => {
               e.stopPropagation();
               navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
             }}
             >
-            {p.qcCompletedAt ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
+            {isQcCardSaved(p) ? 'แก้ไขผล QC' : 'เข้าตรวจ'}
           </Button>
         ) : (
           <span className="text-xs text-grey-400">รอสแกนรับ</span>

@@ -154,6 +154,8 @@ export interface PetitionAssignee {
   assignedBy?: string;
   acceptedAt?: string | null;
   acceptedBy?: string;
+  completedAt?: string | null;
+  completedBy?: string;
 }
 
 /** มอบหมายแยกตามสาร (groupKey) */
@@ -323,7 +325,9 @@ interface PetitionBase {
   /** มีค่าเมื่อผู้รับผิดชอบกด "แก้ไข" ผล Lab ที่บันทึกแล้วและยังไม่กดบันทึก/ยกเลิก */
   labEditSession?: { startedAt: string; startedBy?: string; reason: string } | null;
   qcCompletedSlips?: { key: string; slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string }[];
-  labCompletedSlips?: { slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string; approvedAt?: string; approvedBy?: string }[];
+  labCompletedSlips?: { slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string; approvedAt?: string; approvedBy?: string; abnormal?: boolean; abnormalNote?: string }[];
+  /** ออกผล Lab ทั้งคำร้องแบบผลผิดปกติ (อนุมัติตามค่าที่ได้ — ไม่ใช่ตัดสินว่าผ่าน) */
+  labApprovedAbnormal?: boolean;
   labReturnNote?: string;
   qcReturnNote?: string;
   labRedoExplanation?: string;

@@ -48,7 +48,14 @@ function wasCalculatedWithoutDensity(aiValue, average) {
   return stored === average || String(aiValue).trim() === formatCalculatedAi(average);
 }
 
-function correctedAiValues(values, densityResult) {
+// mirror: src/lib/aiCalculation.ts GLYPHOSATE_FACTOR / aiSubstanceFactor
+const GLYPHOSATE_FACTOR = 1.3496;
+function aiSubstanceFactor(substance = '', commonName = '') {
+  const name = substance.trim() || (String(commonName || '').includes('+') ? '' : String(commonName || ''));
+  return name.toLowerCase().replace(/[^a-z0-9]/g, '').includes('glyphosate') ? GLYPHOSATE_FACTOR : 1;
+}
+
+function correctedAiValues(values, densityResult, commonName = '') {
   const next = { ...(values || {}) };
   const changes = [];
   const averageLabels = Object.keys(values || {}).filter((label) => /^%?\s*sample\s*(average|avg|mean|เฉลี่ย)(?:::|$)/i.test(label.trim()));
@@ -63,8 +70,9 @@ function correctedAiValues(values, densityResult) {
     if (average == null) continue;
     const density = densityFromResult(densityResult, substance);
     if (density == null || density === 1) continue;
-    if (!wasCalculatedWithoutDensity(next[aiLabel], average)) continue;
-    const corrected = formatCalculatedAi(average * density);
+    const factor = aiSubstanceFactor(substance, commonName);
+    if (!wasCalculatedWithoutDensity(next[aiLabel], average * factor)) continue;
+    const corrected = formatCalculatedAi(average * density * factor);
     if (String(next[aiLabel] ?? '') === corrected) continue;
     changes.push({ field: aiLabel, before: next[aiLabel], after: corrected, average, density });
     next[aiLabel] = corrected;
@@ -72,4 +80,4 @@ function correctedAiValues(values, densityResult) {
   return { values: next, changes };
 }
 
-module.exports = { correctedAiValues, densityFromResult, formatCalculatedAi, isDensityLabel };
+module.exports = { GLYPHOSATE_FACTOR, aiSubstanceFactor, correctedAiValues, densityFromResult, formatCalculatedAi, isDensityLabel };

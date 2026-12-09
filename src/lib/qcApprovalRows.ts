@@ -13,7 +13,7 @@ import {
   type ConditionContext,
 } from "@/lib/parameterValidation";
 import { describeResolvedStandard, describeStandard, formatLabelToleranceNumber, formatLabelToleranceRange } from "@/lib/standardOperators";
-import { calculatedAiFieldKind } from "@/lib/aiCalculation";
+import { aiReportsTwoDecimals, aiSubstanceFromKey, calculateAi, calculatedAiFieldKind, findAiDensity, formatCalculatedAi } from "@/lib/aiCalculation";
 import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, stripAiSubstanceSuffix } from "@/lib/aiSubstanceFields";
 import { sampleRoundFor } from "@/lib/additionalSamples";
 import { isPhaseTriggerParameter, visibleFieldsForPhase } from "@/lib/phaseRetest";
@@ -32,6 +32,8 @@ export interface ApprovalFieldRow {
   standardText: string;
   /** ข้อความสถานะแทน "ปกติ" เช่น ส่วนต่างจากเกณฑ์ 25% เมื่อผ่านเฉพาะเกณฑ์กรม */
   statusText?: string;
+  /** %AI ไม่ผ่านเกณฑ์ 25%: ค่าสูง (over) หรือต่ำ (under) กว่าช่วง */
+  toleranceDirection?: "over" | "under";
   abnormal: boolean;
   note: string;
   phase: 1 | 2;
@@ -133,6 +135,14 @@ export function buildApprovalGroups(
   });
 
   const idsFor = (item: PetitionItem) => groupMembership.get(itemGroupKey(item)) ?? [];
+  // ค่า ถพ. ของรายการ หรือรายการส่ง QC ที่ batch + ชื่อยาเดียวกัน (QC กรอกไว้ที่รายการของตัวเอง)
+  const sameSample = (a: PetitionItem, b: PetitionItem) => !!a.batchNo && a.batchNo === b.batchNo && a.commonName === b.commonName;
+  const densityRecords = (item: PetitionItem) => {
+    const seqs = new Set((petition.items ?? []).filter((other) => other.seq === item.seq || sameSample(other, item)).map((other) => other.seq));
+    return results
+      .filter((r) => seqs.has(r.itemSeq))
+      .flatMap((r) => [(r.values ?? {}) as Record<string, unknown>, ...((r.entries ?? []) as Record<string, unknown>[])]);
+  };
 
   return (petition.items ?? []).map((item) => {
     const matched = matchParametersForItem(item, parameters, idsFor(item), { petitionCategory });
@@ -206,7 +216,14 @@ export function buildApprovalGroups(
               const valueList = unit.substanceName !== undefined
                 ? [entryValues[unit.key]]
                 : fieldValueList(entryValues, unit.field);
-              valueList.forEach((raw, vi) => {
+              valueList.forEach((storedRaw, vi) => {
+                // %AI บันทึกว่าง (ถพ. มาทีหลัง/ช่องล็อก) → คำนวณแบบเดียวกับหน้ากรอกผล ให้ทุกหน้าที่อ่านค่านี้ตรงกัน
+                const raw = isAiParameter && asStr(storedRaw).trim() === "" && calculatedAiFieldKind(unit.field.label) === "ai"
+                  ? formatCalculatedAi(
+                    calculateAi(entryValues, findAiDensity(densityRecords(item), aiSubstanceFromKey(unit.key)), aiSubstanceFromKey(unit.key), item.commonName).ai,
+                    { twoDecimals: aiReportsTwoDecimals(item.commonName) },
+                  )
+                  : storedRaw;
                 const valueLabel = unit.field.multiple ? `ค่าที่ ${vi + 1}` : "";
                 const labelParts = [unit.field.label, valueLabel, entryLabel].filter(Boolean);
                 const hiddenStandard = (unit as { hiddenStandard?: boolean }).hiddenStandard === true;
@@ -216,6 +233,7 @@ export function buildApprovalGroups(
                 let rowStandardText: string;
                 let rowAbnormal: boolean;
                 let rowStatusText: string | undefined;
+                let rowToleranceDirection: "over" | "under" | undefined;
                 if (unit.labelTolerance) {
                   // %AI ฝั่ง Lab ตัดสินด้วยเกณฑ์กรมเท่านั้น; ฝั่ง QC ใช้ช่วงผ่าน 25% + เกณฑ์กรม
                   const isLabSide = side === "lab";
@@ -237,6 +255,7 @@ export function buildApprovalGroups(
                     const diff = num - bound;
                     const sign = diff > 0 ? "+" : "";
                     const pct = bound !== 0 ? ` (${sign}${((diff / bound) * 100).toFixed(2)}%)` : "";
+                    rowToleranceDirection = diff > 0 ? "over" : "under";
                     rowStatusText = `ไม่ผ่านเกณฑ์ 25% ต่าง ${sign}${formatLabelToleranceNumber(diff, rv.center)}${pct}`;
                   }
                 } else {
@@ -251,6 +270,7 @@ export function buildApprovalGroups(
                   mediaUrls: mediaUrlsFromValue(raw),
                   standardText: rowStandardText,
                   statusText: rowStatusText,
+                  toleranceDirection: rowToleranceDirection,
                   abnormal: rowAbnormal,
                   note,
                   phase,

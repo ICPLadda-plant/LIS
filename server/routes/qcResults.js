@@ -19,7 +19,7 @@ function flattenLegacyDottedValues(values = {}) {
 const mongoose = require('mongoose');
 const QCTestResult = require("../models/QCTestResult");
 const DailyCalibrationClear = require("../models/DailyCalibrationClear");
-const { AREA_LABELS, CLEARABLE_LABELS, drugKey, pickDailyCalibration } = require("../lib/dailyCalibration");
+const { CLEARABLE_LABELS, SUBSTANCE_ONLY, drugKey, pickDailyCalibration } = require("../lib/dailyCalibration");
 const Parameter = require("../models/Parameter");
 const Petition = require("../models/Petition");
 const { scheduleOrUnlockPhase2 } = require("../lib/phaseAdvance");
@@ -37,7 +37,20 @@ const {
   isSgParameter,
   itemNeedsSgConfirmation,
   readSgReading,
+  sgPairedLabItems,
+  sgReadingError,
 } = require('../lib/sgConfirmation');
+
+// ยืนยันค่า ถพ. แยกรายการ — ผูกเฉพาะคู่ QC-only ↔ Lab-only ของตัวอย่างเดียวกัน (ไม่รวมรายการบน/ล่างในใบเดียวกัน)
+// แถวซ้ำที่ซ่อน (ชื่อ+batch+ส่วน+labelGroup เดียวกัน) ยังได้ค่าเดียวกัน
+const sgRowKey = (item) => [item.sampleName ?? item.commonName ?? '', item.batchNo ?? '', item.part ?? '', item.labelGroup ?? '']
+  .map((v) => String(v).trim().toUpperCase()).join('|');
+function sgConfirmTargets(item, items) {
+  const source = items.find((other) => other !== item && sgPairedLabItems(other, items).includes(item));
+  const anchors = [item, ...(source ? [source] : []), ...sgPairedLabItems(item, items)];
+  const keys = new Set(anchors.map(sgRowKey));
+  return [...new Set([...anchors, ...items.filter((other) => keys.has(sgRowKey(other)))])];
+}
 const {
   computeAbnormalFlags,
   ensureRequestedIdsPresent,
@@ -366,7 +379,7 @@ router.post("/daily-calibration/clear", async (req, res) => {
       const [base, substance = ""] = key.split("::");
       const label = CLEARABLE_LABELS.find((l) => l.toLowerCase() === base.trim().toLowerCase());
       if (!label || !value) continue;
-      const isArea = AREA_LABELS.includes(label) || label === "Control Sample";
+      const isArea = SUBSTANCE_ONLY.includes(label);
       const sub = drugKey(substance.trim() || (isArea ? commonName : ""));
       // ค่ารวม (r / Mid-level / CCS) ล้างทั้งค่ารวมและค่าของสาร (ถ้ามี) เพราะเติมได้ทั้งสองทาง
       const subs = isArea ? [sub] : [...new Set(["", sub])];
@@ -497,7 +510,8 @@ router.put("/", serializePetitionWrite(async (req, res) => {
       const prior = newRound ? [] : (existing?.calibStamps || []);
       baseSet.calibStamps = [...prior.filter((s) => s.label !== fieldLabel).map((s) => ({ label: s.label, at: s.at, auto: s.auto })), { label: fieldLabel, at: now, auto: isAutoFill }];
     } else if (newRound) baseSet.calibStamps = [];
-    if (!isAutoFill && (isNew || newRound || !existing?.enteredBy)) {
+    // enteredBy เป็น nested path ของ Mongoose: เอกสารที่ยังไม่มีค่าจะได้ {} (truthy) จึงต้องเช็กชื่อ/อีเมล
+    if (!isAutoFill && (isNew || newRound || !(existing?.enteredBy?.name || existing?.enteredBy?.email))) {
       baseSet.enteredBy = enteredBy;
       baseSet.enteredAt = now;
     }
@@ -758,26 +772,29 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
     if (['approved', 'rejected'].includes(petition.status)) return res.status(409).json({ error: 'คำขอนี้ปิดแล้ว' });
     const item = petition.items.find((it) => it.seq === itemSeq);
     if (!item) return res.status(404).json({ error: 'ไม่พบรายการตัวอย่างในคำขอนี้' });
-    if (!itemNeedsSgConfirmation(item)) return res.status(400).json({ error: 'ตัวอย่างนี้ไม่ต้องยืนยันค่า ถพ.' });
+    if (!itemNeedsSgConfirmation(item, petition.items)) return res.status(400).json({ error: 'ตัวอย่างนี้ไม่ต้องยืนยันค่า ถพ.' });
 
     const results = await QCTestResult.find({ petitionId, itemSeq }).lean();
     const parameterIds = results.map((r) => r.parameterId).filter((id) => mongoose.Types.ObjectId.isValid(String(id)));
     const parameters = parameterIds.length ? await Parameter.find({ _id: { $in: parameterIds } }).lean() : [];
     const sgParamIds = new Set(parameters.filter((p) => (p.scope ?? 'qc') === 'qc' && isSgParameter(p)).map((p) => String(p._id)));
     const reading = readSgReading(results.find((r) => sgParamIds.has(String(r.parameterId))));
-    if (!reading.value || !reading.temperature) {
-      return res.status(400).json({ error: 'กรุณากรอกค่า ถพ. และอุณหภูมิก่อนยืนยัน' });
-    }
+    const readingError = sgReadingError(reading);
+    if (readingError) return res.status(400).json({ error: readingError });
 
     const actor = user.name || user.email;
     const previous = item.sgConfirmedAt
       ? { at: item.sgConfirmedAt, by: item.sgConfirmedBy, value: item.sgConfirmedValue, temperature: item.sgConfirmedTemperature }
       : null;
     const wasAwaiting = isLabAwaitingSgConfirmation(petition.toObject());
-    item.sgConfirmedAt = new Date();
-    item.sgConfirmedBy = actor;
-    item.sgConfirmedValue = reading.value;
-    item.sgConfirmedTemperature = reading.temperature;
+    const confirmedAt = new Date();
+    // รายการนี้ + twin QC-only/Lab-only ต้องใช้สถานะเดียวกัน ไม่เช่นนั้น Lab ยังติด SG_PENDING
+    for (const target of sgConfirmTargets(item, petition.items)) {
+      target.sgConfirmedAt = confirmedAt;
+      target.sgConfirmedBy = actor;
+      target.sgConfirmedValue = reading.value;
+      target.sgConfirmedTemperature = reading.temperature;
+    }
     petition.increment();
     await petition.save();
     const releasedToLab = wasAwaiting && !isLabAwaitingSgConfirmation(petition.toObject());
@@ -812,3 +829,4 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.sgConfirmTargets = sgConfirmTargets;

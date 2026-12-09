@@ -19,6 +19,7 @@ import { toast } from 'sonner';
 import AppLayout from '@/components/lis/AppLayout';
 import PageHeader from '@/components/lis/PageHeader';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
+import { hasLabTrack, requiresQcTrack } from '@/lib/petitionRouting';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -634,7 +635,20 @@ export default function PetitionDetailPage({ mode = 'petition' }: PetitionDetail
                     {formatDateTime(data.createdAt)}
                   </span>
                 </div>
-                <PetitionStatusTimeline petition={data} />
+                <div className="space-y-1.5">
+                  {requiresQcTrack(data) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-12 shrink-0 text-xs font-medium text-grey-500">QC</span>
+                      <PetitionStatusTimeline petition={data} track="qc" />
+                    </div>
+                  )}
+                  {hasLabTrack(data) && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="w-12 shrink-0 text-xs font-medium text-grey-500">Lab</span>
+                      <PetitionStatusTimeline petition={data} track="lab" />
+                    </div>
+                  )}
+                </div>
 
                 <AdditionalSampleRequests petition={data} />
 

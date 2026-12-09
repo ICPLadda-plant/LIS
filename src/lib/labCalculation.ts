@@ -9,6 +9,7 @@ export function buildLabCalculationPages(
   pages: LabReportPage[],
   groups: ApprovalItemGroup[],
   densityOf?: (seq: number) => string,
+  substanceKeysForSeq?: (seq: number) => Set<string> | null,
 ): LabReportPage[] {
   return pages.flatMap((page, index) => {
     const seq = petition.items?.[index]?.seq;
@@ -23,8 +24,13 @@ export function buildLabCalculationPages(
     })));
     const sg = seq != null ? densityOf?.(seq) : "";
     if (sg && !rows.some((r) => /ถพ|ถ\.พ|density/i.test(r.testItem) && r.result !== "-")) rows.push({ testItem: "ค่าถพ. (g/cm3)", result: sg, criteria: "-", method: "-" });
-    const substances = aiSubstancesForItem(group.commonName);
-    if (substances.length === 0) return [{ ...page, rows: [...rows, ...page.rows] }];
+    const allSubstances = aiSubstancesForItem(group.commonName);
+    if (allSubstances.length === 0) return [{ ...page, rows: [...rows, ...page.rows] }];
+    const allowedSubstanceKeys = seq == null ? null : substanceKeysForSeq?.(seq) ?? null;
+    const substances = allSubstances.filter(
+      (substance) => allowedSubstanceKeys === null || allowedSubstanceKeys.has(substance.key),
+    );
+    if (substances.length === 0) return [];
 
     return substances.map((substance) => {
       const escapedName = substance.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

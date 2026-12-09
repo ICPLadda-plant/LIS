@@ -118,6 +118,9 @@ export default function QCApprovalReviewPage() {
   const requestedSetKey = searchParams.get("set");
   const activeSet = slipSets.find((set) => set.key === requestedSetKey) ?? openSets[0] ?? slipSets[0] ?? null;
   const activeSeqs = useMemo(() => new Set(activeSet?.itemSeqs ?? []), [activeSet]);
+  const labAbnormalSlips = useMemo(() => (petition?.labCompletedSlips ?? []).filter((slip) =>
+    slip.abnormal && (slip.itemSeqs ?? []).some((seq) => activeSeqs.has(Number(seq)))), [petition, activeSeqs]);
+  const labAbnormalWhole = Boolean(petition?.labApprovedAbnormal) && !(petition?.labCompletedSlips ?? []).some((slip) => slip.abnormal);
   const activeSetFinal = petition && activeSet ? isSetFinal(petition, activeSet) : true;
 
   const groups = useMemo(() => (petition
@@ -273,7 +276,10 @@ export default function QCApprovalReviewPage() {
             ...setKeyBody,
           });
         }
-        toast.success(`ส่งกลับ ${decision.sides.map((entry) => TRACK_LABEL[entry.side]).join(" และ ")} ทดสอบใหม่เรียบร้อย`);
+        const retest = decision.sides.filter((entry) => entry.side !== "lab");
+        toast.success(retest.length
+          ? `ส่งกลับ ${retest.map((entry) => TRACK_LABEL[entry.side]).join(" และ ")} ทดสอบใหม่เรียบร้อย`
+          : "บันทึกผลไม่ผ่าน — แจ้งผู้ขอแล้ว");
       }
       navigate("/qc-approval");
     } catch (e) {
@@ -334,7 +340,7 @@ export default function QCApprovalReviewPage() {
         : entry?.conclusion === "accepted-oos" ? "ผ่าน (ยอมรับผลไม่ปกติ)" : "ผ่าน";
       return <Badge variant="green-soft" title={entry?.note}>{entry?.by ? `${text} · ${entry.by}` : text}</Badge>;
     }
-    if (status === "rejected") return <Badge variant="red-soft" title={entry?.note}>ไม่ผ่าน — ส่งกลับทดสอบใหม่</Badge>;
+    if (status === "rejected") return <Badge variant="red-soft" title={entry?.note}>{s === "lab" ? "ไม่ผ่าน — แจ้งผู้ขอแล้ว" : "ไม่ผ่าน — ส่งกลับทดสอบใหม่"}</Badge>;
     return <Badge variant="yellow-soft">รอตัดสิน</Badge>;
   };
 
@@ -353,6 +359,19 @@ export default function QCApprovalReviewPage() {
           )}
           </p>
         </div>
+        {s === "lab" && (labAbnormalSlips.length > 0 || labAbnormalWhole) && (
+          <div className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm space-y-1">
+            <p className="font-semibold text-destructive inline-flex items-center gap-1.5">
+              <AlertTriangle className="h-4 w-4" />
+              ผลผิดปกติ (หัวหน้า Lab อนุมัติตามค่าที่ได้ — ต้องให้ QC ตัดสิน)
+            </p>
+            {labAbnormalSlips.map((entry) => (
+              <p key={entry.slip} className="text-xs text-muted-foreground">
+                ใบนำส่ง {entry.slip}{entry.abnormalNote ? `: ${entry.abnormalNote}` : ""}
+              </p>
+            ))}
+          </div>
+        )}
         {info.groups.length > 0 && info.items.some((item) => isItemSideReady(petition, item.seq, s) || itemSideStatus(petition, item, s) === "approved") ? (
           <LabResultGroups
             groups={info.groups.filter((group) => isItemSideReady(petition, group.seq, s) || itemSideStatus(petition, petition.items.find((it) => it.seq === group.seq)!, s) === "approved")}

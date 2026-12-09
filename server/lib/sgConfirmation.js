@@ -40,6 +40,25 @@ function formulationCodeFromCommonName(value) {
 }
 
 // ยาที่ไม่มีค่า ถพ. (Density) ให้รายงานผลเป็น %w/w เสมอ (mirror ของ src/lib/sgConfirmation.ts)
+const DENSITY_NAMES = require('../data/product-density-ranges.json')
+  .map((r) => String(r?.commonName ?? '')).filter(Boolean);
+const compactName = (value) => String(value ?? '').toUpperCase().replace(/\s+/g, '');
+
+// mirror src/lib/productClassification.ts formulationCodeFromDensityNames: ยืมรหัสสูตรผสมจากชื่อเต็มเมื่อเจอชื่อเดียว
+function formulationCodeFromDensityNames(value, names = DENSITY_NAMES) {
+  const target = compactName(value);
+  if (!target || formulationCodeFromCommonName(value)) return '';
+  const hits = new Map();
+  for (const name of names) {
+    const code = formulationCodeFromCommonName(name);
+    if (!code) continue;
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(^|[^A-Z0-9])${escaped}([^A-Z0-9]|$)`);
+    if (compactName(name.toUpperCase().replace(pattern, '$1$2')) === target) hits.set(compactName(name), code);
+  }
+  return hits.size === 1 ? [...hits.values()][0] : '';
+}
+
 function isForcedWwReportingItem(item) {
   const name = String(item?.commonName ?? '').toUpperCase();
   if (!name) return false;
@@ -53,7 +72,8 @@ function isWaterFormulationItem(item) {
   if (isForcedWwReportingItem(item)) return false;
   const formulation = String(item.formulation ?? '').trim().toUpperCase().replace(/[\s_-]/g, '');
   if (formulation && CLASSIFICATION_GROUPS[formulation]) return CLASSIFICATION_GROUPS[formulation] === 'water';
-  return CLASSIFICATION_GROUPS[formulationCodeFromCommonName(item.commonName)] === 'water';
+  const code = formulationCodeFromCommonName(item.commonName) || formulationCodeFromDensityNames(item.commonName);
+  return CLASSIFICATION_GROUPS[code] === 'water';
 }
 
 function shouldSendItemToLab(item) {
@@ -63,12 +83,53 @@ function shouldSendItemToLab(item) {
   return typeof item.sendToLab === 'boolean' ? item.sendToLab : defaultSendItemToLab(item);
 }
 
-function itemNeedsSgConfirmation(item) {
-  return Boolean(item) && isWaterFormulationItem(item) && shouldSendItemToLab(item) && shouldSendItemToQc(item);
+function sampleKey(item) {
+  const batch = String(item.batchNo ?? '').trim().toLowerCase();
+  return batch ? `${batch}|${String(item.commonName ?? item.sampleName ?? '').trim().toLowerCase()}` : '';
+}
+const groupOf = (item) => String(item.labelGroup ?? '').trim();
+const isQcOnly = (item) => shouldSendItemToQc(item) && !shouldSendItemToLab(item);
+const isLabOnly = (item) => !shouldSendItemToQc(item) && shouldSendItemToLab(item);
+
+// รายการ QC ที่ให้ค่า ถพ. แก่รายการส่ง Lab อย่างเดียว (mirror src sgSourceItem)
+function sgSourceItem(item, items) {
+  const key = sampleKey(item);
+  if (!key || !isLabOnly(item)) return undefined;
+  const candidates = items.filter((other) => other.seq !== item.seq && isQcOnly(other) && sampleKey(other) === key);
+  return candidates.find((other) => groupOf(item) && groupOf(other) === groupOf(item)) ?? candidates[0];
 }
 
-function itemAwaitingSgConfirmation(item) {
-  return itemNeedsSgConfirmation(item) && !item.sgConfirmedAt;
+function sgPairedLabItems(item, items) {
+  if (!isQcOnly(item)) return [];
+  return items.filter((other) => sgSourceItem(other, items) === item);
+}
+
+function sameSampleItems(item, items) {
+  const key = sampleKey(item);
+  return key ? items.filter((other) => sampleKey(other) === key) : [item];
+}
+
+function itemNeedsSgConfirmation(item, items = []) {
+  if (!item || !isWaterFormulationItem(item)) return false;
+  if (shouldSendItemToQc(item)) return true;
+  return Boolean(sgSourceItem(item, items)) || sgPairedLabItems(item, items).length > 0;
+}
+
+// sgConfirmed* เขียนได้ทางเดียวคือ POST /qc-results/sg-confirm — ตัดค่าจาก body แล้วคงค่าเดิมใน DB ตาม seq
+const SG_CONFIRM_FIELDS = ['sgConfirmedAt', 'sgConfirmedBy', 'sgConfirmedValue', 'sgConfirmedTemperature'];
+function withServerSgConfirmation(items, previousItems = []) {
+  return (items || []).map((item) => {
+    const next = { ...item };
+    for (const key of SG_CONFIRM_FIELDS) delete next[key];
+    const old = (previousItems || []).find((it) => Number(it.seq) === Number(item.seq));
+    for (const key of SG_CONFIRM_FIELDS) if (old?.[key] != null) next[key] = old[key];
+    return next;
+  });
+}
+
+function itemAwaitingSgConfirmation(item, items = []) {
+  if (!itemNeedsSgConfirmation(item, items)) return false;
+  return !(item.sgConfirmedAt || sgSourceItem(item, items)?.sgConfirmedAt);
 }
 
 function labTrackStarted(petition) {
@@ -84,14 +145,14 @@ function isLabAwaitingSgConfirmation(petition) {
   if (!petition || !Array.isArray(petition.items)) return false;
   if (isResearchAndDevelopmentDepartment(petition.submittedBy?.department) || !requiresQcTrack(petition)) return false;
   if (labTrackStarted(petition)) return false;
-  return petition.items.some((item) => itemAwaitingSgConfirmation(item));
+  return petition.items.some((item) => itemAwaitingSgConfirmation(item, petition.items));
 }
 
 // ตัวอย่างที่ยังรอ QC ยืนยันค่า ถพ. — Lab ส่งบันทึกผล/พิมพ์ใบคำนวณไม่ได้ (mirror src labSgPendingItems)
 function labSgPendingItems(petition, itemSeqs) {
   if (!petition || !Array.isArray(petition.items)) return [];
   if (isResearchAndDevelopmentDepartment(petition.submittedBy?.department) || !requiresQcTrack(petition)) return [];
-  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item));
+  return petition.items.filter((item) => (!itemSeqs || itemSeqs.includes(Number(item.seq))) && itemAwaitingSgConfirmation(item, petition.items));
 }
 
 function labSgPendingMessage(items) {
@@ -129,14 +190,28 @@ function readSgReading(result) {
   };
 }
 
+/** ตรวจค่าที่จะยืนยัน: ถพ. ต้องเป็นตัวเลข > 0, อุณหภูมิต้องเป็นตัวเลข; คืนข้อความไทยเมื่อไม่ผ่าน */
+function sgReadingError(reading) {
+  if (!reading?.value || !reading?.temperature) return 'กรุณากรอกค่า ถพ. และอุณหภูมิก่อนยืนยัน';
+  const value = Number(reading.value);
+  if (!Number.isFinite(value) || value <= 0) return 'ค่า ถพ. ต้องเป็นตัวเลขมากกว่า 0';
+  if (!Number.isFinite(Number(reading.temperature))) return 'อุณหภูมิต้องเป็นตัวเลข';
+  return '';
+}
+
 module.exports = {
   SG_PENDING_LABEL,
   SG_VALUE_LABEL,
   SG_TEMP_LABEL,
   isWaterFormulationItem,
+  formulationCodeFromDensityNames,
   isForcedWwReportingItem,
   itemNeedsSgConfirmation,
   itemAwaitingSgConfirmation,
+  sameSampleItems,
+  sgPairedLabItems,
+  sgReadingError,
+  withServerSgConfirmation,
   isLabAwaitingSgConfirmation,
   labSgPendingItems,
   labSgPendingMessage,

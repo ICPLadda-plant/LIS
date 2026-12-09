@@ -17,10 +17,10 @@ function call(path, method, body, email = 'qc@icpladda.com') {
   return layer.route.stack[0].handle({ body, headers: {}, ip: '10.0.0.5', get: (name) => (name === 'X-LIS-User' ? email : undefined) }, res).then(() => res);
 }
 
-function mockSgConfirm(context, { entry, roles = ['qc-staff'] }) {
+function mockSgConfirm(context, { entry, roles = ['qc-staff'], items = [{ ...waterItem }] }) {
   const doc = {
     _id: petitionId, petitionNo: 'P-2611-0002', status: 'pendingReview', submittedBy: { department: 'LDI' },
-    items: [{ ...waterItem }], saved: 0,
+    items, saved: 0,
     toObject() { return { ...this, items: this.items.map((item) => ({ ...item })) }; },
     increment() {},
     async save() { this.saved += 1; return this; },
@@ -80,4 +80,61 @@ test('บันทึกหมายเหตุต่อ parameter ต่อต
   assert.equal(res.body.remark, 'สีเข้มกว่าปกติ');
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(audits[0].metadata.kind, 'remark');
+});
+
+test('split QC-only + Lab-only items of the same water sample: confirming on QC also confirms the paired Lab item', async (context) => {
+  const items = [
+    { ...waterItem, seq: 1, sendToLab: false, sendToQc: true },
+    { ...waterItem, seq: 2, sendToLab: true, sendToQc: false },
+    { ...waterItem, seq: 3, batchNo: 'OTHER', sendToLab: true, sendToQc: false },
+  ];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.156, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(doc.items[0].sgConfirmedValue, '1.156');
+  assert.equal(doc.items[1].sgConfirmedValue, '1.156');
+  assert.equal(doc.items[1].sgConfirmedTemperature, '30');
+  assert.equal(doc.items[2].sgConfirmedAt, undefined);
+});
+
+test('ยืนยันค่า ถพ. ครบทุก item ของตัวอย่างเดียวกัน', async (context) => {
+  const items = [
+    { ...waterItem, seq: 1 },
+    { ...waterItem, seq: 2 },
+    { ...waterItem, seq: 3, batchNo: 'OTHER' },
+  ];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.157, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.ok(doc.items[0].sgConfirmedAt instanceof Date);
+  assert.equal(doc.items[1].sgConfirmedAt, doc.items[0].sgConfirmedAt);
+  assert.equal(doc.items[1].sgConfirmedValue, '1.157');
+  assert.equal(doc.items[1].sgConfirmedTemperature, '30');
+  assert.equal(doc.items[2].sgConfirmedAt, undefined);
+});
+
+test('/sg-confirm rejects a non-numeric or zero SG value with a Thai message', async (context) => {
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 'abc', 'อุณหภูมิ': 30 } });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 400, JSON.stringify(res.body));
+  assert.match(res.body.error, /มากกว่า 0/);
+  assert.equal(doc.saved, 0);
+});
+
+test('ยืนยันค่า ถพ. รายการบนไม่ยืนยันรายการล่างในใบนำส่งเดียวกัน', async (context) => {
+  const items = [{ ...waterItem, seq: 1, labelGroup: '1' }, { ...waterItem, seq: 2, labelGroup: '2' }];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.052, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.ok(doc.items[0].sgConfirmedAt instanceof Date);
+  assert.equal(doc.items[1].sgConfirmedAt, undefined);
+  assert.equal(doc.items[1].sgConfirmedValue, undefined);
+});
+
+test('ยืนยันค่า ถพ. QC-only ยังผูก Lab-only twin ของตัวอย่างเดียวกัน', async (context) => {
+  const items = [{ ...waterItem, seq: 1, sendToLab: false }, { ...waterItem, seq: 2, sendToQc: false }];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.052, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(doc.items[1].sgConfirmedValue, '1.052');
 });

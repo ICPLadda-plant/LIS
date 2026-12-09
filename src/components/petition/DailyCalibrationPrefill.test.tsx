@@ -26,17 +26,17 @@ describe("DailyCalibrationPrefill", () => {
   it("ล้างแล้วกรอกค่าใหม่ ก้อนถัดไปใช้ค่าล่าสุด", async () => {
     const keys = ["CCS Conc. (mg/mL)"];
     const k = "CCS Conc. (mg/mL)";
-    const a = render(<DailyCalibrationPrefill keys={keys} values={{ [k]: "1.1" }} onChange={vi.fn()} />);
+    const a = render(<DailyCalibrationPrefill keys={keys} values={{ [k]: "1.1" }} onChange={vi.fn()} commonName="ANILOFOS 30%" />);
     await new Promise((r) => setTimeout(r, 0));
-    a.rerender(<DailyCalibrationPrefill keys={keys} values={{ [k]: "2.2" }} onChange={vi.fn()} />);
+    a.rerender(<DailyCalibrationPrefill keys={keys} values={{ [k]: "2.2" }} onChange={vi.fn()} commonName="ANILOFOS 30%" />);
     const next = vi.fn();
-    render(<DailyCalibrationPrefill keys={keys} values={{}} onChange={next} />);
+    render(<DailyCalibrationPrefill keys={keys} values={{}} onChange={next} commonName="ANILOFOS 30%" />);
     await waitFor(() => expect(next).toHaveBeenCalledWith(k, "2.2", { autoFilled: true }));
   });
 
   it("กดล้างค่า: บันทึกค่าที่ล้างไป server และไม่เติมค่านั้นกลับให้ก้อนนี้/ก้อนที่เปิดใหม่", async () => {
     const k = "ค่า Correlation coefficient ( r ) ที่ได้";
-    apiMock.getDailyCalibration.mockResolvedValue({ [k]: { any: "0.99993", bySubstance: {} } });
+    apiMock.getDailyCalibration.mockResolvedValue({ [k]: { bySubstance: { clomazone: "0.99993" } } });
     const onChange = vi.fn();
     render(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "0.99993" }} onChange={onChange} commonName="CLOMAZONE 48% EC" storageKey="pet9:1:par" />);
     await new Promise((r) => setTimeout(r, 0));

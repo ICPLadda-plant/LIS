@@ -223,7 +223,9 @@ export function ResponsiveDataTable<T>({
   const visible = tablet ? columns.filter((c) => !c.hideOnTablet) : columns;
   const merged = tablet ? columns.filter((c) => c.hideOnTablet) : [];
   const firstKey = visible[0]?.key;
-  const isAction = (c: ResponsiveDataTableColumn<T>) => tablet && c.card === "actions";
+  // sticky ปุ่มคำสั่งไว้ขวาสุดเสมอ (ไม่ใช่แค่ iPad แนวตั้ง) — แถวที่เนื้อหายาว (badge/timeline หลายอัน)
+  // ดันคอลัมน์นี้เลยขอบขวาไปจนต้องเลื่อนตารางเพื่อเห็นปุ่ม ผู้ใช้ไม่รู้ว่าต้องเลื่อนจึงดูเหมือนไม่มีปุ่ม
+  const isAction = (c: ResponsiveDataTableColumn<T>) => c.card === "actions";
 
   return (
     <div className={wrapperClass}>

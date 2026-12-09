@@ -187,6 +187,11 @@ const PetitionSchema = new mongoose.Schema(
       type: [new mongoose.Schema({ key: String, side: { type: String, enum: ['qc', 'lab'] }, receivedAt: Date, receivedBy: String }, { _id: false })],
       default: undefined,
     },
+    // ใบนำส่งที่ Production ยกเลิก/เปลี่ยน QC-Lab (routes/productionIntegration.js): เลขเดิมถูกถอดออกจาก sampleLabelNumbers.groups
+    cancelledLabels: {
+      type: [new mongoose.Schema({ key: String, side: { type: String, enum: ['qc', 'lab'] }, labelNo: String, reason: String, by: String, at: Date, replacedBy: String }, { _id: false })],
+      default: undefined,
+    },
     // ส่งตัวอย่างทีละใบนำส่ง (คำขอที่มีหลายกลุ่ม batch): key = กลุ่มใน sampleLabelNumbers.groups
     // sampleSentAt/status sampleSent ตั้งเมื่อส่งครบทุกใบ
     labelDeliveries: {
@@ -197,9 +202,12 @@ const PetitionSchema = new mongoose.Schema(
     // required track is done (QC always; Lab when there is a lab-batch item).
     labCompletedAt: Date,
     labCompletedBy: String,
+    // หัวหน้า Lab อนุมัติทั้งคำขอตามค่าที่ได้ทั้งที่ผลผิดปกติ (ให้ QC เห็นเครื่องหมาย)
+    labApprovedAbnormal: Boolean,
     // บันทึกผล Lab ทีละใบนำส่ง (L03/69 ...) — labCompletedAt ตั้งเมื่อครบทุกใบ
     labCompletedSlips: {
-      type: [new mongoose.Schema({ slip: String, itemSeqs: [Number], completedAt: Date, completedBy: String, approvedAt: Date, approvedBy: String }, { _id: false })],
+      // abnormal = หัวหน้า Lab อนุมัติตามค่าที่ได้ทั้งที่ผลผิดปกติ/นอกเกณฑ์ (แค่ยืนยันค่า — QC เป็นผู้ตัดสินผ่าน/ไม่ผ่าน)
+      type: [new mongoose.Schema({ slip: String, itemSeqs: [Number], completedAt: Date, completedBy: String, approvedAt: Date, approvedBy: String, abnormal: Boolean, abnormalNote: String }, { _id: false })],
       default: undefined,
     },
     qcCompletedAt: Date,
@@ -269,6 +277,8 @@ const PetitionSchema = new mongoose.Schema(
         assignedAt: { type: Date, default: Date.now },
         assignedBy: String,
         acceptedAt: Date,
+        completedAt: Date,
+        completedBy: String,
       }, { _id: false })],
       default: [],
     },

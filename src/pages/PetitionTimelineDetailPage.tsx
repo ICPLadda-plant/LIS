@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { Activity, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileCheck2, FileText, FlaskConical, ImageIcon, ListTodo, Printer, RefreshCw, UserRound } from "lucide-react";
+import { Activity, CalendarClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, FileCheck2, FileText, FlaskConical, ImageIcon, ListTodo, Printer, RefreshCw, TestTube2, UserRound } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
 import SplitPetitionList from "@/components/lis/SplitPetitionList";
 import PageHeader from "@/components/lis/PageHeader";
@@ -34,12 +34,13 @@ import { canPrintLabResult } from "@/lib/petitionPrintability";
 import { buildLabResultReportPages } from "@/lib/labResultReport";
 import { labReportPagesWithResults } from "@/lib/labReport";
 import { isResearchAndDevelopmentPetition } from "@/lib/petitionRouting";
-import { canSeePetition, isLabRole, petitionHasLabReadableItem } from "@/lib/petitionVisibility";
+import { canSeePetition, isLabRole, isQcRole, petitionHasLabReadableItem } from "@/lib/petitionVisibility";
+import { labWorkReceived, qcWorkReceived } from "@/lib/receiveStatus";
 import { normalizeRoles } from "@/lib/roles";
 import { hasLabTrack, petitionStatusBadge } from "@/lib/statusBadge";
 import { serviceLabRequestFor } from "@/lib/serviceLabRequest";
 import { cn } from "@/lib/utils";
-import { itemSubmissionNoText, sampleLabelGroupKey } from "@/lib/petitionSampler";
+import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 function timelinePercent(value: string | null, startAt: string, endAt: string): number | null {
@@ -237,6 +238,7 @@ export default function PetitionTimelineDetailPage() {
   const [grPrintOpen, setGrPrintOpen] = useState(false);
   const [activeTimelineDayKey, setActiveTimelineDayKey] = useState<string | null>(null);
   const [activeItemSeq, setActiveItemSeq] = useState<number | null>(null);
+  const [activeSide, setActiveSide] = useState<"qc" | "lab" | null>(null);
   const [crosshair, setCrosshair] = useState<{ percent: number; label: string; x: number; y: number; flip: boolean } | null>(null);
   const timelineAreaRef = useRef<HTMLDivElement | null>(null);
   const timelineTrackRef = useRef<HTMLDivElement | null>(null);
@@ -324,6 +326,7 @@ export default function PetitionTimelineDetailPage() {
     setChemReportOpen(false);
     setActiveTimelineDayKey(null);
     setActiveItemSeq(null);
+    setActiveSide(null);
     setActivityDialogOpen(false);
     setActivityPage(1);
     setCrosshair(null);
@@ -357,16 +360,27 @@ export default function PetitionTimelineDetailPage() {
     }
     return [...groups.values()];
   }, [petition]);
+  // แยกแท็บต่อฝั่ง: เลข P (QC) / L (Lab) ของ batch เดียวกันเป็นคนละ timeline
+  const itemSideTabs = useMemo(() => itemTabGroups.flatMap((seqs) => {
+    const raw = petition?.items?.find((entry) => entry.seq === seqs[0]);
+    const sides = (["qc", "lab"] as const)
+      .map((side) => ({ side, no: raw && petition ? itemSampleLabelNumbers(petition, raw, [side])[0] : undefined }))
+      .filter((entry): entry is { side: "qc" | "lab"; no: string } => Boolean(entry.no));
+    return sides.length > 1 ? sides.map(({ side, no }) => ({ seqs, side, no })) : [{ seqs, side: null, no: null }];
+  }), [itemTabGroups, petition]);
+  const selectedTab = itemSideTabs.find((tab) => selectedItemSeq != null && tab.seqs.includes(selectedItemSeq) && (tab.side === activeSide || !activeSide))
+    ?? itemSideTabs.find((tab) => selectedItemSeq != null && tab.seqs.includes(selectedItemSeq));
+  const selectedSide = selectedTab?.side ?? null;
   const selectedSeqs = useMemo(
-    () => itemTabGroups.find((seqs) => selectedItemSeq != null && seqs.includes(selectedItemSeq)) ?? (selectedItemSeq != null ? [selectedItemSeq] : []),
-    [itemTabGroups, selectedItemSeq],
+    () => selectedTab?.seqs ?? (selectedItemSeq != null ? [selectedItemSeq] : []),
+    [selectedTab, selectedItemSeq],
   );
 
   const model = useMemo(
     () => petition && canViewPetition
-      ? buildTimelineDetailModel({ petition, parameters: visibleParameters, progressEntries, auditLogs, itemGroupIds: groupMembership, itemSeq: selectedItemSeq, itemSeqs: selectedSeqs })
+      ? buildTimelineDetailModel({ petition, parameters: visibleParameters, progressEntries, auditLogs, itemGroupIds: groupMembership, itemSeq: selectedItemSeq, itemSeqs: selectedSeqs, track: selectedSide })
       : null,
-    [auditLogs, canViewPetition, groupMembership, petition, progressEntries, selectedItemSeq, selectedSeqs, visibleParameters],
+    [auditLogs, canViewPetition, groupMembership, petition, progressEntries, selectedItemSeq, selectedSeqs, selectedSide, visibleParameters],
   );
 
   const serviceLabRequest = useMemo(() => serviceLabRequestFor(petition, labRequests), [petition, labRequests]);
@@ -471,9 +485,9 @@ export default function PetitionTimelineDetailPage() {
     // เรียง P ก่อน L
     return [...new Set(numbers)].sort((a, b) => Number(a.startsWith("L")) - Number(b.startsWith("L"))).join(", ") || fallback;
   };
-  const itemTabs = itemTabGroups
-    .map((seqs) => ({ seqs, item: model.items.find((entry) => seqs.includes(entry.seq)) }))
-    .filter((tab): tab is { seqs: number[]; item: (typeof model.items)[number] } => Boolean(tab.item));
+  const itemTabs = itemSideTabs
+    .map((tab) => ({ ...tab, item: model.items.find((entry) => tab.seqs.includes(entry.seq)) }))
+    .filter((tab): tab is typeof tab & { item: (typeof model.items)[number] } => Boolean(tab.item));
   const activeItem = model.items.find((item) => item.seq === selectedItemSeq) ?? null;
   const responsibleName = petition.assignedTo?.name || "ยังไม่มอบหมาย";
   const timelineDays = model.timeline.days.length
@@ -554,7 +568,11 @@ export default function PetitionTimelineDetailPage() {
 
   return <AppLayout title={`Timeline ${petition.petitionNo}`} splitList={<SplitPetitionList title="รายการคำร้อง" basePath="/petition" />}><div className="space-y-4">
     <style>{`@keyframes timeline-shimmer{0%{transform:translateX(-120%)}100%{transform:translateX(220%)}}`}</style>
-    <PageHeader title="" onBack={() => navigate("/petition")} actions={<Button variant="primary-outline" size="sm" onClick={refreshTimeline}><RefreshCw className="h-4 w-4" />รีเฟรช</Button>} />
+    <PageHeader title="" onBack={() => navigate("/petition")} actions={<>
+      {qcWorkReceived(petition) && (roles.includes("admin") || roles.some(isQcRole)) && <Button size="sm" onClick={() => navigate(`/qc-testing/${petition._id}`)}><TestTube2 className="h-4 w-4" />กรอกผล QC</Button>}
+      {labWorkReceived(petition) && (roles.includes("admin") || roles.some(isLabRole)) && <Button size="sm" onClick={() => navigate(`/lab-testing/${petition._id}`)}><FlaskConical className="h-4 w-4" />กรอกผล Lab</Button>}
+      <Button variant="primary-outline" size="sm" onClick={refreshTimeline}><RefreshCw className="h-4 w-4" />รีเฟรช</Button>
+    </>} />
 
     <Card className="border-black-50 shadow-none"><CardContent className="grid gap-4 p-4 sm:gap-5 sm:p-5 xl:grid-cols-[112px_minmax(0,1fr)]">
       <div className="flex h-20 w-20 shrink-0 items-center justify-center justify-self-start rounded-[8px] border border-dashed border-grey-300 bg-grey-50 text-grey-400 sm:h-24 sm:w-24 xl:h-28 xl:w-28" aria-label="พื้นที่รูปตัวอย่าง"><ImageIcon className="h-8 w-8" /></div>
@@ -571,7 +589,7 @@ export default function PetitionTimelineDetailPage() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-6">
           <Metric label="Common name" value={displayDrugName(activeItem?.commonName) || "-"} />
           <Metric label="เลข Batch" value={activeItem?.batchNo || "-"} />
-          <Metric label="เลขใบนำส่ง" value={(activeItem && itemSubmissionNoText(petition, activeItem)) || "-"} />
+          <Metric label="เลขใบนำส่ง" value={(activeItem && itemSubmissionNoText(petition, activeItem, selectedSide ?? undefined)) || "-"} />
           <Metric label={model.header.startKind === "received" ? "Start time" : "เวลายื่นคำร้อง"} value={formatDateTime(model.header.startAt)} />
           <Metric {...estimateMetric(model.header)} />
           <Metric label="Progress" value={progressLabel} />
@@ -588,9 +606,9 @@ export default function PetitionTimelineDetailPage() {
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_260px] 2xl:grid-cols-[minmax(0,1fr)_320px]">
       <div className="space-y-4">
         {itemTabs.length > 1 && <div role="tablist" aria-label="ตัวอย่างในคำขอ" className="flex flex-wrap gap-2">
-          {itemTabs.map(({ seqs, item }) => {
-            const selected = selectedItemSeq != null && seqs.includes(selectedItemSeq);
-            return <button key={item.seq} type="button" role="tab" aria-selected={selected} title={item.label} className={cn("max-w-[240px] truncate rounded-[8px] border px-3 py-1.5 text-xs font-medium transition-colors", selected ? "border-primary-500 bg-primary-50 text-primary-600" : "border-black-50 bg-white text-grey-600 hover:bg-grey-50")} onClick={() => setActiveItemSeq(item.seq)}>{itemTabLabel(seqs, item.label)}</button>;
+          {itemTabs.map(({ seqs, side, no, item }) => {
+            const selected = selectedTab?.seqs === seqs && selectedSide === side;
+            return <button key={`${item.seq}-${side ?? "all"}`} type="button" role="tab" aria-selected={selected} title={item.label} className={cn("max-w-[240px] truncate rounded-[8px] border px-3 py-1.5 text-xs font-medium transition-colors", selected ? "border-primary-500 bg-primary-50 text-primary-600" : "border-black-50 bg-white text-grey-600 hover:bg-grey-50")} onClick={() => { setActiveItemSeq(item.seq); setActiveSide(side); }}>{no ?? itemTabLabel(seqs, item.label)}</button>;
           })}
         </div>}
         <Card aria-label="petition timeline" className="border-black-50 shadow-none">

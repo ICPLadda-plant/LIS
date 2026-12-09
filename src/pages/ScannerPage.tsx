@@ -54,7 +54,7 @@ function labelNo(label: string): string {
  */
 function pickDeliveryLabels(petition: Petition, raw: string, code: string): { keys: string[]; labels: string[] } | null {
   const groups = deliveryLabels(petition);
-  if (!groups.length || petition.sampleSentAt) return null;
+  if (!groups.length || (petition.sampleSentAt && !petition.labelDeliveries?.length)) return null;
   let payload: { label?: unknown; itemSeq?: unknown } = {};
   try { payload = JSON.parse(raw.trim()) ?? {}; } catch { /* ไม่ใช่ QR JSON */ }
   const wanted = typeof payload.label === 'string' ? payload.label : parseLabelCode(code) ? code : '';

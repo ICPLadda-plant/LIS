@@ -80,6 +80,13 @@ export default function LabApprovalReviewPage() {
     return () => { alive = false; };
   }, [id]);
 
+  // 409 LAB_ABNORMAL_DECISION_REQUIRED: ผลผิดปกติ ต้องเลือกตรวจซ้ำหรืออนุมัติตามค่าที่ได้
+  const [abnormalSlip, setAbnormalSlip] = useState<string | null | undefined>(undefined); // undefined = ไม่มีผิดปกติค้าง; null = ระดับคำขอ
+  const [abnormalRecheckOpen, setAbnormalRecheckOpen] = useState(false);
+  const abnormalPending = abnormalSlip !== undefined;
+  const isAbnormalDecisionError = (error: unknown) =>
+    (error as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code === "LAB_ABNORMAL_DECISION_REQUIRED";
+
   const runApprove = useCallback(async () => {
     if (!petition) return;
     // review dialog just closed; clear any lingering Radix body lock before stacking confirm.
@@ -92,11 +99,40 @@ export default function LabApprovalReviewPage() {
       toast.success("ออกผล Lab เรียบร้อย");
       navigate("/lab-approval");
     } catch (error) {
+      if (isAbnormalDecisionError(error)) { setAbnormalSlip(null); return; }
       toast.error(error instanceof Error && error.message ? error.message : "ออกผลไม่สำเร็จ");
     } finally {
       setSubmitting(false);
     }
   }, [petition, user, confirm, navigate]);
+
+  const confirmAbnormalApprove = async () => {
+    if (!petition) return;
+    setSubmitting(true);
+    try {
+      if (abnormalSlip) await api.labApproveSlip(petition._id, abnormalSlip, { confirmAbnormal: true });
+      else await api.labApprovePetition(petition._id, user?.name ?? "system", { confirmAbnormal: true });
+      toast.success("อนุมัติตามค่าที่ได้แล้ว");
+      navigate("/lab-approval");
+    } catch (error) {
+      toast.error(error instanceof Error && error.message ? error.message : "ออกผลไม่สำเร็จ");
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleAbnormalRecheck = async (reason: string) => {
+    if (!petition) return;
+    try {
+      if (abnormalSlip) await api.labApproveSlip(petition._id, abnormalSlip, { decision: "recheck", note: reason });
+      else await api.requestPetitionRecheck(petition._id, reason);
+      toast.success("ส่งตรวจซ้ำแล้ว");
+      navigate("/lab-approval");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "ส่งตรวจซ้ำไม่สำเร็จ");
+      throw error;
+    }
+  };
 
   const handleRecheck = useCallback(async (reason: string) => {
     if (!petition) return;
@@ -187,6 +223,7 @@ export default function LabApprovalReviewPage() {
       toast.success(`ออกผล Lab ใบนำส่ง ${slip} เรียบร้อย`);
       navigate("/lab-approval");
     } catch (error) {
+      if (isAbnormalDecisionError(error)) { setAbnormalSlip(slip); return; }
       toast.error(error instanceof Error && error.message ? error.message : "ออกผลไม่สำเร็จ");
     } finally {
       setSubmitting(false);
@@ -307,7 +344,32 @@ export default function LabApprovalReviewPage() {
                 ))}
               </ul>
 
-              {showActions && (
+              {showActions && abnormalPending && (
+                <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 space-y-3">
+                  <p className="text-sm font-semibold text-destructive inline-flex items-center gap-1.5">
+                    <AlertTriangle className="h-4 w-4" />
+                    ผล{abnormalSlip ? ` ใบนำส่ง ${abnormalSlip}` : ""}ผิดปกติ/นอกเกณฑ์
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    "อนุมัติตามค่าที่ได้" คือยืนยันว่าผลได้ค่านี้จริง ไม่ใช่ตัดสินว่าผ่าน ผลผิดปกติจะไปให้ QC ตัดสินต่อ
+                  </p>
+                  <div className="flex flex-col gap-2">
+                    <Button variant="outline" onClick={() => setAbnormalRecheckOpen(true)} disabled={submitting} className="gap-2 lg:w-full border-destructive/40 text-destructive hover:bg-destructive/10">
+                      <RotateCcw className="h-4 w-4" />
+                      ตรวจซ้ำ
+                    </Button>
+                    <Button variant="primary" onClick={confirmAbnormalApprove} disabled={submitting} className="gap-2 lg:w-full">
+                      {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
+                      อนุมัติตามค่าที่ได้
+                    </Button>
+                    <Button variant="ghost" onClick={() => setAbnormalSlip(undefined)} disabled={submitting} className="lg:w-full">
+                      ยกเลิก
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {showActions && !abnormalPending && (
                 <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap justify-end gap-3 lg:static lg:z-auto lg:flex-col lg:p-0 lg:border-0 lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
                   {slipMode && waitingSlips.map((s) => (
                     <Button
@@ -365,6 +427,16 @@ export default function LabApprovalReviewPage() {
           confirmLabel="ส่ง Re-check"
           destructive
           onConfirm={handleRecheck}
+        />
+
+        <LabReasonDialog
+          open={abnormalRecheckOpen}
+          onOpenChange={setAbnormalRecheckOpen}
+          title="ตรวจซ้ำผล Lab"
+          description={abnormalSlip ? `ใบนำส่ง ${abnormalSlip} จะกลับไปให้ผู้วิเคราะห์บันทึกใหม่ ใบอื่นไม่กระทบ` : "งานจะถูกส่งกลับเพื่อตรวจซ้ำ"}
+          confirmLabel="ส่งตรวจซ้ำ"
+          destructive
+          onConfirm={handleAbnormalRecheck}
         />
 
         <LabAgreementReviewDialog

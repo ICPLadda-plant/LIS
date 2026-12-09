@@ -83,4 +83,29 @@ function anyGroupStarted(doc) {
   return (doc?.substanceAssignments || []).some((e) => Boolean(plain(e).acceptedAt));
 }
 
-module.exports = { parseGroupKey, assignmentKeyCovers, assignmentsForGroup, groupDayKey, bangkokDayKey, groupAssignee, groupAssignees, isGroupStarted, anyGroupStarted };
+function itemDayKey(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
+  const dmy = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(raw);
+  if (dmy) {
+    const year = Number(dmy[3]) > 2400 ? Number(dmy[3]) - 543 : Number(dmy[3]);
+    return `${year}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+  }
+  return bangkokDayKey(raw);
+}
+
+const normLabel = (value) => String(value || '').replace(/\s+/g, '').toUpperCase();
+
+/** งาน assign (substanceAssignments) ที่ครอบรายการในใบนำส่ง L นี้ — ใบส่งอนุมัติได้เมื่อทุกงานบันทึกครบ */
+function slipAssignmentEntries(doc, items, slip) {
+  const entries = doc?.substanceAssignments || [];
+  return entries.filter((entry) => {
+    const { base, day, label } = parseGroupKey(entry.groupKey);
+    if (label !== undefined && normLabel(label) !== normLabel(slip)) return false;
+    return items.some((item) => base === `${String(item.sampleName || '').trim().toLowerCase()}||${String(item.commonName || '').trim().toLowerCase()}`
+      && (day === undefined || !item.labelSampledDate || day === itemDayKey(item.labelSampledDate)));
+  });
+}
+
+module.exports = { slipAssignmentEntries, parseGroupKey, assignmentKeyCovers, assignmentsForGroup, groupDayKey, bangkokDayKey, groupAssignee, groupAssignees, isGroupStarted, anyGroupStarted };

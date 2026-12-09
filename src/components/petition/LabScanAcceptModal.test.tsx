@@ -56,4 +56,26 @@ describe('LabScanAcceptModal sample numbers', () => {
     expect(url).toBe('/petitions/p1/receive');
     expect(body.sampleNumbers).toEqual([{ itemSeq: 1, sampleId: '3450' }]);
   });
+
+  it('fills the next sample number for the next item before receiving', async () => {
+    mocks.roles = ['lab-analyze'];
+    mocks.fetchPetition.mockResolvedValue({
+      ...petition,
+      items: [
+        { seq: 1, sampleName: 'Clomazone', commonName: 'CLOMAZONE 18% + PROPANIL 36% EC', batchNo: 'B1', sendToLab: true },
+        { seq: 2, sampleName: 'Propanil', commonName: 'CLOMAZONE 18% + PROPANIL 36% EC', batchNo: 'B1', sendToLab: true },
+      ],
+    });
+    renderModal();
+    const inputs = await screen.findAllByPlaceholderText('พิมพ์เลขตัวอย่าง');
+    fireEvent.change(inputs[0], { target: { value: '3665' } });
+    expect(inputs[1]).toHaveValue('3666');
+    const button = screen.getAllByRole('button').find((b) => b.className.includes('flex-1') && !/ใหม่/.test(b.textContent ?? ''))!;
+    fireEvent.click(button);
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalled());
+    expect(mocks.patch.mock.calls[0][1].sampleNumbers).toEqual([
+      { itemSeq: 1, sampleId: '3665' },
+      { itemSeq: 2, sampleId: '3666' },
+    ]);
+  });
 });

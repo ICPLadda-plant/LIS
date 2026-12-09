@@ -2,6 +2,7 @@ import QRCode from 'qrcode';
 import FitToBox from '@/components/petition/FitToBox';
 import { expandItemsBySampleQuantity } from '@/lib/petitionPrintItems';
 import { additionalSampleWeights } from '@/lib/additionalSamples';
+import { additionalSampleQrValue } from '@/lib/additionalSampleQr';
 import { normalizeSamplePart } from '@/lib/samplePart';
 import {
   labelManufacturerName,
@@ -280,7 +281,7 @@ type LabelCardProps = {
 };
 
 function HazardLabelCard({ petition, item, yearShort, copyIndex, additionalSampleRequest }: LabelCardProps) {
-  const qrValue = additionalSampleRequest?.qrCode || getQrValue(petition, item, copyIndex);
+  const qrValue = additionalSampleRequest ? additionalSampleQrValue(petition, additionalSampleRequest, item.seq) : getQrValue(petition, item, copyIndex);
   return (
     <div
       data-testid="sample-label-hazard-form"
@@ -358,7 +359,7 @@ function LabelCard({ petition, item, yearShort, copyIndex, additionalSampleReque
     return <HazardLabelCard petition={petition} item={item} yearShort={yearShort} copyIndex={copyIndex} additionalSampleRequest={additionalSampleRequest} />;
   }
   const sampledByName = labelSampledByName(petition, item);
-  const qrValue = additionalSampleRequest?.qrCode || getQrValue(petition, item, copyIndex);
+  const qrValue = additionalSampleRequest ? additionalSampleQrValue(petition, additionalSampleRequest, item.seq) : getQrValue(petition, item, copyIndex);
   const labelQuantity = labelQuantityText(item, copyIndex, additionalSampleRequest);
   return (
     <div

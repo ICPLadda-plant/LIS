@@ -9,6 +9,8 @@ import { labReceivedAt } from "@/lib/receiveStatus";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
+import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
+import { matchSubstanceKey, parseSubstances } from "@/lib/substances";
 // วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
 // ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
@@ -132,8 +134,23 @@ function aiRow(rows: LabReportRow[], item: PetitionItem): LabReportRow | undefin
 function aiRows(rows: LabReportRow[], item: PetitionItem): LabReportRow[] {
   const withUnit = rows.filter((row) => /%\s*W\/[VW]/i.test(row.result));
   if (withUnit.length) return withUnit;
+  // ยังไม่มีผล (result "-") ไม่มีหน่วย %W/V|W/W — จับแถวจากชื่อสาร เพื่อให้เกณฑ์ยังแสดง
+  const keys = parseSubstances(item.commonName ?? "").map(matchSubstanceKey);
+  const named = rows.filter((row) => !SG_PATTERN.test(row.testItem) && keys.includes(matchSubstanceKey(row.testItem)));
+  if (named.length) return named;
   const single = aiRow(rows, item);
   return single ? [single] : [];
+}
+
+function positionedAiValues(rows: LabReportRow[], item: PetitionItem): string[] {
+  const substances = aiSubstancesForItem(item.commonName);
+  if (!substances.length) return rows.map((row) => aiValue(row.result));
+  const values = Array<string>(substances.length).fill("");
+  rows.forEach((row) => {
+    const index = substances.findIndex((substance) => substance.key === matchSubstanceKey(row.testItem));
+    if (index >= 0) values[index] = aiValue(row.result);
+  });
+  return values.some(Boolean) ? values : rows.map((row) => aiValue(row.result));
 }
 
 // ทดสอบครั้งที่ = 1 + จำนวนครั้งที่ Lab ขอตัวอย่างเพิ่มสำหรับรายการนี้
@@ -194,7 +211,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
       const ai = aiRows(rows, item);
       const sg = findRow(rows, SG_PATTERN);
       return {
-        ai: ai.map((row) => aiValue(row.result)),
+        ai: positionedAiValues(ai, item),
         // ใบนี้มีหัวข้อ ถ.พ. อยู่แล้ว — ตัดหน่วย เช่น "0.966 g/cm³" เหลือ "0.966"
         sg: formatSpecificGravity(aiValue(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq))),
         batchNo: clean(page.sample.batchNo),
@@ -229,7 +246,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         importedFrom: petition.dept === "rm" ? unique(chunk.map(({ page }) => page.sample.manufacturer)).join(", ") : "",
       },
       lab: {
-        sampleNo: unique(chunk.map(({ page }) => page.sample.sampleNo)).join(", "),
+        // เลขที่ตัวอย่างมาจาก sampleId เท่านั้น — ไม่ใช้เลขใบ L ที่ labReport ใช้ fallback
+        sampleNo: unique(chunk.map(({ page }) => (page.sample.sampleId ? page.sample.sampleNo : ""))).join(", "),
         reportDate: clean(first.reportDate),
         samples: samples.map(({ ai, sg, batchNo, productionDate, testRound: round }) => ({ ai, sg, batchNo, productionDate, testRound: round })),
         criteria: unique(samples.map((sample) => sample.criteria)).join(" · "),

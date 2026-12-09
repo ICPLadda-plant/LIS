@@ -80,6 +80,8 @@ export type TimelineDetailInput = {
   itemSeq?: number | null;
   /** แสดงงานของหลายรายการพร้อมกัน (เช่นรายการ batch เดียวกัน) ใช้แทน itemSeq ถ้ามี */
   itemSeqs?: number[] | null;
+  /** แสดงเฉพาะแถวของฝั่งนี้ (+ แถวกลาง stage) */
+  track?: "qc" | "lab" | null;
 };
 
 const FINISHED_STATUSES = new Set<PetitionStatus>(["success", "approved", "rejected"]);
@@ -560,7 +562,8 @@ export function buildTimelineDetailModel(input: TimelineDetailInput, now = new D
     && allFields.filled >= allFields.total
     && (input.petition.status === "success" || finalResultDone || !!validDate(input.petition.qcCompletedAt));
   const progressOptions = { received: !!receivedAt, preResultDone, finalResultDone };
-  const rows = buildStageRows(input.petition, now, timelineStartAt);
+  const rows = buildStageRows(input.petition, now, timelineStartAt)
+    .filter((row) => !input.track || row.track === "stage" || row.track === input.track);
 
   return {
     header: { ...header, startKind: receivedAt ? "received" : "submitted" },

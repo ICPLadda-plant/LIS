@@ -90,6 +90,17 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheet.lab.criteria).toBe("26.45-29.23 · 63.22-69.88");
   });
 
+  it("ผลของสารที่ 2 อยู่ช่องที่ 2 แม้สารที่ 1 ยังไม่มีผล", () => {
+    const p = petition(1);
+    p.items[0].commonName = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const mixed = page("B1", "");
+    mixed.rows = [
+      { testItem: "FENOBUCARB", result: "3.26 % W/W", criteria: "2.85-3.15", method: "-" },
+    ];
+    const [sheet] = buildChemAnalysisSheets(p, [mixed]);
+    expect(sheet.lab.samples[0].ai).toEqual(["", "3.26"]);
+  });
+
   it("ใช้เวลาที่ Lab สแกนรับเป็นเวลาส่งตัวอย่างบนใบรายงาน", () => {
     const p = {
       ...petition(1),
@@ -116,5 +127,42 @@ describe("sheetSentAt", () => {
     const later = [{ seq: 3, batchNo: "B3", labelSampledDate: "2026-12-03" }] as Petition["items"];
     const p = { items: later, sampleSentAt: "2026-12-02T04:31:55Z", labReceivedAt: "2026-12-03T01:27:46Z" } as Petition;
     expect(sheetSentAt(p, later)).toBe("2026-12-03T01:27:46Z");
+  });
+});
+
+describe("เกณฑ์มาตรฐาน %AI ก่อนมีผล", () => {
+  const pending = (commonName: string, rows: LabReportPage["rows"]): [Petition, LabReportPage[]] => {
+    const p = { ...petition(1), status: "inProgress", items: [{ ...petition(1).items[0], commonName }] } as Petition;
+    return [p, [{ ...page("B1", "-"), rows }]];
+  };
+
+  it("ยาเดี่ยว: แถวสารที่ยังไม่มีผลยังให้เกณฑ์กรม", () => {
+    const [p, pages] = pending("GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)", [
+      { testItem: "GLYPHOSATE", result: "-", criteria: "45.60–50.40 %", method: "HPLC" },
+      { testItem: "Density (T30°C)", result: "1.156 g/cm³", criteria: "", method: "-" },
+    ]);
+    expect(buildChemAnalysisSheets(p, pages)[0].lab.criteria).toBe("45.60–50.40 %");
+  });
+
+  it("ยาผสม: แสดงเกณฑ์ทุกสารคั่นด้วย ·", () => {
+    const [p, pages] = pending("ABAMECTIN 1.8% + CYPERMETHRIN 25% EC", [
+      { testItem: "ABAMECTIN", result: "-", criteria: "1.71–1.89 %", method: "HPLC" },
+      { testItem: "CYPERMETHRIN", result: "-", criteria: "23.75–26.25 %", method: "GC" },
+    ]);
+    expect(buildChemAnalysisSheets(p, pages)[0].lab.criteria).toBe("1.71–1.89 % · 23.75–26.25 %");
+  });
+});
+
+describe("F-CHM-01-01 เลขที่ตัวอย่าง", () => {
+  it("ยังไม่มีเลขตัวอย่าง: ไม่ใช้เลขใบ L ที่หน้ารายงาน Lab fallback ไว้", () => {
+    const p = petition(1);
+    const pg = { ...page("B1", "-"), sample: { ...page("B1", "-").sample, sampleNo: "L-2612-0011", sampleId: "" } };
+    expect(buildChemAnalysisSheets(p, [pg])[0].lab.sampleNo).toBe("");
+  });
+
+  it("มีเลขตัวอย่าง: ใช้ ####/ปี", () => {
+    const p = petition(1);
+    const pg = { ...page("B1", "-"), sample: { ...page("B1", "-").sample, sampleNo: "3678/69", sampleId: "3678" } };
+    expect(buildChemAnalysisSheets(p, [pg])[0].lab.sampleNo).toBe("3678/69");
   });
 });

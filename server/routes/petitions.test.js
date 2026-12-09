@@ -1186,9 +1186,14 @@ test('lab-slip-complete/approve: เลข L เดียวกันแต่�
   const originals = { findById: Petition.findById, auditCreate: PetitionAuditLog.create };
   const top = 'L179/69 (ตัวอย่างบน)';
   const bottom = 'L179/69 (ตัวอย่างล่าง)';
+  const labSlipAbnormal = require('../lib/labSlipAbnormal');
+  const origAbnormal = labSlipAbnormal.isLabSlipAbnormal;
+  labSlipAbnormal.isLabSlipAbnormal = async () => false;
+  test.after(() => { labSlipAbnormal.isLabSlipAbnormal = origAbnormal; });
   const doc = {
     _id: 'p1', petitionNo: 'P-1', status: 'inProgress', reviewHistory: [],
-    items: [{ seq: 1, sendToLab: true }, { seq: 2, sendToLab: true }],
+    assignedTo: { employeeId: 'E77', name: 'Analyst A' },
+    items: [{ seq: 1, sendToLab: true, labReportNo: 'R1' }, { seq: 2, sendToLab: true, labReportNo: 'R2' }],
     labCompletedSlips: [{ slip: top, itemSeqs: [1], completedAt: new Date(), completedBy: 'Analyst A' }],
     markModified() {}, async save() { return this; },
   };
@@ -1394,6 +1399,55 @@ test('POST /:id/lab-slip-complete ปฏิเสธเฉพาะใบที�
   });
 });
 
+test('AC4: lab-slip-complete สารผสมคนละ method คนละคน — ใบส่งอนุมัติเมื่อทุกงานของใบบันทึกครบ', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  const doc = {
+    _id: 'slipmix', status: 'inProgress', submittedBy: { department: 'LDI' }, labReceivedAt: new Date(), additionalSampleRequests: [],
+    items: [{ seq: 1, sampleName: 'S', commonName: 'Mix', sendToLab: true, sendToQc: false }],
+    substanceAssignments: [
+      { groupKey: 's||mix$$0', employeeId: 'E77', name: 'Analyst A' },
+      { groupKey: 's||mix$$1', employeeId: 'E88', name: 'Analyst B' },
+      { groupKey: 'other||x', employeeId: 'E99', name: 'Other' },
+    ],
+    markModified() {}, async save() { return this; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (entry) => entry;
+  const body = { slip: 'L1/69', itemSeqs: [1] };
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const first = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
+      assert.equal(first.statusCode, 200, JSON.stringify(first.body));
+      assert.ok(doc.substanceAssignments[0].completedAt);
+      assert.equal((doc.labCompletedSlips || []).length, 0, 'ยังไม่ส่งอนุมัติจนอีกคนบันทึก');
+    });
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      const head = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
+      assert.equal(head.statusCode, 409);
+      assert.equal(head.body.error.code, 'ASSIGNMENTS_PENDING');
+    });
+    await withLabUser({ ...ANALYST, email: 'b@lab.test', name: 'Analyst B', employeeId: 'E88' }, undefined, async (headers) => {
+      const last = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
+      assert.equal(last.statusCode, 200, JSON.stringify(last.body));
+      assert.deepEqual(doc.labCompletedSlips.map((s) => s.slip), ['L1/69']);
+      assert.equal(doc.substanceAssignments[2].completedAt, undefined, 'งานของรายการอื่นไม่เกี่ยว');
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.audit;
+  }
+});
+
+test('AC5: หัวหน้า Lab ออกผลแล้ว ส่งกลับ (lab-reject) ไม่ได้', async () => {
+  const doc = sgDoc({ labCompletedAt: new Date(), labCompletedBy: 'A', labApprovedAt: new Date(), labApprovedBy: 'H', reviewHistory: [] });
+  await withSgDoc(doc, async (headers) => {
+    const res = await invoke('/:id/lab-reject', 'post', { params: { id: 'sg1' }, body: { note: 'แก้' }, headers });
+    assert.equal(res.statusCode, 409, JSON.stringify(res.body));
+    assert.ok(doc.labApprovedAt);
+  });
+});
+
 test('POST /:id/complete side=lab ผ่านเมื่อ QC ยืนยันค่า ถพ. แล้ว', async () => {
   const doc = sgDoc();
   doc.items[0].sgConfirmedAt = new Date();
@@ -1401,4 +1455,122 @@ test('POST /:id/complete side=lab ผ่านเมื่อ QC ยืนยั
     const res = await invoke('/:id/complete', 'post', { params: { id: 'sg1' }, body: { side: 'lab' }, headers });
     assert.notEqual(res.body?.error?.code, 'SG_PENDING', JSON.stringify(res.body));
   });
+});
+
+test('POST /:id/complete แยกส่งรายสารและปิด Lab เมื่อครบทุกสาร', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  const doc = {
+    _id: 'split1', status: 'inProgress', items: [], additionalSampleRequests: [],
+    substanceAssignments: [
+      { groupKey: 'sample||mix$$0', employeeId: 'E77', name: 'Analyst A' },
+      { groupKey: 'sample||mix$$1', employeeId: 'E88', name: 'Analyst B' },
+    ],
+    markModified() {}, async save() { return this; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (entry) => entry;
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const first = await invoke('/:id/complete', 'post', { params: { id: 'split1' }, body: { side: 'lab', groupKeys: ['sample||mix$$0'] }, headers });
+      assert.equal(first.statusCode, 200, JSON.stringify(first.body));
+      assert.ok(doc.substanceAssignments[0].completedAt);
+      assert.equal(doc.substanceAssignments[1].completedAt, undefined);
+      assert.equal(doc.labCompletedAt, undefined);
+
+      const forbidden = await invoke('/:id/complete', 'post', { params: { id: 'split1' }, body: { side: 'lab', groupKeys: ['sample||mix$$1'] }, headers });
+      assert.equal(forbidden.statusCode, 403);
+    });
+    await withLabUser({ ...ANALYST, email: 'b@lab.test', name: 'Analyst B', employeeId: 'E88' }, undefined, async (headers) => {
+      const last = await invoke('/:id/complete', 'post', { params: { id: 'split1' }, body: { side: 'lab', groupKeys: ['sample||mix$$1'] }, headers });
+      assert.equal(last.statusCode, 200, JSON.stringify(last.body));
+      assert.ok(doc.labCompletedAt);
+      assert.ok(doc.substanceAssignments.every((entry) => entry.completedAt));
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.audit;
+  }
+});
+
+// P-2612-0018: ใบ L188 บันทึกรายใบก่อนมีการปิดงาน assign รายใบ → งานวันที่ 3 ค้าง; อีกคนปิดงานของตัวเองแล้วคำร้องต้องเดินต่อ
+test('POST /:id/complete นับงานของใบนำส่งที่บันทึกผลรายใบแล้วว่าเสร็จ', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  const base = 's||mix';
+  const doc = {
+    _id: 'slipold', status: 'inProgress', additionalSampleRequests: [],
+    items: [
+      { seq: 1, sampleName: 'S', commonName: 'Mix', sendToLab: true, sendToQc: false, labelSampledDate: '2026-12-03' },
+      { seq: 3, sampleName: 'S', commonName: 'Mix', sendToLab: true, sendToQc: false, labelSampledDate: '2026-12-04' },
+    ],
+    substanceAssignments: [
+      { groupKey: `${base}@@2026-12-03$$0`, employeeId: 'E99', name: 'Other' },
+      { groupKey: `${base}@@2026-12-03$$1`, employeeId: 'E99', name: 'Other' },
+      { groupKey: `${base}@@2026-12-04$$0`, employeeId: 'E77', name: 'Analyst A' },
+    ],
+    labCompletedSlips: [{ slip: 'L188/69', itemSeqs: [1], completedAt: new Date('2026-12-04'), completedBy: 'Other', approvedAt: new Date('2026-12-04') }],
+    markModified() {}, async save() { return this; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (entry) => entry;
+  try {
+    await withLabUser(ANALYST, undefined, async (headers) => {
+      const res = await invoke('/:id/complete', 'post', { params: { id: 'slipold' }, body: { side: 'lab', groupKeys: [`${base}@@2026-12-04$$0`] }, headers });
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+      assert.ok(doc.labCompletedAt, 'Lab ต้องปิด track');
+      assert.equal(doc.substanceAssignments[0].completedBy, 'Other');
+    });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.audit;
+  }
+});
+
+test('PATCH /:id and POST /:id/review ignore sgConfirmed* sent in items and keep the DB values', async () => {
+  const SampleLabelCounter = require('../models/SampleLabelCounter');
+  const originals = { findById: Petition.findById, findOneAndUpdate: Petition.findOneAndUpdate, findOne: Petition.findOne };
+  const counterOriginal = SampleLabelCounter.findOneAndUpdate;
+  SampleLabelCounter.findOneAndUpdate = () => ({ lean: async () => ({ seq: 1 }) });
+  const kept = { sgConfirmedAt: new Date('2026-12-01T00:00:00Z'), sgConfirmedBy: 'QC A', sgConfirmedValue: '1.050', sgConfirmedTemperature: '30' };
+  const forged = { sgConfirmedAt: '2026-12-07T00:00:00Z', sgConfirmedBy: 'Hacker', sgConfirmedValue: '9.999', sgConfirmedTemperature: '99' };
+  const base = () => ({
+    _id: 'petition-1', petitionNo: 'P-2609-0001', dept: 'production', status: 'deliveringQC', __v: 1,
+    submittedBy: { name: 'Prod', department: 'Production' }, deliveredBy: { name: 'Runner' }, reviewHistory: [],
+    items: [
+      { seq: 1, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: true, sendToLab: false, ...kept },
+      { seq: 2, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: false, sendToLab: true },
+    ],
+    toObject() { return { ...this, items: this.items.map((it) => ({ ...it })) }; },
+    async save() { return this; },
+  });
+  try {
+    let set = null;
+    Petition.findById = async () => base();
+    Petition.findOne = () => ({ sort: () => ({ lean: async () => null }), lean: async () => null });
+    Petition.findOneAndUpdate = async (_filter, update) => { set = update.$set; return { ...base(), ...update.$set }; };
+    const patch = await invoke('/:id', 'patch', {
+      params: { id: 'petition-1' },
+      body: { items: [{ seq: 1, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: true, sendToLab: false, ...forged }, { seq: 2, sampleName: 'A', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: 'B-1', sendToQc: false, sendToLab: true, ...forged }] },
+    });
+    assert.equal(patch.statusCode, 200, JSON.stringify(patch.body));
+    assert.equal(set.items[0].sgConfirmedValue, '1.050');
+    assert.equal(set.items[0].sgConfirmedBy, 'QC A');
+    assert.equal(set.items[1].sgConfirmedAt, undefined);
+    assert.equal(set.items[1].sgConfirmedValue, undefined);
+
+    const doc = base();
+    Petition.findById = async () => doc;
+    const review = await invoke('/:id/review', 'post', {
+      params: { id: 'petition-1' },
+      body: { action: 'note', reviewedBy: 'Someone', items: [{ seq: 1, note: 'x', ...forged }, { seq: 2, ...forged }] },
+    });
+    assert.equal(review.statusCode, 200, JSON.stringify(review.body));
+    assert.equal(doc.items[0].sgConfirmedValue, '1.050');
+    assert.equal(doc.items[0].note, 'x');
+    assert.equal(doc.items[1].sgConfirmedAt, undefined);
+  } finally {
+    Object.assign(Petition, originals);
+    SampleLabelCounter.findOneAndUpdate = counterOriginal;
+  }
 });

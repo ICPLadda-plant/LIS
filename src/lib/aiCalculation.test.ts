@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { aiReportsTwoDecimals, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
+import { GLYPHOSATE_FACTOR, aiReportsTwoDecimals, aiSubstanceFactor, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
 
 describe('controlRangeFor', () => {
   it('matches by substance name only, ignoring % and formulation', () => {
     expect(controlRangeFor('ACETOCHLOR 50% EC')).toEqual(['49.51', '52.60']);
     expect(controlRangeFor('bromadiolone')).toEqual(['0.24692', '0.27363']);
     expect(controlRangeFor('Cartap HCl 4% GR')).toEqual(['3.62', '4.51']);
+    expect(controlRangeFor('CARTAP HYDROCHLORIDE 4% GR')).toEqual(['3.62', '4.51']);
     expect(controlRangeFor('GLUFOSINATE AMMONIUM 15% SL')).toEqual(['14.32', '14.82']);
     expect(controlRangeFor('PACLOBUTRAZOL 25% SC')).toBeUndefined();
   });
@@ -117,5 +118,31 @@ describe('drugNameKey', () => {
     expect(drugNameKey('GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)')).toBe(drugNameKey('GLUFOSINATE-AMMONIUM 15% W/V SL (BLUE)'));
     expect(controlRangeFor('GLUFOSINATE-AMMONIUM 15% W/V SL (GREEN)')).toEqual(['14.32', '14.82']);
     expect(controlRangeFor('2,4-D-BUTYL 60% EC')).toBeUndefined();
+  });
+});
+
+describe('GLYPHOSATE %W/V factor', () => {
+  const values = { '% Sample 1': 30, '% Sample 2': 30, '% Sample 3': 30 };
+  it('multiplies by 1.3496 for glyphosate IPA (avg 30, ถพ. 1.2 → 48.59)', () => {
+    expect(GLYPHOSATE_FACTOR).toBe(1.3496);
+    expect(formatCalculatedAi(calculateAi(values, 1.2, '', 'GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)').ai, { twoDecimals: true })).toBe('48.59');
+    expect(formatCalculatedAi(calculateAi(values, 1.2, 'glyphosate-isopropyl ammonium').ai, { twoDecimals: true })).toBe('48.59');
+  });
+  it('applies to every glyphosate name', () => {
+    expect(formatCalculatedAi(calculateAi(values, 1.2, '', 'GLYPHOSATE 48% SL').ai, { twoDecimals: true })).toBe('48.59');
+    expect(formatCalculatedAi(calculateAi(values, 1.2, '', 'GLYPHOSATE POTASSIUM 48% SL').ai, { twoDecimals: true })).toBe('48.59');
+  });
+  it('leaves non-glyphosate substances (incl. glufosinate) unchanged', () => {
+        expect(calculateAi(values, 1.2, '', 'GLUFOSINATE-AMMONIUM 15% W/V SL').ai).toBeCloseTo(36, 10);
+    expect(calculateAi(values, 1.2, '', 'CYPERMETHRIN 25% W/V EC').ai).toBeCloseTo(36, 10);
+    expect(calculateAi(values, 1.2).ai).toBeCloseTo(36, 10);
+  });
+  it('mixtures multiply only the glyphosate IPA substance', () => {
+    const mix = { '% Sample 1::glyphosate isopropylammonium': 30, '% Sample 1::2,4-d': 10 };
+    const name = 'GLYPHOSATE ISOPROPYLAMMONIUM 30% + 2,4-D 10% SL';
+    expect(formatCalculatedAi(calculateAi(mix, 1.2, 'glyphosate isopropylammonium', name).ai, { twoDecimals: true })).toBe('48.59');
+    expect(calculateAi(mix, 1.2, '2,4-d', name).ai).toBeCloseTo(12, 10);
+    // ช่องรวมของยาผสม (ไม่มี ::สาร) ไม่คูณ
+    expect(aiSubstanceFactor('', name)).toBe(1);
   });
 });

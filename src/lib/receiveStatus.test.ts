@@ -12,6 +12,7 @@ import {
   qcTrackStatusBadge,
   labTrackStatusSteps,
   qcTrackStatusSteps,
+  isQcCardSaved,
 } from './receiveStatus';
 import type { Petition } from '@/types/petition.types';
 import { statusBadge } from './statusBadge';
@@ -195,6 +196,37 @@ describe('qcTrackStatusBadge', () => {
   it('legacy received (receivedAt only) counts as QC received', () => {
     const p = { status: 'inProgress' as const, receivedAt: T1, receivedBy: 'Dev Administrator' };
     expect(qcTrackStatusBadge(p).label).toBe('กำลังดำเนินการ');
+  });
+
+  it('slip บันทึกแล้ว แต่ qcCompletedAt ยังไม่มี → badge "บันทึกผล QC แล้ว"', () => {
+    const p = {
+      status: 'inProgress' as const,
+      qcReceivedAt: T1,
+      items: [{ seq: 1 }],
+      qcCompletedSlips: [{ itemSeqs: [1] }],
+    };
+    expect(qcTrackStatusBadge(p).label).toBe('บันทึกผล QC แล้ว');
+  });
+});
+
+describe('isQcCardSaved', () => {
+  it('petition มี 2 ใบนำส่ง: ใบที่บันทึกครบ itemSeqs → เสร็จ, ใบอื่นยังรอ', () => {
+    const base = {
+      qcCompletedSlips: [{ itemSeqs: [1, 2] }],
+    };
+    const cardDone = { ...base, items: [{ seq: 1 }, { seq: 2 }] };
+    const cardWaiting = { ...base, items: [{ seq: 3 }] };
+    expect(isQcCardSaved(cardDone)).toBe(true);
+    expect(isQcCardSaved(cardWaiting)).toBe(false);
+  });
+
+  it('qcCompletedAt มีค่า → เสร็จเสมอ ไม่ต้องเช็ค slip', () => {
+    expect(isQcCardSaved({ qcCompletedAt: T2, items: [{ seq: 1 }] })).toBe(true);
+  });
+
+  it('ยังไม่บันทึกใบใดเลย → รอ', () => {
+    expect(isQcCardSaved({ items: [{ seq: 1 }] })).toBe(false);
+    expect(isQcCardSaved({ items: [{ seq: 1 }], qcCompletedSlips: [] })).toBe(false);
   });
 });
 

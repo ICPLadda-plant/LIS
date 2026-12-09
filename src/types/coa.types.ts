@@ -38,6 +38,7 @@ export type CoaSourceResult = {
 
 export type CoaSampleSnapshot = {
   itemSeq: number;
+  sourceItemSeq?: number;
   sampleName?: string;
   commonName?: string;
   batchNo?: string;
@@ -76,6 +77,7 @@ export type CoaAuditLogEntry = {
 };
 
 export type ExternalCoaRequestSnapshot = {
+  hasInventory?: boolean;
   companySource?: string;
   saleName?: string;
   saleOrderNo?: string;
@@ -138,6 +140,7 @@ export type ManualCoaInput = {
   sample?: CoaSampleSnapshot;
   samples?: CoaSampleSnapshot[];
   results: CoaResultSnapshot[];
+  autoAssignNumber?: boolean;
   remark?: string;
   _user?: unknown;
 };
