@@ -176,7 +176,9 @@ function aiCriteriaRange(commonName?: string) {
 
 const toNum = (value: unknown) => (hasValue(value) && Number.isFinite(Number(value)) ? Number(value) : null);
 
-function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null, focusedKey = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null; focusedKey?: string | null }) {
+type AiTolerance = ReturnType<typeof expandFieldForItem>[number]['labelTolerance'];
+
+function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null, focusedKey = null, tolerance }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null; focusedKey?: string | null; tolerance?: AiTolerance }) {
   const keyOf = (label: string) => (substance ? `${label}::${substance}` : label);
   const value = (label: string) => values[keyOf(label)];
   const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
@@ -189,8 +191,13 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
   const ccs = calculateCcsFromValues(values, substance);
   const range = aiCriteriaRange(commonName);
   const aiPass = ai == null || !range ? undefined : ai >= range.low && ai <= range.high;
-  // ponytail: วงเล็บส้มเมื่อห่างจากค่าฉลาก (center) เกิน 25%
-  const deviation = ai != null && range && range.center > 0 ? ((ai - range.center) / range.center) * 100 : null;
+  // เกณฑ์ QC = ช่วงผ่านชั้นใน (autoRange) จากตั้งค่า %AI; ผ่านกรมแต่หลุดช่วงนี้ = ส้ม
+  const qcRange = tolerance ? resolveLabelTolerance(tolerance.std, tolerance.rawSpec, ai).autoRange : null;
+  const qcPass = ai == null || !qcRange ? undefined : ai >= qcRange[0] && ai <= qcRange[1];
+  const tone = aiPass === false ? 'fail' : aiPass === true && qcPass === false ? 'warn' : aiPass === true ? 'pass' : 'none';
+  const passText = (pass: boolean | undefined, failClass: string) => pass == null ? null : (
+    <span className={cn('ml-1 font-semibold', pass ? 'text-emerald-700 dark:text-emerald-300' : failClass)}>{pass ? 'ผ่าน' : 'ไม่ผ่าน'}</span>
+  );
   const r = toNum(value(CORRELATION_LABEL));
   const control = [CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL].map((label) => toNum(value(label)));
   const check = (done: boolean, pass: boolean | undefined) => ({ done, pass: done ? pass : undefined });
@@ -214,18 +221,22 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
         <Badge className="text-sm" variant={completed === steps.length ? 'green-soft' : 'gray-soft'}>{completed}/{steps.length}</Badge>
       </div>
       <div className="space-y-4 p-5">
-        <div className={cn('rounded-lg border p-4', aiPass === true ? 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30' : aiPass === false ? 'border-destructive/30 bg-destructive/5' : 'border-border bg-muted/40')}>
+        <div className={cn('rounded-lg border p-4', { pass: 'border-emerald-200 bg-emerald-50 dark:bg-emerald-950/30', warn: 'border-orange-200 bg-orange-50 dark:bg-orange-950/30', fail: 'border-destructive/30 bg-destructive/5', none: 'border-border bg-muted/40' }[tone])}>
           <p className="text-sm text-muted-foreground">ผลตรวจสอบ %AI</p>
-          <p className={cn('text-3xl font-bold', aiPass === true ? 'text-emerald-700 dark:text-emerald-300' : aiPass === false ? 'text-destructive' : 'text-muted-foreground')}>
+          <p className={cn('text-3xl font-bold', { pass: 'text-emerald-700 dark:text-emerald-300', warn: 'text-orange-600 dark:text-orange-400', fail: 'text-destructive', none: 'text-muted-foreground' }[tone])}>
             {ai == null ? 'รอข้อมูล' : `${formatCalculatedAi(ai)}%`}
-            {aiPass != null && <span className="ml-2 text-base font-semibold">{aiPass ? 'ผ่าน' : 'ไม่ผ่าน'}</span>}
+            {tone !== 'none' && <span className="ml-2 text-base font-semibold">{{ pass: 'ผ่าน', warn: 'ไม่ผ่านเกณฑ์ QC', fail: 'ไม่ผ่าน' }[tone]}</span>}
           </p>
           <p className="text-sm text-muted-foreground">
-            {range ? `เกณฑ์ ${formatCalculatedAi(range.low)}–${formatCalculatedAi(range.high)}%` : 'ไม่พบเกณฑ์ %AI ของยา'}
-            {deviation != null && Math.abs(deviation) > 25 && (
-              <span className="ml-1 font-semibold text-orange-600 dark:text-orange-400">({deviation < 0 ? 'ขาด' : 'เกิน'} {Math.abs(deviation).toFixed(1)}%)</span>
-            )}
+            {range ? `เกณฑ์กรม ${formatCalculatedAi(range.low)}–${formatCalculatedAi(range.high)}%` : 'ไม่พบเกณฑ์ %AI ของยา'}
+            {passText(aiPass, 'text-destructive')}
           </p>
+          {qcRange && (
+            <p className="text-sm text-muted-foreground">
+              เกณฑ์ QC {formatCalculatedAi(qcRange[0])}–{formatCalculatedAi(qcRange[1])}%
+              {passText(qcPass, 'text-orange-600 dark:text-orange-400')}
+            </p>
+          )}
         </div>
         <ol className="divide-y">
           {steps.map((item) => (
@@ -2329,7 +2340,9 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                       </div>
                                     {(() => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam), '', item.commonName);
-                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} />;
+                                      const aiField = fields.find((field) => calculatedAiFieldKind(field.label) === 'ai');
+                                      const tolerance = aiField ? expandFieldForItem(aiField, item.commonName, { category: petitionCategory })[0]?.labelTolerance : undefined;
+                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} tolerance={tolerance} />;
                                     })()}
                                     </div>
                                   );
@@ -2400,7 +2413,8 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                   <div className="space-y-4 min-[1200px]:sticky min-[1200px]:top-16">
                                     {aiSubstances.map((substance) => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key, item.commonName);
-                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} />;
+                                      const tolerance = unitsByField.flatMap(({ units }) => units).find((unit) => calculatedAiFieldKind(unit.field.label) === 'ai' && matchSubstanceKey(unit.substanceName ?? '') === substance.key)?.labelTolerance;
+                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} tolerance={tolerance} />;
                                     })}
                                   </div>
                                 </div>
