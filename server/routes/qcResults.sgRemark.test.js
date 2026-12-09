@@ -120,3 +120,21 @@ test('/sg-confirm rejects a non-numeric or zero SG value with a Thai message', a
   assert.match(res.body.error, /มากกว่า 0/);
   assert.equal(doc.saved, 0);
 });
+
+test('ยืนยันค่า ถพ. รายการบนไม่ยืนยันรายการล่างในใบนำส่งเดียวกัน', async (context) => {
+  const items = [{ ...waterItem, seq: 1, labelGroup: '1' }, { ...waterItem, seq: 2, labelGroup: '2' }];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.052, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.ok(doc.items[0].sgConfirmedAt instanceof Date);
+  assert.equal(doc.items[1].sgConfirmedAt, undefined);
+  assert.equal(doc.items[1].sgConfirmedValue, undefined);
+});
+
+test('ยืนยันค่า ถพ. QC-only ยังผูก Lab-only twin ของตัวอย่างเดียวกัน', async (context) => {
+  const items = [{ ...waterItem, seq: 1, sendToLab: false }, { ...waterItem, seq: 2, sendToQc: false }];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.052, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.equal(doc.items[1].sgConfirmedValue, '1.052');
+});

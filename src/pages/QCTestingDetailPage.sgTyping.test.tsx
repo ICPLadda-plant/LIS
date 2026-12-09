@@ -38,7 +38,7 @@ vi.mock('@/lib/api', async (importOriginal) => ({
     getQCResults: vi.fn(() => Promise.resolve(state.results)),
     getInstrumentSources: vi.fn().mockResolvedValue([]),
     getReturnedFlags: vi.fn().mockResolvedValue({}),
-    saveQCResult: vi.fn(), saveQCEntries: vi.fn(), completePetitionTrack: vi.fn(), post: vi.fn(), patch: vi.fn(),
+    saveQCResult: vi.fn(), saveQCEntries: vi.fn(), confirmSpecificGravity: vi.fn(), completePetitionTrack: vi.fn(), post: vi.fn(), patch: vi.fn(),
   },
 }));
 
@@ -87,6 +87,30 @@ describe('QC ค่า ถพ. typing while autosave reloads', () => {
     state.petition = { ...state.petition!, items: [{ seq: 1, ...water, sendToQc: true, sendToLab: false }, { seq: 2, ...water, sendToQc: false, sendToLab: true }] };
     render(<QCTestingDetailPage />);
     expect(await screen.findByTestId('sg-confirm-panel')).toBeInTheDocument();
+  });
+
+  it('confirms ค่า ถพ. per item: confirming the top sample on a slip leaves the bottom one pending', async () => {
+    const water = { commonName: 'GLYPHOSATE IPA 48% SL', batchNo: '26S-GLY48-059', sendToQc: true, sendToLab: false };
+    state.petition = {
+      ...state.petition!,
+      sampleLabelNumbers: { year: 2569, groups: [{ key: '26S-GLY48-059|', qc: 'P361' }] },
+      items: [{ seq: 1, sampleName: 'ตัวอย่างบน', ...water }, { seq: 2, sampleName: 'ตัวอย่างล่าง', ...water }],
+    } as Petition;
+    state.parameters = [{ _id: 'sg', name: 'ค่า ถพ.', scope: 'qc', applyAll: true, multiEntry: true, valueFields: [{ label: 'ค่าถพ.', type: 'number' }, { label: 'อุณหภูมิ', type: 'number' }] }];
+    state.results = [
+      { petitionId: 'petition-1', itemSeq: 1, parameterId: 'sg', sampleRoundId: '', values: {}, entries: [{ 'ค่าถพ.': '1.156', 'อุณหภูมิ': '30' }] },
+      { petitionId: 'petition-1', itemSeq: 2, parameterId: 'sg', sampleRoundId: '', values: {}, entries: [{ 'ค่าถพ.': '1.160', 'อุณหภูมิ': '31' }] },
+    ];
+    vi.mocked(api.confirmSpecificGravity).mockResolvedValue(state.petition!);
+    render(<QCTestingDetailPage />);
+    await waitFor(() => expect(screen.getAllByTestId('sg-confirm-panel')).toHaveLength(2));
+    const buttons = await screen.findAllByRole('button', { name: 'ยืนยันค่า ถพ.' });
+    await waitFor(() => expect(buttons[0]).toBeEnabled());
+    fireEvent.click(buttons[0]);
+    await waitFor(() => expect(api.confirmSpecificGravity).toHaveBeenCalledTimes(1));
+    expect(api.confirmSpecificGravity).toHaveBeenCalledWith('petition-1', 1);
+    expect(api.saveQCEntries).not.toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2 }));
+    expect(api.saveQCResult).not.toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2 }));
   });
 
   it('shows the confirm button for a received QC-only water item without waiting for a Lab twin', async () => {
