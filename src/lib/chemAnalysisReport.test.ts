@@ -1,8 +1,16 @@
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
 import type { LabReportPage } from "@/lib/labReport";
-import { buildChemAnalysisSheets, canPrintChemAnalysisReport, joinSentTimes, sheetSentAt } from "./chemAnalysisReport";
+import { buildChemAnalysisSheets, canPrintChemAnalysisReport, joinSentTimes, noteTestRound, sheetSentAt } from "./chemAnalysisReport";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
+
+describe("noteTestRound", () => {
+  it("อ่านครั้งที่จากหมายเหตุ", () => {
+    expect(noteTestRound("ใช้พรีมิกซ์แบช 064 ส่งวิเคราะห์ครั้งที่ 2")).toBe(2);
+    expect(noteTestRound("ส่งวิเคราะห์ ครั้งที่ 3")).toBe(3);
+    expect(noteTestRound("ใช้พรีมิกซ์แบช 098")).toBeUndefined();
+  });
+});
 
 function page(batchNo: string, ai: string): LabReportPage {
   return {

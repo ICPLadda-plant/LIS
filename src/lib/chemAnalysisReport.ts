@@ -168,6 +168,12 @@ function testRound(petition: Petition, item: PetitionItem): number {
 
 type ItemOutcome = "pass" | "accepted-oos" | "rejected" | "pending";
 
+// หมายเหตุฝ่ายผลิต "ส่งวิเคราะห์ครั้งที่ N" มีผลเหนือจำนวนครั้งที่นับจากระบบ
+export function noteTestRound(note: string): number | undefined {
+  const round = Number(note.match(/ส่งวิเคราะห์\s*ครั้งที่\s*(\d+)/)?.[1]);
+  return round > 0 ? round : undefined;
+}
+
 function approvalsFor(petition: Petition, seq: number): PetitionItemApproval[] {
   return (petition.itemApprovals ?? []).filter((entry) => Number(entry.seq) === Number(seq));
 }
@@ -235,8 +241,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         sg: formatSpecificGravity(aiValue(clean(item.sgConfirmedValue) || clean(sg?.result) || qcSpecificGravity(qcResults, item.seq))),
         batchNo: clean(page.sample.batchNo),
         productionDate: clean(page.sample.productionDate),
-        testRound: String(testRound(petition, item)),
         note: clean(productionItemNote(item.note)),
+        testRound: String(noteTestRound(productionItemNote(item.note)) ?? testRound(petition, item)),
         sampleNo: page.sample.sampleId ? clean(page.sample.sampleNo) : "",
         criteria: unique(ai.map((row) => row.criteria)).join(" · "),
         outcome: itemOutcome(petition, item),
