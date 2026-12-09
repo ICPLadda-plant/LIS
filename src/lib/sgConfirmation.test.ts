@@ -77,6 +77,7 @@ describe("sgConfirmation", () => {
     const lab = { ...waterItem, seq: 2, sendToLab: true, sendToQc: false };
     expect(labSgPendingItems(petition({ items: [qc, lab] }), [2]).map((i) => i.seq)).toEqual([2]);
     expect(labSgPendingItems(petition({ items: [qc, { ...lab, sgConfirmedAt: "x" }] }), [2])).toEqual([]);
+    expect(labSgPendingItems(petition({ items: [{ ...qc, sgConfirmedAt: "x" }, lab] }), [2])).toEqual([]);
   });
 
   it("sends water samples to Lab right away without waiting for the ถพ. value", () => {

@@ -58,6 +58,7 @@ test('mirror: split QC-only/Lab-only items of the same water sample need confirm
   assert.equal(itemNeedsSgConfirmation(qc, [qc]), true);
   assert.deepEqual(sgPairedLabItems(qc, [qc, lab]).map((i) => i.seq), [2]);
   assert.deepEqual(labSgPendingItems(petition({ items: [qc, lab] }), [2]).map((i) => i.seq), [2]);
+  assert.deepEqual(labSgPendingItems(petition({ items: [{ ...qc, sgConfirmedAt: new Date() }, lab] }), [2]), []);
   assert.equal(itemNeedsSgConfirmation(waterItem), true);
 });
 

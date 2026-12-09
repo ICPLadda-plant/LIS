@@ -128,7 +128,8 @@ function withServerSgConfirmation(items, previousItems = []) {
 }
 
 function itemAwaitingSgConfirmation(item, items = []) {
-  return itemNeedsSgConfirmation(item, items) && !item.sgConfirmedAt;
+  if (!itemNeedsSgConfirmation(item, items)) return false;
+  return !(item.sgConfirmedAt || sgSourceItem(item, items)?.sgConfirmedAt);
 }
 
 function labTrackStarted(petition) {

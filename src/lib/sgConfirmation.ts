@@ -79,7 +79,8 @@ export function itemNeedsSgConfirmation(item: PairItem | null | undefined, items
 }
 
 export function itemAwaitingSgConfirmation(item: PairItem | null | undefined, items: PairItem[] = []): boolean {
-  return itemNeedsSgConfirmation(item, items) && !item?.sgConfirmedAt;
+  if (!itemNeedsSgConfirmation(item, items)) return false;
+  return !(item?.sgConfirmedAt || (item && sgSourceItem(item, items)?.sgConfirmedAt));
 }
 
 function labTrackStarted(petition: SgPetition): boolean {
