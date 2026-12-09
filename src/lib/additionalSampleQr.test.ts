@@ -14,7 +14,7 @@ const petition = {
 } as Petition;
 
 describe('additional sample QR boundaries', () => {
-  it('keeps plain round code and prioritizes round codes over legacy petition IDs', () => {
+  it('keeps plain round code and uses round code when a legacy payload has no label', () => {
     expect(extractScannedCode(request.qrCode)).toBe(request.qrCode);
     expect(extractScannedCode(JSON.stringify({ id: petition._id, additionalSampleCode: request.qrCode }))).toBe(request.qrCode);
     expect(extractScannedCode('https://example.test/LIS/petition/old-id')).toBe('old-id');
@@ -32,7 +32,11 @@ describe('additional sample QR boundaries', () => {
     } as Petition, request, 1));
     expect(payload).toMatchObject({ label: 'P451/69', additionalSampleCode: request.qrCode, petitionNo: petition.petitionNo, itemSeq: 1 });
     expect(payload).not.toHaveProperty('id');
-    expect(extractScannedCode(JSON.stringify({ ...payload, id: 'stale-petition' }))).toBe(request.qrCode);
+    expect(extractScannedCode(JSON.stringify({ ...payload, id: 'stale-petition' }))).toBe('P451/69');
+    expect(extractScannedCode(additionalSampleQrValue({
+      ...petition,
+      items: [{ seq: 1, sampleName: 'Sample', sampleQuantity: 1 }],
+    } as Petition, request, 1))).toBe(request.qrCode);
   });
 
   it('resolves only matching server round metadata', () => {
