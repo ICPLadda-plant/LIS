@@ -58,11 +58,12 @@ describe("column summaries", () => {
   it("AI: three verdict texts per substance joined by ·", () => {
     const ai = qcParam([
       row({ label: "%AI — ABAMECTIN", value: "1.82" }),
-      row({ label: "%AI — EMAMECTIN", value: "2.10", statusText: "ไม่ผ่านเกณฑ์ 25% ต่าง +0.1" }),
+      row({ label: "%AI — EMAMECTIN", value: "2.10", statusText: "ไม่ผ่านเกณฑ์ 25% ต่าง +0.1", toleranceDirection: "over" }),
+      row({ label: "%AI — Y", value: "1.40", statusText: "ไม่ผ่านเกณฑ์ 25% ต่าง -0.1", toleranceDirection: "under" }),
       row({ label: "%AI — X", value: "0.50", abnormal: true }),
     ], "%AI");
     expect(qcAiSummary([group([ai])])).toBe(
-      "1.82 และ batch ปกติ · 2.10 และ batch เกินหรือน้อยกว่าเกณฑ์ 25% · 0.50 batch ผิดปกติ",
+      "1.82 ปกติ · 2.10 เกินกว่าเกณฑ์ 25% · 1.40 น้อยกว่าเกณฑ์ 25% · 0.50 ผิดปกติ",
     );
   });
 

@@ -297,7 +297,7 @@ const QCApproval = () => {
       card: "status",
       cell: (row) => {
         const text = summaryText(row, side);
-        const bad = text === "มีค่าผิดปกติ" || text.includes("batch ผิดปกติ") || text.startsWith("ไม่ผ่าน");
+        const bad = text === "มีค่าผิดปกติ" || /\d ผิดปกติ/.test(text) || text.startsWith("ไม่ผ่าน");
         return <span className={bad ? "text-destructive inline-flex items-center gap-1" : undefined}>{bad && <AlertTriangle className="h-4 w-4 shrink-0" />}{text}</span>;
       },
       cardCell: (row) => (

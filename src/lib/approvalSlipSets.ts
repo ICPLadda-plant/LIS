@@ -107,9 +107,9 @@ export function physicalSummary(groups: ApprovalItemGroup[]): string | null {
 
 /**
  * คอลัมน์ AI จาก %AI ที่ QC ตรวจ (เกณฑ์กรม + เกณฑ์ 25%) ต่อสาร คั่นด้วย " · "
- * - ผ่านทั้งสอง → "<ค่า> และ batch ปกติ"
- * - ผ่านกรมไม่ผ่าน 25% → "<ค่า> และ batch เกินหรือน้อยกว่าเกณฑ์ 25%"
- * - ไม่ผ่านกรม → "<ค่า> batch ผิดปกติ"
+ * - ผ่านทั้งสอง → "<ค่า> ปกติ"
+ * - ผ่านกรมไม่ผ่าน 25% → "<ค่า> เกินกว่าเกณฑ์ 25%" / "<ค่า> น้อยกว่าเกณฑ์ 25%"
+ * - ไม่ผ่านกรม → "<ค่า> ผิดปกติ"
  */
 export function qcAiSummary(groups: ApprovalItemGroup[]): string | null {
   const texts = groups.flatMap((group) => group.params
@@ -117,9 +117,9 @@ export function qcAiSummary(groups: ApprovalItemGroup[]): string | null {
     .flatMap((param) => param.rows)
     .filter((row) => /^%\s*ai\b/i.test(row.label.trim()) && row.phase === 1 && row.value !== "")
     .map((row) => {
-      if (row.abnormal) return `${row.value} batch ผิดปกติ`;
-      if (row.statusText) return `${row.value} และ batch เกินหรือน้อยกว่าเกณฑ์ 25%`;
-      return `${row.value} และ batch ปกติ`;
+      if (row.abnormal) return `${row.value} ผิดปกติ`;
+      if (row.statusText) return `${row.value} ${row.toleranceDirection === "under" ? "น้อยกว่า" : "เกินกว่า"}เกณฑ์ 25%`;
+      return `${row.value} ปกติ`;
     }));
   return texts.length ? texts.join(" · ") : null;
 }

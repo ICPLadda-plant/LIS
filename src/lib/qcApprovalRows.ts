@@ -32,6 +32,8 @@ export interface ApprovalFieldRow {
   standardText: string;
   /** ข้อความสถานะแทน "ปกติ" เช่น ส่วนต่างจากเกณฑ์ 25% เมื่อผ่านเฉพาะเกณฑ์กรม */
   statusText?: string;
+  /** %AI ไม่ผ่านเกณฑ์ 25%: ค่าสูง (over) หรือต่ำ (under) กว่าช่วง */
+  toleranceDirection?: "over" | "under";
   abnormal: boolean;
   note: string;
   phase: 1 | 2;
@@ -231,6 +233,7 @@ export function buildApprovalGroups(
                 let rowStandardText: string;
                 let rowAbnormal: boolean;
                 let rowStatusText: string | undefined;
+                let rowToleranceDirection: "over" | "under" | undefined;
                 if (unit.labelTolerance) {
                   // %AI ฝั่ง Lab ตัดสินด้วยเกณฑ์กรมเท่านั้น; ฝั่ง QC ใช้ช่วงผ่าน 25% + เกณฑ์กรม
                   const isLabSide = side === "lab";
@@ -252,6 +255,7 @@ export function buildApprovalGroups(
                     const diff = num - bound;
                     const sign = diff > 0 ? "+" : "";
                     const pct = bound !== 0 ? ` (${sign}${((diff / bound) * 100).toFixed(2)}%)` : "";
+                    rowToleranceDirection = diff > 0 ? "over" : "under";
                     rowStatusText = `ไม่ผ่านเกณฑ์ 25% ต่าง ${sign}${formatLabelToleranceNumber(diff, rv.center)}${pct}`;
                   }
                 } else {
@@ -266,6 +270,7 @@ export function buildApprovalGroups(
                   mediaUrls: mediaUrlsFromValue(raw),
                   standardText: rowStandardText,
                   statusText: rowStatusText,
+                  toleranceDirection: rowToleranceDirection,
                   abnormal: rowAbnormal,
                   note,
                   phase,
