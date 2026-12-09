@@ -1482,7 +1482,10 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     const legacyBatchResultData = resultRowsFromLegacyLabs(
       (legacyAiMatch || legacyMatch)?.matchingRows, sample.commonName,
     );
-    const aiResultData = legacyBatchResultData.ai ? legacyBatchResultData : aiLabData.resultData;
+    const legacyAiMatchKind = legacyAiMatch?.matchKind === 'exactBatch' ? 'exact' : legacyAiMatch ? 'previous' : null;
+    const useLegacyAi = Boolean(legacyBatchResultData.ai
+      && aiCandidateMatchRank({ matchKind: legacyAiMatchKind }) > aiCandidateMatchRank(aiLabData.best || {}));
+    const aiResultData = useLegacyAi ? legacyBatchResultData : aiLabData.resultData;
     resultData.rows = mergeResultRows(
       resultData.rows,
       legacyResultData.rows.filter((row) => !isAiContentTestItem(row.testItem)),
@@ -1504,13 +1507,11 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
         testItem: 'Date of analysis', criteria: '-', result: resultData.analysisDate, unit: '', method: '',
       });
     }
-    const analysisMatch = aiLabData.best || lab.best;
+    const analysisMatch = useLegacyAi ? null : aiLabData.best;
     if (analysisMatch && analysisMatch.matchKind !== 'exact') {
       sample.analysisBatchNo = manualText(analysisMatch.item?.batchNo || analysisMatch.item?.lotNo);
-    } else if (legacyAiMatch && legacyAiMatch.matchKind !== 'exactBatch') {
+    } else if (useLegacyAi && legacyAiMatch?.matchKind !== 'exactBatch') {
       sample.analysisBatchNo = legacyAiMatch.batchNo;
-    } else if (legacyMatch?.matchKind === 'productHistory' && authoritativeBatch) {
-      sample.analysisBatchNo = legacyMatch.batchNo;
     }
     let density = resultData.density;
     if (sample.batchNo) {

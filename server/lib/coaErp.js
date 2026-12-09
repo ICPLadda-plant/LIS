@@ -439,27 +439,25 @@ function physicalFromQc(result) {
   };
 }
 
-function aiValueFromRow(row, commonName) {
-  const substance = normalizeText(commonName).split(/\s|\+|,/)[0];
+function aiValuesFromRow(row) {
   const values = [];
   for (const [key, value] of Object.entries(row || {})) {
     if (isAiContentTestItem(key) && text(value)) {
       values.push({ key, value });
     }
   }
-  const selected = values.find((entry) => substance && normalizeText(entry.key).includes(`::${substance}`))
-    || values.find((entry) => normalizeText(entry.key) !== '%ai')
-    || values[0];
-  if (!selected) return null;
-  const raw = text(selected.value);
-  const numericText = raw.replace(/,/g, '').match(/[-+]?(?:\d+(?:\.\d+)?|\.\d+)/)?.[0] || '';
-  const numeric = Number(numericText);
-  return {
-    key: selected.key,
-    raw,
-    numeric: Number.isFinite(numeric) ? numeric : null,
-    decimals: numericText.includes('.') ? numericText.split('.')[1].length : 0,
-  };
+  const specific = values.filter((entry) => normalizeText(entry.key).includes('::'));
+  return (specific.length ? specific : values.slice(0, 1)).map((entry) => {
+    const raw = text(entry.value);
+    const numericText = raw.replace(/,/g, '').match(/[-+]?(?:\d+(?:\.\d+)?|\.\d+)/)?.[0] || '';
+    const numeric = Number(numericText);
+    return {
+      key: entry.key,
+      raw,
+      numeric: Number.isFinite(numeric) ? numeric : null,
+      decimals: numericText.includes('.') ? numericText.split('.')[1].length : 0,
+    };
+  });
 }
 
 function aiFromQcResults(qcResults, commonName) {
@@ -469,28 +467,31 @@ function aiFromQcResults(qcResults, commonName) {
       ? result.entries
       : [result?.values || {}];
     for (const row of rows) {
-      const selected = aiValueFromRow(row, commonName);
-      if (selected) values.push(selected);
+      values.push(...aiValuesFromRow(row));
     }
   }
   if (!values.length) return null;
-  const numericValues = values.filter((entry) => entry.numeric !== null);
-  if (numericValues.length <= 1) {
-    const selected = numericValues[0] || values[0];
-    return {
-      result: selected.raw.includes('%') ? selected.raw : `${selected.raw}%`,
-      key: selected.key,
-      valueCount: 1,
-    };
+  const groups = new Map();
+  for (const value of values) {
+    const key = normalizeText(value.key);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(value);
   }
-  const average = numericValues.reduce((sum, entry) => sum + entry.numeric, 0) / numericValues.length;
-  const maxDecimals = Math.max(...numericValues.map((entry) => entry.decimals));
-  const precision = Math.min(10, maxDecimals + Math.ceil(Math.log10(numericValues.length)));
-  const formatted = average.toFixed(precision).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1');
+  const formatted = [...groups.values()].map((group) => {
+    const numericValues = group.filter((entry) => entry.numeric !== null);
+    if (numericValues.length <= 1) {
+      const selected = numericValues[0] || group[0];
+      return selected.raw.includes('%') ? selected.raw : `${selected.raw}%`;
+    }
+    const average = numericValues.reduce((sum, entry) => sum + entry.numeric, 0) / numericValues.length;
+    const maxDecimals = Math.max(...numericValues.map((entry) => entry.decimals));
+    const precision = Math.min(10, maxDecimals + Math.ceil(Math.log10(numericValues.length)));
+    return `${average.toFixed(precision).replace(/(\.\d*?[1-9])0+$|\.0+$/, '$1')}%`;
+  });
   return {
-    result: `${formatted}%`,
-    key: numericValues[0].key,
-    valueCount: numericValues.length,
+    result: formatted.join(' + '),
+    key: [...groups.keys()].join(' + '),
+    valueCount: values.length,
   };
 }
 

@@ -1921,7 +1921,7 @@ test('ERP autofill leaves production date blank without Lot Description', async 
   }
 });
 
-test('ERP autofill averages AI only from records with the exact batch', async () => {
+test('ERP autofill prefers averaged exact LIS results over a previous legacy batch', async () => {
   const originals = {
     fetch: global.fetch,
     petitionFind: Petition.find,
@@ -1932,7 +1932,7 @@ test('ERP autofill averages AI only from records with the exact batch', async ()
     densityFind: ResultDensity.find,
   };
   const commonName = 'GLYPHOSATE 48% W/V SL';
-  const batchNo = 'FG260902-008';
+  const batchNo = '143';
   const externalRow = {
     SaleOrderNo: 'SO-AI-AVERAGE', Line: 10000, ItemNo: 'F-TEST-1X20', TradeName: 'Test Trade',
     CommonName: commonName, CustomerName: 'Customer', PackingSize: '20*1 L',
@@ -1967,7 +1967,11 @@ test('ERP autofill averages AI only from records with the exact batch', async ()
     Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => petitions }) }) });
     LabRequest.find = () => ({ lean: async () => [] });
     CoaDocument.find = () => sortedLimitedLean([]);
-    LegacyLabResult.find = () => ({ lean: async () => [] });
+    LegacyLabResult.find = () => ({ lean: async () => [{
+      _id: 'legacy-previous', sample_name: commonName, batch_no: '142',
+      production_date: '11/10/2569', test_date: '11/10/2569',
+      tests: [{ test_name: 'Glyphosate', result: '47.90 %W/V', criteria: '45.60-50.40' }],
+    }] });
     QCTestResult.find = (query) => {
       if (typeof query.itemSeq === 'number') {
         return { sort: () => ({ lean: async () => [
@@ -1991,6 +1995,7 @@ test('ERP autofill averages AI only from records with the exact batch', async ()
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.results.find((row) => row.testItem === '%AI content').result, '24.305%');
     assert.equal(res.body.results.find((row) => row.testItem === 'Date of analysis').result, '2026-10-12');
+    assert.equal(res.body.sample.analysisBatchNo, undefined);
   } finally {
     global.fetch = originals.fetch;
     Petition.find = originals.petitionFind;

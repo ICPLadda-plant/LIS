@@ -978,6 +978,15 @@ test('AI results prefer the substance-specific value over a generic total', () =
   assert.equal(rows.ai.result, '0.2650%');
 });
 
+test('AI results preserve every substance in a compound product', () => {
+  const rows = resultRowsFromQc([{
+    parameterName: '%AI',
+    values: { '%AI::cartap': '3.00', '%AI::fenobucarb': '2.99' },
+  }], 'CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR');
+
+  assert.equal(rows.ai.result, '3.00% + 2.99%');
+});
+
 test('AI Lab selection uses approved results, prefers exact batch, and excludes after-drying items', () => {
   const commonName = 'GLYPHOSATE 48% W/V SL';
   const regularItems = [
