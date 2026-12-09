@@ -44,7 +44,8 @@ function openScanner(kind: 'deliver' | 'qc' | 'lab') {
 }
 
 function scan(code: string, kind: 'deliver' | 'qc' | 'lab') {
-  fireEvent.change(screen.getByPlaceholderText(/พิมพ์เลขที่คำร้อง/), { target: { value: code } });
+  const placeholder = kind === 'deliver' ? /พิมพ์เลขที่คำร้อง/ : /พิมพ์เลขนำส่ง/;
+  fireEvent.change(screen.getByPlaceholderText(placeholder), { target: { value: code } });
   fireEvent.click(screen.getByRole('button', { name: kind === 'deliver' ? 'ค้นหา' : kind === 'qc' ? 'รับตัวอย่าง' : 'รับงาน' }));
 }
 
@@ -58,7 +59,7 @@ describe('round-specific scanners', () => {
     openScanner('qc'); scan(found.scannedAdditionalSampleCode, 'qc');
     await screen.findByText(/ตัวอย่างเพิ่ม.*QC/);
     fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับตัวอย่าง' }));
-    await screen.findByPlaceholderText(/พิมพ์เลขที่คำร้อง/);
+    await screen.findByPlaceholderText(/พิมพ์เลขนำส่ง/);
     scan(found.scannedAdditionalSampleCode, 'qc');
     await screen.findByText(/รับไปแล้วใน session นี้/);
     expect(api.patch).toHaveBeenCalledTimes(1);
