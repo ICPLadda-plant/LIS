@@ -1036,7 +1036,7 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       doc.qcCompletedBy = actor;
       if (doc.qcReturnNote) { doc.qcRedoExplanation = redoExplanation; doc.qcReturnNote = undefined; }
     } else {
-      const sgPending = labSgPendingItems(doc);
+      const sgPending = labSgPendingItems(doc, labItems(doc).map((item) => Number(item.seq)));
       if (sgPending.length) return res.status(409).json({ error: { message: `${labSgPendingMessage(sgPending)} — QC ต้องยืนยันค่า ถพ. ก่อนบันทึกผล Lab`, code: 'SG_PENDING' } });
       if (doc.labReturnNote && !redoExplanation) {
         return badRequest(res, 'กรุณาอธิบายว่าทำใหม่อย่างไร (ถูกส่งกลับให้แก้)');
