@@ -110,7 +110,7 @@ const QCApproval = () => {
   }, []);
 
   // ผลที่ QC บันทึก (กายภาพ + %AI ของ QC) ของทุกคำร้องในหน้า — ใช้สรุปคอลัมน์กายภาพ / AI
-  const qcParameterIds = useMemo(() => parameters.filter((param) => (param.scope ?? "qc") !== "lab" && param._id).map((param) => String(param._id)), [parameters]);
+  const qcParameterIds = useMemo(() => parameters.filter((param) => ((param.scope ?? "qc") !== "lab" || /%\s*ai/i.test(param.name ?? "")) && param._id).map((param) => String(param._id)), [parameters]);
   useEffect(() => {
     getAiStatus().then((s) => setOllamaAvailable(s.available));
   }, []);

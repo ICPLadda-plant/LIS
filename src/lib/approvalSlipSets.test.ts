@@ -65,6 +65,14 @@ describe("column summaries", () => {
       "1.82 และ batch ปกติ · 2.10 และ batch เกินหรือน้อยกว่าเกณฑ์ 25% · 0.50 batch ผิดปกติ",
     );
   });
+
+  it("AI: reads %AI with scope lab too, physical ignores it", () => {
+    const rows = [row({ label: "%AI - 2,4-D-BUTYL", value: "4.01" }), row({ label: "%AI - ANILOFOS", value: "1.65" })];
+    const lab = { ...qcParam(rows, "%AI"), scope: "lab" as const };
+    expect(qcAiSummary([group([lab])])).toBe(qcAiSummary([group([qcParam(rows, "%AI")])]));
+    expect(qcAiSummary([group([lab])])).toMatch(/^4\.01 .* 1\.65 /);
+    expect(physicalSummary([group([lab])])).toBeNull();
+  });
 });
 
 describe("setApprovalView (แท็บรอตัดสิน / รอผล)", () => {

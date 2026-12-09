@@ -113,7 +113,7 @@ export function physicalSummary(groups: ApprovalItemGroup[]): string | null {
  */
 export function qcAiSummary(groups: ApprovalItemGroup[]): string | null {
   const texts = groups.flatMap((group) => group.params
-    .filter((param) => param.scope === "qc" && /%\s*ai/i.test(param.parameterName))
+    .filter((param) => /%\s*ai/i.test(param.parameterName))
     .flatMap((param) => param.rows)
     .filter((row) => /^%\s*ai\b/i.test(row.label.trim()) && row.phase === 1 && row.value !== "")
     .map((row) => {
