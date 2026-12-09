@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import CoaReportTemplate, { COA_REPORT_CSS } from "./CoaReportTemplate";
-import { buildCoaReportPages, type CoaReportPage } from "@/lib/coaReport";
+import { buildCoaReportPages, type CoaReportPage, type CoaReportSample } from "@/lib/coaReport";
 
 describe("CoaReportTemplate", () => {
   it("uses the ICP letterhead template only on the final COA page", () => {
@@ -9,7 +9,7 @@ describe("CoaReportTemplate", () => {
     expect(COA_REPORT_CSS).toContain("coa-final-page-template.png");
   });
 
-  it.each(["GLYPHOSATE 48% SL", "EMAMECTIN BENZOATE 2% W/V ME", "Product 2% GR", "BROMADIOLONE 0.005%", "Other product"])(
+  it.each(["GLYPHOSATE 48% SL", "EMAMECTIN BENZOATE 2% W/V ME", "Product 2% GR", "Other product"])(
     "renders only selected parameter results in the existing %s form",
     (commonName) => {
       const pages = buildCoaReportPages({
@@ -308,5 +308,26 @@ describe("CoaReportTemplate", () => {
     expect(waxBlockCells[1]).toHaveTextContent("5.88 gm ± 5%");
     expect(screen.getByText("LOT-008 / B-008")).toBeInTheDocument();
     expect(screen.getByText("5.90 gm")).toBeInTheDocument();
+  });
+
+  it("renders two same-day Bromadiolone batches on one COA page", () => {
+    const sample = (batch: string, ai: string, weight: string): CoaReportSample => ({
+      itemSeq: Number(batch), sampleName: "Red Wax Block", commonName: "BROMADIOLONE 0.005%",
+      batchNo: batch, productionDate: "2026-11-17", product: "Red Wax Block (BROMADIOLONE 0.005%)",
+      manufacturingDate: "17/11/2026", expiredDate: "17/11/2028", batchLabel: batch,
+      aiContentResult: ai, aiContentCriteria: "0.005% ± 0.00125", densityResult: "-",
+      waxBlockSizeResult: weight, waxBlockSizeCriteria: "5.88 gm ± 5%", dateOfAnalysis: "18/11/2026", rows: [],
+    });
+    const page: CoaReportPage = {
+      template: "bromadiolone0005", coaNo: "00102026", revision: 0, issueDate: "November 20, 2026",
+      petitionNo: "P-2611-0090", customer: {}, samples: [sample("252", "0.00619%", "5.88 g"), sample("253", "0.00564%", "5.93 g")],
+      remark: "", approvedBy: "QC Head", approvedAt: "20/11/2026",
+    };
+
+    render(<CoaReportTemplate pages={[page]} />);
+
+    expect(screen.getByText("252, 253")).toBeInTheDocument();
+    expect(screen.getByText(/252: 0.00619%/)).toHaveTextContent("253: 0.00564%");
+    expect(screen.getByText(/252: 5.88 g/)).toHaveTextContent("253: 5.93 g");
   });
 });

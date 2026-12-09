@@ -320,6 +320,19 @@ describe("buildCoaReportPages", () => {
     expect(pages[0].samples[0].dateOfAnalysis).toBe("20/08/2026");
   });
 
+  it("groups Bromadiolone batches from the same production date on one page", () => {
+    const pages = buildCoaReportPages({
+      sampleSnapshots: [240, 241].map((batch, index) => ({
+        itemSeq: index + 1, sampleName: "ยาหนูก้อนเล็ก", commonName: "BROMADIOLONE 0.005% W/W (PUBLIC HEALTH)",
+        batchNo: `26S-BRM0.005-GMP(R)-${batch}`, productionDate: "2026-11-05",
+      })),
+      resultSnapshots: [],
+    } as CoaDocument);
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples).toHaveLength(2);
+  });
+
   it("uses the large Bromadiolone wax block specification from the reference form", () => {
     const pages = buildCoaReportPages({
       sampleSnapshots: [{

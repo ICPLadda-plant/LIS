@@ -509,6 +509,18 @@ function densityReadingsFromQc(result) {
   return readings;
 }
 
+function waxBlockWeightFromQc(results) {
+  for (const result of results || []) {
+    if (!/ชั่ง\s*น้ำหนักยาหนู|wax\s*block/i.test(text(result?.parameterName))) continue;
+    const rows = Array.isArray(result?.entries) && result.entries.length ? result.entries : [result?.values || {}];
+    for (const row of rows) {
+      const value = Object.entries(row || {}).find(([key, entry]) => /น้ำหนัก|weight/i.test(key) && text(entry));
+      if (value) return text(value[1]).replace(/\s*(?:g|gm|กรัม)\s*$/i, '');
+    }
+  }
+  return '';
+}
+
 function findBestLabItem(petitions, sample) {
   const commonName = normalizeText(sample?.commonName);
   const batchNo = text(sample?.batchNo || sample?.lotNo);
@@ -1226,6 +1238,9 @@ function resultRowsFromQc(qcResults, commonName, options = {}) {
   const physical = eligibleResults.map(physicalFromQc).find((entry) => entry.raw);
   const ai = options.includeAi === false ? null : aiFromQcResults(eligibleResults, commonName);
   const density = averagedDensity(eligibleResults.flatMap(densityReadingsFromQc));
+  const waxBlockWeight = /^BROMADIOLONE\s+0\.005%(?:\s|$)/i.test(text(commonName))
+    ? waxBlockWeightFromQc(eligibleResults)
+    : '';
   const rows = [];
   if (physical?.raw) rows.push({
     testItem: 'Appearance', criteria: physical.english || physical.raw, result: 'Conform', method: 'Visual', unit: '',
@@ -1236,13 +1251,16 @@ function resultRowsFromQc(qcResults, commonName, options = {}) {
   if (density) rows.push({
     testItem: 'Density at 30°C (g/cm³)', criteria: '-', result: density, unit: 'g/cm³', method: 'DMA 501',
   });
+  if (waxBlockWeight) rows.push({
+    testItem: 'Wax block size', criteria: '5.88 gm ± 5%', result: waxBlockWeight, unit: 'g', method: '',
+  });
   const analysisDate = eligibleResults
     .map((entry) => normalizeIsoDate(entry.updatedAt || entry.enteredAt))
     .filter(Boolean)
     .sort()
     .at(-1) || '';
   if (analysisDate) rows.push({ testItem: 'Date of analysis', criteria: '-', result: analysisDate, unit: '', method: '' });
-  return { rows, physical, ai, density, analysisDate };
+  return { rows, physical, ai, density, waxBlockWeight, analysisDate };
 }
 
 function formKindForCommonName(commonName) {

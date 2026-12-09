@@ -987,6 +987,16 @@ test('AI results preserve every substance in a compound product', () => {
   assert.equal(rows.ai.result, '3.00% + 2.99%');
 });
 
+test('Bromadiolone COA reads wax block weight from QC results', () => {
+  const rows = resultRowsFromQc([{
+    parameterName: 'ชั่งน้ำหนักยาหนู', values: { 'น้ำหนัก': '5.95' }, updatedAt: '2026-12-07T04:59:19.476Z',
+  }], 'BROMADIOLONE 0.005% W/W (PUBLIC HEALTH)');
+
+  assert.deepEqual(rows.rows[0], {
+    testItem: 'Wax block size', criteria: '5.88 gm ± 5%', result: '5.95', unit: 'g', method: '',
+  });
+});
+
 test('AI Lab selection uses approved results, prefers exact batch, and excludes after-drying items', () => {
   const commonName = 'GLYPHOSATE 48% W/V SL';
   const regularItems = [
