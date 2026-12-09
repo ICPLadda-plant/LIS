@@ -132,8 +132,8 @@ test('invalid numeric request date falls back to the nearest ERP MF date', () =>
   }]);
 
   assert.equal(result.sample.batchNo, '20260430');
-  assert.equal(result.sample.productionDate, '2026-11-16');
-  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
+  assert.equal(result.sample.productionDate, '2026-11-17');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-17');
 });
 
 test('closed ERP MF date wins over current MF and generic Stock dates', () => {
@@ -149,8 +149,8 @@ test('closed ERP MF date wins over current MF and generic Stock dates', () => {
     item_no: 'ITEM-A', prod_order_no: 'MF-CLOSED', create_date: '2026-11-17T00:00:00.000Z', __mfClosed: true,
   }]);
 
-  assert.equal(result.sample.productionDate, '2026-11-16');
-  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
+  assert.equal(result.sample.productionDate, '2026-11-17');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-17');
 });
 
 test('legacy Lab matching handles reversed substances and historical spelling', () => {
@@ -824,6 +824,26 @@ test('reads the production date after Batch instead of the MF opening date', () 
 
   assert.equal(result.sample.batchNo, '080');
   assert.equal(result.sample.productionDate, '2026-11-18');
+});
+
+test('uses the ERP MF date for the requested Batch instead of the LIS request date', () => {
+  const result = sampleFromSources({
+    strictLotDescriptionDate: true,
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{
+      sampleId: 'F-FLACH-1X24', commonName: 'FIPRONIL 0.3% GR',
+      batchNo: '26S-FPN0.3-206', productionDate: '2026-12-04',
+    }],
+    externalCoaRequest: { itemNo: 'F-FLACH-1X24' },
+  }, [], [{
+    __mfClosed: true,
+    item_no: 'F-FLACH-1X24',
+    batch_no: '26S-FPN0.3-206',
+    create_date: '2026-12-07T00:00:00.000Z',
+  }]);
+
+  assert.equal(result.sample.batchNo, '26S-FPN0.3-206');
+  assert.equal(result.sample.productionDate, '2026-12-07');
 });
 
 test('uses the ERP MF production date without mistaking its order number for Batch No.', () => {

@@ -168,11 +168,7 @@ function productionDateFromRow(row, fallback = '') {
   const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
   const registeringDate = pick(row, ['registering_date', 'registeringDate']);
-  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
-  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && createdDate && productionDate) {
-    productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
-      .toISOString().slice(0, 10);
-  }
+  const productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
   // ponytail: LIS production data is modern; widen this if pre-2000 records are imported intentionally.
   return productionDate && Number(productionDate.slice(0, 4)) >= 2000 ? productionDate : '';
 }

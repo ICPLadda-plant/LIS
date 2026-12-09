@@ -947,7 +947,7 @@ test('ERP request list resolves the real Batch from Lab and Density history', ()
   );
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, '028');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-06');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-07');
 });
 
 test('ERP request list keeps the real Lab Batch when no newer Density Batch exists', () => {
@@ -965,7 +965,7 @@ test('ERP request list keeps the real Lab Batch when no newer Density Batch exis
   );
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, '20260420');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-02');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-03');
 });
 
 test('production petition lookup includes every item in a grouped sale order', () => {
