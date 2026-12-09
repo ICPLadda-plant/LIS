@@ -53,13 +53,19 @@ export async function fetchPetitionByScannedCode(code: string): Promise<Petition
 
 export function getScannedAdditionalSample(petition: Petition, code: string, side?: 'qc' | 'lab'): AdditionalSampleRequest | undefined {
   const requests = petition.additionalSampleRequests ?? [];
-  if (!code.startsWith('LIS-EXTRA-') && !petition.scannedAdditionalSampleId && !petition.scannedAdditionalSampleCode) {
+  let embeddedCode = '';
+  try {
+    const payload = JSON.parse(code.trim());
+    embeddedCode = typeof payload?.additionalSampleCode === 'string' ? payload.additionalSampleCode.trim() : '';
+  } catch { /* ไม่ใช่ QR JSON */ }
+  const scannedCode = embeddedCode || code;
+  if (!scannedCode.startsWith('LIS-EXTRA-') && !petition.scannedAdditionalSampleId && !petition.scannedAdditionalSampleCode) {
     const pending = requests.find((request) => request.status !== 'received' && (!side || request.side === side));
     if (pending) throw new Error('มีตัวอย่างเพิ่มรอรับ กรุณาสแกน QR รอบเพิ่ม');
     return undefined;
   }
-  const request = requests.find((entry) => entry._id === petition.scannedAdditionalSampleId);
-  if (!request || !code.startsWith('LIS-EXTRA-') || request.qrCode !== code || petition.scannedAdditionalSampleCode !== code) {
+  const request = requests.find((entry) => embeddedCode ? entry.qrCode === embeddedCode : entry._id === petition.scannedAdditionalSampleId);
+  if (!request || !scannedCode.startsWith('LIS-EXTRA-') || request.qrCode !== scannedCode || (!embeddedCode && petition.scannedAdditionalSampleCode !== scannedCode)) {
     throw new Error('QR ไม่ตรงกับรอบตัวอย่างเพิ่ม กรุณาสแกนใบนำส่งใหม่');
   }
   if (side && request.side !== side) throw new Error(`QR นี้สำหรับฝั่ง ${request.side.toUpperCase()} ไม่สามารถรับต่างฝั่งได้`);

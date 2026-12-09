@@ -45,6 +45,16 @@ describe('additional sample QR boundaries', () => {
     expect(() => getScannedAdditionalSample({ ...petition, scannedAdditionalSampleId: undefined }, request.qrCode, 'qc')).toThrow(/ไม่ตรง/);
   });
 
+  it('keeps additional-round identity when the printed QR looks up by delivery label', () => {
+    const printed = JSON.stringify({ label: 'P451/69', additionalSampleCode: request.qrCode, petitionNo: petition.petitionNo, itemSeq: 1 });
+    const lookedUpByLabel = { ...petition, scannedAdditionalSampleId: undefined, scannedAdditionalSampleCode: undefined };
+    expect(getScannedAdditionalSample(lookedUpByLabel, printed, 'qc')).toEqual(request);
+    expect(() => getScannedAdditionalSample({
+      ...lookedUpByLabel,
+      additionalSampleRequests: [{ ...request, status: 'received' }],
+    } as Petition, printed, 'qc')).toThrow('ตัวอย่างเพิ่มรอบนี้รับแล้ว ไม่สามารถรับซ้ำได้');
+  });
+
   it('rejects wrong side, received rounds, and original QR while an extra round is pending', () => {
     expect(() => getScannedAdditionalSample(petition, request.qrCode, 'lab')).toThrow(/QC/);
     expect(() => getScannedAdditionalSample({ ...petition, additionalSampleRequests: [{ ...request, status: 'received' }] } as Petition, request.qrCode, 'qc')).toThrow(/รับ.*แล้ว/);
