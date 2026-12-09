@@ -27,7 +27,9 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-label { white-space: nowrap; }
 .ca-val { flex: 1 1 auto; min-width: 22mm; min-height: 5.5mm; padding: 0 1mm; border-bottom: 0.8pt dotted #000; overflow-wrap: anywhere; }
 .ca-criteria { margin-top: 6mm; }
-.ca-criteria-note { flex: 0 1 auto; padding-left: 3mm; overflow-wrap: anywhere; }
+.ca-criteria-notes { display: flex; flex: 0 1 auto; flex-direction: column; padding-left: 3mm; font-size: 12pt !important; }
+.ca-criteria-notes * { font-size: 12pt !important; }
+.ca-criteria-notes span { overflow-wrap: anywhere; }
 .ca-criteria + .ca-sign { margin-top: 6mm; }
 .ca-lab { position: relative; margin-top: 2.5mm; }
 .ca-tbl { width: 100%; margin-top: 1.5mm; border-collapse: collapse; table-layout: fixed; }
@@ -89,6 +91,7 @@ function Check({ checked }: { checked: boolean }) {
 function Sheet({ sheet }: { sheet: ChemReportSheet }) {
   const { customer, lab, qc } = sheet;
   const columns = Array.from({ length: CHEM_REPORT_SAMPLES_PER_SHEET }, (_, index) => lab.samples[index]);
+  const notes = lab.samples.map((sample, index) => ({ no: index + 1, note: sample.note })).filter((entry) => entry.note);
   return (
     <section className="ca-page">
       <FitToBox className="ca-fit-outer" contentClassName="ca-fit-col">
@@ -139,7 +142,7 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
             <tr><td>ทดสอบครั้งที่</td>{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.testRound ?? ""}</td>)}</tr>
           </tbody>
         </table>
-        <div className="ca-line ca-criteria"><Field grow label="เกณฑ์มาตรฐาน" value={lab.criteria} />{lab.note && <span className="ca-criteria-note">หมายเหตุ: {lab.note}</span>}</div>
+        <div className="ca-line ca-criteria"><Field grow label="เกณฑ์มาตรฐาน" value={lab.criteria} />{notes.length > 0 && <div className="ca-criteria-notes">{notes.map((entry) => <span key={entry.no}>หมายเหตุ ตัวอย่างที่ {entry.no}: {entry.note}</span>)}</div>}</div>
         <div className="ca-sign ca-sign-lab"><span>ผู้วิเคราะห์/ผู้รายงาน</span><span className="ca-val" /><span>นักเคมี</span></div>
         <div className="ca-sign ca-sign-lab"><span>ผู้ทบทวนและอนุมัติ</span><span className="ca-val" /><span>หัวหน้าฝ่ายห้องปฏิบัติการเคมีวิเคราะห์</span></div>
       </div>

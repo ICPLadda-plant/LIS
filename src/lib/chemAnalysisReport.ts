@@ -41,6 +41,8 @@ export interface ChemReportSample {
   batchNo: string;
   productionDate: string;
   testRound: string;
+  /** หมายเหตุจากฝ่ายผลิต แสดงท้ายบรรทัดเกณฑ์มาตรฐานตามเลขช่องตัวอย่าง */
+  note: string;
 }
 
 export interface ChemReportSheet {
@@ -64,8 +66,6 @@ export interface ChemReportSheet {
     reportDate: string;
     samples: ChemReportSample[];
     criteria: string;
-    /** หมายเหตุจากฝ่ายผลิตของตัวอย่างในใบ (แสดงท้ายบรรทัดเกณฑ์มาตรฐาน) */
-    note: string;
     analystName: string;
     labHeadName: string;
   };
@@ -234,6 +234,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         batchNo: clean(page.sample.batchNo),
         productionDate: clean(page.sample.productionDate),
         testRound: String(testRound(petition, item)),
+        note: clean(productionItemNote(item.note)),
         criteria: unique(ai.map((row) => row.criteria)).join(" · "),
         outcome: itemOutcome(petition, item),
       };
@@ -266,9 +267,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         // เลขที่ตัวอย่างมาจาก sampleId เท่านั้น — ไม่ใช้เลขใบ L ที่ labReport ใช้ fallback
         sampleNo: unique(chunk.map(({ page }) => (page.sample.sampleId ? page.sample.sampleNo : ""))).join(", "),
         reportDate: clean(first.reportDate),
-        samples: samples.map(({ ai, sg, batchNo, productionDate, testRound: round }) => ({ ai, sg, batchNo, productionDate, testRound: round })),
+        samples: samples.map(({ ai, sg, batchNo, productionDate, testRound: round, note }) => ({ ai, sg, batchNo, productionDate, testRound: round, note })),
         criteria: unique(samples.map((sample) => sample.criteria)).join(" · "),
-        note: unique(chunk.map(({ item }) => productionItemNote(item.note))).join(" / "),
         analystName: clean(first.analystName),
         labHeadName: clean(first.labHeadName),
       },
