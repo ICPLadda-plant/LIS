@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 import { AlertTriangle, BellRing, CheckCircle2, ChevronDown, Copy, FileCheck2, FileDown, FilePlus2, Folder, Layers3, Mail, Pencil, Printer, Tags, Trash2, TrendingUp, Wrench, XCircle } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
@@ -750,13 +751,16 @@ export default function CoaCenterPage() {
   };
   const submit = useMutation({
     mutationFn: (id: string) => api.submitCoaDocument(id, { _user: actor }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      syncCoaDocument(updated);
       void invalidateCoaDocuments();
       setActiveTab("today");
       setActiveWorkflowStage("pendingApproval");
       setOpenAllYear(null);
       setSearch("");
+      toast.success("ส่ง COA ไปรออนุมัติแล้ว");
     },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "ส่ง COA ไม่สำเร็จ"),
   });
   const approve = useMutation({
     mutationFn: (id: string) => api.approveCoaDocument(id, { _user: actor }),

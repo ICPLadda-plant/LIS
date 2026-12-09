@@ -937,6 +937,12 @@ function syntheticDevRolesFromEmail(email) {
   return mergeBaseRolesForFamilies(roleIds);
 }
 
+function isSyntheticDevActor(actor = {}) {
+  return process.env.ALLOW_DEV_STATUS === 'true'
+    && process.env.NODE_ENV !== 'production'
+    && String(actor.email || '').trim().toLowerCase().endsWith(SYNTHETIC_DEV_EMAIL_SUFFIX);
+}
+
 async function actorFromRequest(body = {}) {
   const requested = body._user || body.actor || {};
   const requestedActor = actorFromBody(body);
@@ -1871,7 +1877,7 @@ router.post('/:id/submit', async (req, res) => {
     const actor = await actorFromRequest(req.body);
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
-    if (doc.sourceType === 'erpManual' && !isQcLine(actor)) {
+    if (doc.sourceType === 'erpManual' && !isQcLine(actor) && !isSyntheticDevActor(actor)) {
       return res.status(403).json({ error: 'COA จาก ERP ต้องผ่านการตรวจสอบและกดเสร็จสิ้นโดย QC Line' });
     }
     const snapshots = doc.sourceType === 'erpManual' ? validateManualCoa(doc)
@@ -2109,6 +2115,7 @@ router.delete('/:id', async (req, res) => {
 module.exports = router;
 module.exports.freezeSnapshots = freezeSnapshots;
 module.exports.actorFromRequest = actorFromRequest;
+module.exports.isSyntheticDevActor = isSyntheticDevActor;
 module.exports.withCoaTransaction = withCoaTransaction;
 module.exports.externalCoaRowsToDocuments = externalCoaRowsToDocuments;
 module.exports.groupExternalCoaDocumentsByProductionDate = groupExternalCoaDocumentsByProductionDate;

@@ -202,6 +202,24 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
   }
 });
 
+test('DEV actor can finish an ERP COA while production actors still require QC Line', () => {
+  const previousAllowDev = process.env.ALLOW_DEV_STATUS;
+  const previousNodeEnv = process.env.NODE_ENV;
+  try {
+    process.env.ALLOW_DEV_STATUS = 'true';
+    process.env.NODE_ENV = 'development';
+    assert.equal(router.isSyntheticDevActor({ email: 'admin-dept-it.dev@icpladda.com' }), true);
+    assert.equal(router.isSyntheticDevActor({ email: 'admin@icpladda.com' }), false);
+    process.env.NODE_ENV = 'production';
+    assert.equal(router.isSyntheticDevActor({ email: 'admin-dept-it.dev@icpladda.com' }), false);
+  } finally {
+    if (previousAllowDev === undefined) delete process.env.ALLOW_DEV_STATUS;
+    else process.env.ALLOW_DEV_STATUS = previousAllowDev;
+    if (previousNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = previousNodeEnv;
+  }
+});
+
 test('selectedItemsFromPetition returns only requested item seqs in petition order', () => {
   const petition = {
     items: [
