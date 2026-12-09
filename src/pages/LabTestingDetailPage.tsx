@@ -176,9 +176,16 @@ function aiCriteriaRange(commonName?: string) {
 
 const toNum = (value: unknown) => (hasValue(value) && Number.isFinite(Number(value)) ? Number(value) : null);
 
-function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null }) {
-  const value = (label: string) => values[substance ? `${label}::${substance}` : label];
+function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null, focusedKey = null }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null; focusedKey?: string | null }) {
+  const keyOf = (label: string) => (substance ? `${label}::${substance}` : label);
+  const value = (label: string) => values[keyOf(label)];
   const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
+  // กรอกซ้ำ 3 ครั้ง: ครบ 2 ค่าก็แปรผลได้ แต่ถ้ากำลังกรอกค่าที่ 3 (อีก 2 ช่องครบแล้ว) ให้รอจนออกจากช่อง
+  const twoOf = (labels: string[]) => {
+    const focused = labels.find((label) => keyOf(label) === focusedKey);
+    if (focused && labels.filter((label) => label !== focused).every((label) => hasValue(value(label)))) return false;
+    return labels.filter((label) => hasValue(value(label))).length >= 2;
+  };
   const ccs = calculateCcsFromValues(values, substance);
   const range = aiCriteriaRange(commonName);
   const aiPass = ai == null || !range ? undefined : ai >= range.low && ai <= range.high;
@@ -189,19 +196,19 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
   const check = (done: boolean, pass: boolean | undefined) => ({ done, pass: done ? pass : undefined });
   const steps = [
     { step: 1, label: 'Standard', detail: 'r ≥ 0.995', ...check(complete([STANDARD_NO_LABEL, CORRELATION_LABEL]), r == null ? undefined : r >= 0.995) },
-    { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(complete(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
+    { step: 2, label: 'Area Injection', detail: '%RSD ≤ 2', ...check(twoOf(['Area Inj.1', 'Area Inj.2', 'Area Inj.3']), areaRsd == null ? undefined : areaRsd <= 2) },
     { step: 3, label: 'CCS', detail: ccs.difference != null ? `Diff ${ccs.difference.toFixed(2)}%` : '|Diff| ≤ 10%', ...check(ccs.result !== '', ccs.result === 'Pass') },
     // Control Sample ไม่บังคับกรอก: ว่าง = ข้ามขั้นนี้ (ไม่ค้าง "รอกรอก")
     control[0] == null
       ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined }
       : { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
-    { step: 5, label: '% Sample %RSD', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
-    { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(complete(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
+    { step: 5, label: '%RSD of sample', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
+    { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
 
   return (
-    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm min-[1200px]:sticky min-[1200px]:top-4" aria-label={title}>
+    <aside className="rounded-lg border bg-card text-card-foreground shadow-sm min-[1200px]:sticky min-[1200px]:top-16" aria-label={title}>
       <div className="flex items-center justify-between border-b p-5">
         <h4 className="text-xl font-bold text-foreground">{title}</h4>
         <Badge className="text-sm" variant={completed === steps.length ? 'green-soft' : 'gray-soft'}>{completed}/{steps.length}</Badge>
@@ -479,7 +486,7 @@ function TestField({
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-h-10">
         <label className="text-sm font-medium text-foreground">
-          {field.label}
+          {field.label === '% Sample %RSD' ? '%RSD of sample' : field.label}
           {field.unit && <span className="text-muted-foreground font-normal ml-1">({field.unit})</span>}
           {field.required && !readOnly && <span className="text-red-500 ml-1">*</span>}
         </label>
@@ -686,6 +693,8 @@ export default function LabTestingDetailPage() {
   const [calculationVariant, setCalculationVariant] = useState<LabCalculationVariant | null>(null);
   const [chemReportOpen, setChemReportOpen] = useState(false);
   const [activeItemSeq, setActiveItemSeq] = useState<number | null>(null);
+  // ช่องที่กำลังกรอก — ให้สรุปผลรู้ว่ากำลังกรอกค่าที่ 3 อยู่
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
   // มือถือ: ลำดับ Sample ที่แสดงในใบคำนวณของแต่ละรายการ (ค่าที่กรอกยังอยู่ใน values เดิม)
   const [calcSampleIndex, setCalcSampleIndex] = useState<Record<number, number>>({});
   const pendingSample = pendingAdditionalSample(petition, 'lab');
@@ -1445,7 +1454,8 @@ export default function LabTestingDetailPage() {
   const sgPendingSlip = multiSlip ? labSgPendingItems(petition, activeSlipItems.map((it) => Number(it.seq))) : sgPendingAll;
   const sgPendingText = labSgPendingMessage(sgPendingAll);
   const calculationDisabled = calculationPages.length === 0 || sgPendingAll.length > 0;
-  const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
+  const canSubmitAll = isComplete && !multiSlip;
+  const canSaveSlip = multiSlip && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
     && activeSlipItems.every((item) => canEditItem(item) && matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
     && validate(activeSlipItems).length === 0;
 
@@ -1621,7 +1631,7 @@ export default function LabTestingDetailPage() {
   );
 
   return (
-    <AppLayout title={petition.petitionNo} splitList={<SplitPetitionList title="การทดสอบ Lab" basePath="/lab-testing" status="sampleSent,pendingReview,inProgress,success" labPending />}>
+    <AppLayout title={petition.petitionNo} mainClassName="p-4 sm:p-6 overflow-x-clip" splitList={<SplitPetitionList title="การทดสอบ Lab" basePath="/lab-testing" status="sampleSent,pendingReview,inProgress,success" labPending />}>
       <div className={`space-y-6 pb-20 ${flashClass}`}>
         {/* Header */}
         <PageHeader
@@ -1792,7 +1802,7 @@ export default function LabTestingDetailPage() {
           // รับทีละป้าย: ตัวอย่างที่ยังไม่สแกนรับป้าย Lab ยังกรอกผลไม่ได้
           const labelPending = isItemLabelPending(petition, item, 'lab');
           return (
-            <Card key={item.seq} className="overflow-hidden">
+            <Card key={item.seq} className="overflow-clip">
               <CardHeader className="bg-muted pb-3">
                 <CardTitle className="text-[28px] font-bold text-primary flex items-center gap-2 flex-wrap">
                   <span>รายการที่ {item.seq}: {displayDrugName(nameWithSamplePart(item.commonName || item.sampleName || '-', item.part))}</span>
@@ -2079,7 +2089,7 @@ export default function LabTestingDetailPage() {
                                 );
                               }
                               return (
-                                <div key={unit.key} className={aiGridClass(unit.field.label)}>
+                                <div key={unit.key} className={aiGridClass(unit.field.label)} onFocus={() => setFocusedKey(unit.key)} onBlur={() => setFocusedKey(null)}>
                                   <TestField
                                     field={effectiveField}
                                     item={item}
@@ -2319,7 +2329,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                       </div>
                                     {(() => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam), '', item.commonName);
-                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
+                                      return <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} />;
                                     })()}
                                     </div>
                                   );
@@ -2387,10 +2397,10 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                     })()
                                   )}
                                   </div>
-                                  <div className="space-y-4">
+                                  <div className="space-y-4 min-[1200px]:sticky min-[1200px]:top-16">
                                     {aiSubstances.map((substance) => {
                                       const calc = calculateAi(srcValues, aiDensity(srcValues, condCtx, substance.key, densityEntries, hasSgParam), substance.key, item.commonName);
-                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} />;
+                                      return <AiCalculationSummary key={substance.key} values={srcValues} substance={substance.key} title={substance.name} commonName={substance.raw} ai={calc.ai} areaRsd={calc.areaRsd} sampleRsd={calc.sampleRsd} focusedKey={focusedKey} />;
                                     })}
                                   </div>
                                 </div>
@@ -2825,15 +2835,15 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
               </Button>
               ) : (
               <Button
-                variant={isComplete || canSaveSlip ? 'primary' : 'outline'}
-                onClick={isComplete ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
+                variant={canSubmitAll || canSaveSlip ? 'primary' : 'outline'}
+                onClick={canSubmitAll ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
                 disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey
-                  || (isComplete && sgPendingAll.length > 0) || (!isComplete && canSaveSlip && sgPendingSlip.length > 0)}
-                title={(isComplete && sgPendingAll.length) || (!isComplete && canSaveSlip && sgPendingSlip.length) ? sgPendingText : undefined}
+                  || (canSubmitAll && sgPendingAll.length > 0) || (canSaveSlip && sgPendingSlip.length > 0)}
+                title={(canSubmitAll && sgPendingAll.length) || (canSaveSlip && sgPendingSlip.length) ? labSgPendingMessage(canSubmitAll ? sgPendingAll : sgPendingSlip) : undefined}
                 className="gap-2"
               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-                {(isComplete && sgPendingAll.length) || (!isComplete && canSaveSlip && sgPendingSlip.length) ? SG_PENDING_LABEL : isComplete || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : canSubmitAll || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+                {(canSubmitAll && sgPendingAll.length) || (canSaveSlip && sgPendingSlip.length) ? SG_PENDING_LABEL : canSubmitAll || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
               </Button>
               )}
               </>

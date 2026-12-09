@@ -23,6 +23,19 @@ function matchSubstanceKeyJS(name) {
   return first ? first.toLowerCase() : "";
 }
 
+// mirror of src/lib/substances.ts substanceNameMatches: ขีดกับช่องว่างถือว่าเหมือนกัน (ใช้เทียบเกณฑ์เท่านั้น)
+function substanceNameTokensJS(value) {
+  return String(value ?? "").toLowerCase().replace(/-/g, " ").split(/\s+/).filter(Boolean);
+}
+
+function substanceNameMatchesJS(standardName, rawSpec) {
+  const std = String(standardName ?? "").trim();
+  if (!std || std.includes("%")) return false;
+  const m = String(rawSpec ?? "").match(/^(.*?)\d+(?:\.\d+)?\s*%/);
+  const namePart = m ? m[1] : String(rawSpec ?? "").trim().split(/\s+/)[0] || "";
+  return substanceNameTokensJS(std).join(" ") === substanceNameTokensJS(namePart).join(" ");
+}
+
 function fullSubstanceKeyJS(value) {
   return String(value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -50,6 +63,7 @@ function productMatchKeyJS(value) {
   });
   text = text
     .replace(/(^|[^a-z0-9])w\/v(?=[^a-z0-9]|$)/g, "$1 ")
+    .replace(/-/g, " ")
     .replace(/(\d+\.\d*?)0+(?=\D|$)/g, "$1")
     .replace(/(\d)\.(?=\D|$)/g, "$1")
     .replace(/\s*%/g, "%")
@@ -159,8 +173,8 @@ function findSubstanceStandardJS(field, rawSpec, productType, category, allowSub
   if (!allowSubstanceFallback) return undefined;
   return pickBest(
     standards.filter((std) =>
-      matchSubstanceKeyJS(std.substance) === subKey &&
-      fullSubstanceKeyJS(std.substance) === matchSubstanceKeyJS(std.substance),
+      (matchSubstanceKeyJS(std.substance) === subKey && fullSubstanceKeyJS(std.substance) === matchSubstanceKeyJS(std.substance)) ||
+      substanceNameMatchesJS(std.substance, rawSpec),
     ),
   );
 }
@@ -192,7 +206,7 @@ function findLabelToleranceStandardJS(field, rawSpec, productType) {
     const wantsSubstance = substance.length > 0;
     const wantsPercent = std.labelPercent != null;
     const wantsProductType = stdProductTypes.length > 0;
-    if (wantsSubstance && matchSubstanceKeyJS(substance) !== subKey) continue;
+    if (wantsSubstance && matchSubstanceKeyJS(substance) !== matchSubstanceKeyJS(rawSpec) && !substanceNameMatchesJS(substance, rawSpec)) continue;
     if (wantsPercent && labelPercent !== std.labelPercent) continue;
     if (wantsProductType && (!wantedProductType || !stdProductTypes.includes(wantedProductType))) continue;
     const score = (wantsPercent ? 4 : 0) + (wantsProductType ? 2 : 0) + (wantsSubstance ? 1 : 0);
@@ -398,6 +412,7 @@ module.exports = {
   visibleSubstanceStandardJS,
   isSubstanceAbnormalJS,
   findLabelToleranceStandardJS,
+  substanceNameMatchesJS,
   resolveFieldStandardJS,
   resolveConditionalOutputJS,
 };

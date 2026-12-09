@@ -180,7 +180,7 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
     setPhase('loading');
     try {
       const found = await fetchPetitionByScannedCode(code);
-      const request = getScannedAdditionalSample(found, code, 'qc');
+      const request = getScannedAdditionalSample(found, rawCode, 'qc');
       if (request && !normalizeRoles(user).some((role) => ['admin', 'qc-head', 'qc-staff'].includes(role))) {
         throw new Error('คุณไม่มีสิทธิ์รับตัวอย่างฝั่ง QC');
       }

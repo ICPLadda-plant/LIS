@@ -87,8 +87,8 @@ import {
 } from "@/lib/parameterDisplay";
 import {
   formatClassificationOption,
-  getClassification,
   getCommonName,
+  getProductTypeWithDensityFallback,
   productTypeLabels,
 } from "@/lib/productClassification";
 import { generateParameter } from "@/lib/aiApi";
@@ -181,11 +181,7 @@ function getItemSubCategory(item: MasterItemRecord): string {
 }
 
 function getItemProductType(item: MasterItemRecord): string {
-  const source = PRODUCT_TYPE_SOURCE_KEYS
-    .map((k) => item[k])
-    .filter((v) => v !== undefined && v !== null && String(v).trim() !== "")
-    .join(" ");
-  return getClassification(source)?.group ?? "";
+  return getProductTypeWithDensityFallback(PRODUCT_TYPE_SOURCE_KEYS.map((k) => item[k]));
 }
 
 function getItemCategory(item: MasterItemRecord): string {

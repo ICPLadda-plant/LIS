@@ -58,6 +58,7 @@ test('mirror: split QC-only/Lab-only items of the same water sample need confirm
   assert.equal(itemNeedsSgConfirmation(qc, [qc]), true);
   assert.deepEqual(sgPairedLabItems(qc, [qc, lab]).map((i) => i.seq), [2]);
   assert.deepEqual(labSgPendingItems(petition({ items: [qc, lab] }), [2]).map((i) => i.seq), [2]);
+  assert.deepEqual(labSgPendingItems(petition({ items: [{ ...qc, sgConfirmedAt: new Date() }, lab] }), [2]), []);
   assert.equal(itemNeedsSgConfirmation(waterItem), true);
 });
 
@@ -97,4 +98,15 @@ test('withServerSgConfirmation strips client sgConfirmed* and keeps DB values by
   );
   assert.deepEqual(out, [{ seq: 1, note: 'x', sgConfirmedAt: 'real', sgConfirmedValue: '1.05' }, { seq: 2 }]);
   assert.deepEqual(withServerSgConfirmation([{ seq: 1, sgConfirmedAt: 'forged' }]), [{ seq: 1 }]);
+});
+
+test('density-name formulation fallback mirrors the frontend', () => {
+  const { formulationCodeFromDensityNames } = require('./sgConfirmation');
+  assert.equal(isWaterFormulationItem({ commonName: 'CYPERMETHRIN 25% W/V (LIVE STOCK)' }), true);
+  assert.equal(isWaterFormulationItem({ commonName: 'cypermethrin  25% w/v (live stock)' }), true);
+  assert.equal(isWaterFormulationItem({ commonName: 'ABAMECTIN 1.8% W/V' }), false);
+  assert.equal(isWaterFormulationItem({ commonName: 'CYPERMETHRIN 25% W/V (LIVE STOCK) SAND' }), false);
+  assert.equal(isWaterFormulationItem({ commonName: 'CYPERMETHRIN 25% W/V (LIVE STOCK)', formulation: 'WP' }), false);
+  assert.equal(formulationCodeFromDensityNames('X 1%', ['X 1% EC', 'X 1% WP']), '');
+  assert.equal(formulationCodeFromDensityNames('X 1%', ['X 1% EC']), 'EC');
 });

@@ -944,15 +944,26 @@ export default function QCTestingDetailPage() {
     return receivedQcItems.filter((other) => other.seq !== item.seq && slipKeyOf(other) === key);
   };
   // พารามิเตอร์ที่แสดง/ตรวจครบของรายการ: รายการรองในใบแสดงเฉพาะพารามิเตอร์ที่ฟอร์มหลักไม่มี
+  // ตัวอย่างกลุ่มน้ำ: ค่า ถพ. ต้องกรอก/ยืนยันแยกรายการ ไม่ใช้ฟอร์มร่วมของใบนำส่ง
+  // (แถวซ้ำที่ซ่อนไว้ ชื่อ+batch+ส่วน+labelGroup เดียวกัน ยังได้ค่าเดียวกัน)
+  const sgRowKey = (item: PetitionItem) => [item.sampleName ?? item.commonName ?? '', item.batchNo ?? '', item.part ?? '', item.labelGroup ?? '']
+    .map((v) => String(v).trim().toUpperCase()).join('|');
+  const isSgParamOf = (item: PetitionItem, param: ParameterItem) =>
+    itemNeedsSgConfirmation(item, petition.items) &&
+    (param.valueFields ?? []).some((f) => f.label === SG_VALUE_LABEL || f.label.startsWith(`${SG_VALUE_LABEL} —`));
+  const isPerItemSgParam = (item: PetitionItem, param: ParameterItem, other?: PetitionItem) =>
+    isSgParamOf(item, param) && (!other || sgRowKey(item) !== sgRowKey(other));
   const paramsFor = (item: PetitionItem): ParameterItem[] => {
     const primary = slipPrimaryOf(item);
     const matched = matchedParamsOf(item);
     if (!primary) return matched;
-    const shared = new Set(matchedParamsOf(primary).map((param) => param._id));
+    const shared = new Set(matchedParamsOf(primary).filter((param) => !isPerItemSgParam(primary, param, item) && !isPerItemSgParam(item, param, primary)).map((param) => param._id));
     return matched.filter((param) => !shared.has(param._id));
   };
   const sharedSiblingsFor = (item: PetitionItem, param: ParameterItem) =>
-    slipSiblingsOf(item).filter((sibling) => matchedParamsOf(sibling).some((candidate) => candidate._id === param._id));
+    slipSiblingsOf(item).filter((sibling) =>
+      !isPerItemSgParam(item, param, sibling) && !isPerItemSgParam(sibling, param, item) &&
+      matchedParamsOf(sibling).some((candidate) => candidate._id === param._id));
   const forSlipItems = (item: PetitionItem, param: ParameterItem, write: (target: PetitionItem) => void) => {
     write(item);
     sharedSiblingsFor(item, param).forEach(write);
@@ -1981,7 +1992,7 @@ export default function QCTestingDetailPage() {
                             confirmedTemperature={item.sgConfirmedTemperature}
                             disabled={['approved', 'rejected'].includes(petition.status) || submitting || additionalSampleOpen || loadedResultsKey !== resultsKey}
                             confirming={sgConfirmingSeq === item.seq}
-                            onConfirm={() => forSlipItems(item, param, (target) => { if (itemNeedsSgConfirmation(target, petition.items)) void handleConfirmSg(petition, target); })}
+                            onConfirm={() => void handleConfirmSg(petition, item)}
                           />
                         );
                       })()}

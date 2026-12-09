@@ -58,12 +58,21 @@ describe("column summaries", () => {
   it("AI: three verdict texts per substance joined by ·", () => {
     const ai = qcParam([
       row({ label: "%AI — ABAMECTIN", value: "1.82" }),
-      row({ label: "%AI — EMAMECTIN", value: "2.10", statusText: "ไม่ผ่านเกณฑ์ 25% ต่าง +0.1" }),
+      row({ label: "%AI — EMAMECTIN", value: "2.10", statusText: "ไม่ผ่านเกณฑ์ 25% ต่าง +0.1", toleranceDirection: "over" }),
+      row({ label: "%AI — Y", value: "1.40", statusText: "ไม่ผ่านเกณฑ์ 25% ต่าง -0.1", toleranceDirection: "under" }),
       row({ label: "%AI — X", value: "0.50", abnormal: true }),
     ], "%AI");
     expect(qcAiSummary([group([ai])])).toBe(
-      "1.82 และ batch ปกติ · 2.10 และ batch เกินหรือน้อยกว่าเกณฑ์ 25% · 0.50 batch ผิดปกติ",
+      "1.82 ปกติ · 2.10 เกินกว่าเกณฑ์ 25% · 1.40 น้อยกว่าเกณฑ์ 25% · 0.50 ผิดปกติ",
     );
+  });
+
+  it("AI: reads %AI with scope lab too, physical ignores it", () => {
+    const rows = [row({ label: "%AI - 2,4-D-BUTYL", value: "4.01" }), row({ label: "%AI - ANILOFOS", value: "1.65" })];
+    const lab = { ...qcParam(rows, "%AI"), scope: "lab" as const };
+    expect(qcAiSummary([group([lab])])).toBe(qcAiSummary([group([qcParam(rows, "%AI")])]));
+    expect(qcAiSummary([group([lab])])).toMatch(/^4\.01 .* 1\.65 /);
+    expect(physicalSummary([group([lab])])).toBeNull();
   });
 });
 

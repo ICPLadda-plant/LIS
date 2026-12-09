@@ -48,6 +48,7 @@ const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petiti
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
 const { nextLabReportNos, nextLabDailyRunNo } = require('../lib/labReportNumber');
 const User = require('../models/User');
+const { withHiddenPetitionsExcluded } = require('../lib/petitionResultVisibility');
 
 // คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
 const NOT_ADMIN_ONLY = { adminOnly: { $ne: true } };
@@ -428,7 +429,7 @@ router.get('/', async (req, res) => {
     if (idsRaw) {
       const ids = idsRaw.split(',').map((s) => s.trim()).filter((s) => mongoose.isValidObjectId(s));
       if (ids.length === 0) return res.json({ items: [], total: 0, page: 1, limit: 0 });
-      const docs = await Petition.find({ _id: { $in: ids }, ...(viewerAdmin ? {} : NOT_ADMIN_ONLY) }).sort({ createdAt: -1 });
+      const docs = await Petition.find(withHiddenPetitionsExcluded({ _id: { $in: ids }, ...(viewerAdmin ? {} : NOT_ADMIN_ONLY) })).sort({ createdAt: -1 });
       const items = docs.map((doc) => doc.toObject());
       return res.json({ items, total: items.length, page: 1, limit: items.length });
     }
@@ -481,7 +482,8 @@ router.get('/', async (req, res) => {
 
     // ?assignee=<ชื่อ> | __none__ → ตัวกรอง "คน" (ผู้รับผิดชอบ assignedTo.name) ทั้งชุดข้อมูล ไม่ใช่แค่หน้าที่โหลด
     // เป็นเงื่อนไข AND เพิ่ม — แคบลงจากสิทธิ์/ตัวกรองเดิมเท่านั้น ผู้ใช้ทั่วไปใส่ชื่อคนอื่นก็ไม่เห็นงานเพิ่ม
-    const listQ = withAssigneeFilter(q, req.query.assignee);
+    // ซ่อนผลใบนำส่งตามช่วงวันสร้าง (petitionResultVisibility) — จุดกรองร่วมจุดเดียว ทุกสถานะ ทุกตัวกรองด้านบน
+    const listQ = withHiddenPetitionsExcluded(withAssigneeFilter(q, req.query.assignee));
     // ?includeAssignees=true → รายชื่อผู้รับผิดชอบจากทั้งชุดที่ผู้ใช้เห็นได้ (ก่อนกรองคน) สำหรับ dropdown
     const assigneesPromise = req.query.includeAssignees === 'true' ? assigneeOptions(q) : Promise.resolve(undefined);
     const [docs, total, summaryTotal, statusCountRows, productionDepartmentRows, assignees] = await Promise.all([
@@ -498,9 +500,9 @@ router.get('/', async (req, res) => {
         // งานด่วน (priority = 1) ขึ้นก่อนเสมอ เพื่อไม่ให้ตกไปอยู่หน้าถัดไปของคิว
         : Petition.find(listQ).sort({ priority: -1, createdAt: -1 }).skip((page - 1) * limit).limit(limit),
       Petition.countDocuments(listQ),
-      Petition.countDocuments(withAssigneeFilter(summaryQ, req.query.assignee)),
+      Petition.countDocuments(withHiddenPetitionsExcluded(withAssigneeFilter(summaryQ, req.query.assignee))),
       Petition.aggregate([
-        { $match: withAssigneeFilter(summaryQ, req.query.assignee) },
+        { $match: withHiddenPetitionsExcluded(withAssigneeFilter(summaryQ, req.query.assignee)) },
         { $group: { _id: '$status', count: { $sum: 1 } } },
       ]),
       productionOnly
@@ -1036,7 +1038,7 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       doc.qcCompletedBy = actor;
       if (doc.qcReturnNote) { doc.qcRedoExplanation = redoExplanation; doc.qcReturnNote = undefined; }
     } else {
-      const sgPending = labSgPendingItems(doc);
+      const sgPending = labSgPendingItems(doc, labItems(doc).map((item) => Number(item.seq)));
       if (sgPending.length) return res.status(409).json({ error: { message: `${labSgPendingMessage(sgPending)} — QC ต้องยืนยันค่า ถพ. ก่อนบันทึกผล Lab`, code: 'SG_PENDING' } });
       if (doc.labReturnNote && !redoExplanation) {
         return badRequest(res, 'กรุณาอธิบายว่าทำใหม่อย่างไร (ถูกส่งกลับให้แก้)');
@@ -1782,7 +1784,7 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
       const push = { $push: { labelDeliveries: { $each: deliveryPlan.keys.map((key) => ({ key, sentAt: now, sentBy: actor, deliveredBy: deliveredBy?.name })) } } };
       const set = {};
       if (deliveredBy) set.deliveredBy = deliveredBy;
-      if (deliveryPlan.complete) { set.status = 'sampleSent'; set.sampleSentAt = now; }
+      if (deliveryPlan.complete) { set.status = 'sampleSent'; if (!before.sampleSentAt) set.sampleSentAt = now; }
       const doc = await Petition.findOneAndUpdate(versionGuard, { ...(Object.keys(set).length ? { $set: set } : {}), ...push, $inc: { __v: 1 } }, { new: true });
       if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
       logAudit(doc, {

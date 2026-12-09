@@ -1,6 +1,6 @@
 import type { ParameterItem, ParameterValueField, TimerUnit, SubstanceStandard, StandardCondition, StandardOperator, OptionOutput, LabelToleranceRule } from "./api";
 import type { QCTestResult } from "@/types/petition.types";
-import { parseSubstances, extractSubstanceName, matchSubstanceKey, substanceFieldKey, parseLabelPercent, productMatchKey } from "./substances";
+import { parseSubstances, extractSubstanceName, matchSubstanceKey, substanceFieldKey, parseLabelPercent, productMatchKey, substanceNameMatches } from "./substances";
 import { getClassification } from "./productClassification";
 import { getMasterItemRegulatoryTypes } from "./masterItemRegulatoryType";
 
@@ -235,8 +235,8 @@ function matchSubstanceStandard(
   if (!allowSubstanceFallback || !substanceKey) return undefined;
   return pickBest(
     standards.filter((std) =>
-      matchSubstanceKey(std.substance) === substanceKey &&
-      fullSubstanceKey(std.substance) === matchSubstanceKey(std.substance),
+      (matchSubstanceKey(std.substance) === substanceKey && fullSubstanceKey(std.substance) === matchSubstanceKey(std.substance)) ||
+      substanceNameMatches(std.substance, substanceName),
     ),
   );
 }
@@ -687,7 +687,6 @@ export function findLabelToleranceStandard(
   rawSpec: string,
   productType = "",
 ): LabelToleranceRule | undefined {
-  const substanceKey = matchSubstanceKey(rawSpec);
   const labelPercent = parseLabelPercent(rawSpec);
   const wantedProductType = productType.trim();
   let best: { std: LabelToleranceRule; score: number } | null = null;
@@ -699,7 +698,7 @@ export function findLabelToleranceStandard(
     const wantsPercent = std.labelPercent != null;
     const wantsProductType = stdProductTypes.length > 0;
 
-    if (wantsSubstance && matchSubstanceKey(substance) !== substanceKey) continue;
+    if (wantsSubstance && matchSubstanceKey(substance) !== matchSubstanceKey(rawSpec) && !substanceNameMatches(substance, rawSpec)) continue;
     if (wantsPercent && labelPercent !== std.labelPercent) continue;
     if (wantsProductType && (!wantedProductType || !stdProductTypes.includes(wantedProductType as "water" | "sand" | "powder"))) continue;
 

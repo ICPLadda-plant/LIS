@@ -223,6 +223,8 @@ describe("LabTestingDetailPage", () => {
     mockState.includeActivePetitionInWorklist = false;
     mockSaveQCResult.mockReset();
     mockSaveQCResult.mockResolvedValue({});
+    mockCompleteLabSlip.mockReset();
+    mockCompleteLabSlip.mockResolvedValue(fixtures.petition);
     mockCompletePetitionTrack.mockReset();
     mockCompletePetitionTrack.mockResolvedValue({
       ...fixtures.petition,
@@ -268,6 +270,34 @@ describe("LabTestingDetailPage", () => {
     const save = await screen.findByRole("button", { name: "บันทึก" });
     fireEvent.click(save);
     await waitFor(() => expect(mockCompleteLabSlip).toHaveBeenCalledWith("petition-1", "L174/69", [1], expect.any(String)));
+    expect(mockCompletePetitionTrack).not.toHaveBeenCalled();
+  });
+
+  it("บันทึกใบนำส่งปัจจุบันได้เมื่อกรอกครบทั้งคำร้อง แต่ใบอื่นยังรอยืนยันค่า ถพ.", async () => {
+    const base = { ...fixtures.petition.items[0], sendToLab: true, sendToQc: true, sgConfirmedAt: "2026-12-09T01:00:00.000Z" };
+    const petition = {
+      ...fixtures.petition,
+      dept: "production",
+      sampleLabelNumbers: { year: 2569, groups: [{ key: "A1|", lab: "L227" }, { key: "A2|", lab: "L228" }] },
+      labelReceipts: [{ key: "A1|", side: "lab" as const }, { key: "A2|", side: "lab" as const }],
+      items: [{ ...base, seq: 1, batchNo: "A1" }, { ...base, seq: 2, batchNo: "A2", sgConfirmedAt: undefined }],
+    } as Petition;
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition,
+      results: [
+        fixtures.results[0],
+        { ...fixtures.results[0], itemSeq: 2, values: { "%AI::abamectin": "1.8" } },
+      ],
+    };
+    mockCompleteLabSlip.mockResolvedValue({ ...petition, labCompletedSlips: [{ slip: "L227/69", itemSeqs: [1] }] });
+
+    render(<LabTestingDetailPage />);
+
+    const save = await screen.findByRole("button", { name: "บันทึก" });
+    await waitFor(() => expect(save).toBeEnabled());
+    fireEvent.click(save);
+    await waitFor(() => expect(mockCompleteLabSlip).toHaveBeenCalledWith("petition-1", "L227/69", [1], expect.any(String)));
     expect(mockCompletePetitionTrack).not.toHaveBeenCalled();
   });
 

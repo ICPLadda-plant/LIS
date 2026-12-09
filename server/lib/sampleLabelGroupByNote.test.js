@@ -96,3 +96,19 @@ test('สแกนเลขใบนำส่งเดิมที่แชร�
   const p = planLabelDelivery(petition, { label: 'L179/69' });
   assert.deepEqual(p.keys, ['26S-CMZ12+PPN27-015||#1', '26S-CMZ12+PPN27-015||#2']);
 });
+
+test('ส่งทีละใบ: sampleSentAt ถูกตั้งตอน Lab รับครบ ใบที่ยังไม่ส่งยังสแกนส่งได้ (P-2612-0031 P410)', () => {
+  const items = assignSampleLabelGroups([
+    { seq: 1, sampleName: 'X', batchNo: 'B-154', sendToQc: true, sendToLab: true },
+    { seq: 2, sampleName: 'X', batchNo: 'B-155', sendToQc: true, sendToLab: false },
+  ]);
+  const petition = {
+    status: 'sampleSent', sampleSentAt: new Date(), routeTargets: [], submittedBy: { department: 'Production' }, items,
+    sampleLabelNumbers: { year: 2569, groups: [{ key: 'B-154|', qc: 'P409', lab: 'L202' }, { key: 'B-155|', qc: 'P410' }] },
+    labelDeliveries: [{ key: 'B-154|', sentAt: new Date() }],
+  };
+  const p = planLabelDelivery(petition, { label: 'P410/69' });
+  assert.deepEqual(p.keys, ['B-155|']);
+  assert.equal(p.complete, true);
+  assert.equal(planLabelDelivery({ ...petition, labelDeliveries: [] }), null);
+});

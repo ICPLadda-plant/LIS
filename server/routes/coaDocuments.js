@@ -13,6 +13,7 @@ const Parameter = require('../models/Parameter');
 const User = require('../models/User');
 const Role = require('../models/Role');
 const { nextCoaNumber } = require('../lib/coaNumber');
+const { withHiddenPetitionsExcluded } = require('../lib/petitionResultVisibility');
 const { manualCoaSnapshots, validateManualCoa } = require('../lib/coaManual');
 const {
   aiToleranceCriteriaForCommonName,
@@ -1090,7 +1091,7 @@ function requestedCoaRowsFromPetition(petition, labRequests = [], coveredSeqs = 
 async function requestedCoaRows({ petitionNo } = {}) {
   const petitionFilter = { labApprovedAt: { $exists: true, $ne: null } };
   if (petitionNo) petitionFilter.petitionNo = new RegExp(escapeRegex(String(petitionNo).trim()), 'i');
-  const petitions = await Petition.find(petitionFilter)
+  const petitions = await Petition.find(withHiddenPetitionsExcluded(petitionFilter))
     .sort({ labApprovedAt: -1 })
     .lean();
   const petitionIds = petitions.map((petition) => petition._id);
@@ -1682,7 +1683,7 @@ router.get('/lab-ai-lookup', async (req, res) => {
 
 router.get('/eligible-petitions', async (_req, res) => {
   try {
-    const petitions = await Petition.find({ labApprovedAt: { $exists: true, $ne: null } })
+    const petitions = await Petition.find(withHiddenPetitionsExcluded({ labApprovedAt: { $exists: true, $ne: null } }))
       .sort({ labApprovedAt: -1 })
       .limit(100)
       .lean();

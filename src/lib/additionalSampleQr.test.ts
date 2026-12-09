@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Petition } from '@/types/petition.types';
-import { canPrintAdditionalSamples, extractScannedCode, getScannedAdditionalSample } from './additionalSampleQr';
+import { additionalSampleQrValue, canPrintAdditionalSamples, extractScannedCode, getScannedAdditionalSample } from './additionalSampleQr';
 
 const request = {
   _id: 'round-1', qrCode: 'LIS-EXTRA-11111111-1111-4111-8111-111111111111', side: 'qc',
@@ -8,22 +8,51 @@ const request = {
   requestedAt: '2026-09-19T01:00:00Z', requestedBy: { name: 'QC' },
 };
 const petition = {
-  _id: 'petition-1', submittedBy: { employeeId: 'EMP-1', name: 'Same name' },
+  _id: 'petition-1', petitionNo: 'P-2609-0001', submittedBy: { employeeId: 'EMP-1', name: 'Same name' },
   additionalSampleRequests: [request], scannedAdditionalSampleId: request._id,
   scannedAdditionalSampleCode: request.qrCode,
 } as Petition;
 
 describe('additional sample QR boundaries', () => {
-  it('keeps plain round code and prioritizes round codes over legacy petition IDs', () => {
+  it('keeps plain round code and uses round code when a legacy payload has no label', () => {
     expect(extractScannedCode(request.qrCode)).toBe(request.qrCode);
     expect(extractScannedCode(JSON.stringify({ id: petition._id, additionalSampleCode: request.qrCode }))).toBe(request.qrCode);
     expect(extractScannedCode('https://example.test/LIS/petition/old-id')).toBe('old-id');
+  });
+
+  it('uses the delivery label over a stale petition id', () => {
+    expect(extractScannedCode(JSON.stringify({ id: 'stale-petition', label: 'P451/69', itemSeq: 1 }))).toBe('P451/69');
+  });
+
+  it('creates additional-sample QR with the real label and required round compatibility fields', () => {
+    const payload = JSON.parse(additionalSampleQrValue({
+      ...petition,
+      sampleLabelNumbers: { year: 2569, qc: 'P451' },
+      items: [{ seq: 1, sampleName: 'Sample', sampleQuantity: 1 }],
+    } as Petition, request, 1));
+    expect(payload).toMatchObject({ label: 'P451/69', additionalSampleCode: request.qrCode, petitionNo: petition.petitionNo, itemSeq: 1 });
+    expect(payload).not.toHaveProperty('id');
+    expect(extractScannedCode(JSON.stringify({ ...payload, id: 'stale-petition' }))).toBe('P451/69');
+    expect(extractScannedCode(additionalSampleQrValue({
+      ...petition,
+      items: [{ seq: 1, sampleName: 'Sample', sampleQuantity: 1 }],
+    } as Petition, request, 1))).toBe(request.qrCode);
   });
 
   it('resolves only matching server round metadata', () => {
     expect(getScannedAdditionalSample(petition, request.qrCode, 'qc')).toEqual(request);
     expect(() => getScannedAdditionalSample({ ...petition, scannedAdditionalSampleCode: 'other' }, request.qrCode, 'qc')).toThrow(/ไม่ตรง/);
     expect(() => getScannedAdditionalSample({ ...petition, scannedAdditionalSampleId: undefined }, request.qrCode, 'qc')).toThrow(/ไม่ตรง/);
+  });
+
+  it('keeps additional-round identity when the printed QR looks up by delivery label', () => {
+    const printed = JSON.stringify({ label: 'P451/69', additionalSampleCode: request.qrCode, petitionNo: petition.petitionNo, itemSeq: 1 });
+    const lookedUpByLabel = { ...petition, scannedAdditionalSampleId: undefined, scannedAdditionalSampleCode: undefined };
+    expect(getScannedAdditionalSample(lookedUpByLabel, printed, 'qc')).toEqual(request);
+    expect(() => getScannedAdditionalSample({
+      ...lookedUpByLabel,
+      additionalSampleRequests: [{ ...request, status: 'received' }],
+    } as Petition, printed, 'qc')).toThrow('ตัวอย่างเพิ่มรอบนี้รับแล้ว ไม่สามารถรับซ้ำได้');
   });
 
   it('rejects wrong side, received rounds, and original QR while an extra round is pending', () => {

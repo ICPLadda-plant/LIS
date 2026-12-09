@@ -77,6 +77,7 @@ describe("sgConfirmation", () => {
     const lab = { ...waterItem, seq: 2, sendToLab: true, sendToQc: false };
     expect(labSgPendingItems(petition({ items: [qc, lab] }), [2]).map((i) => i.seq)).toEqual([2]);
     expect(labSgPendingItems(petition({ items: [qc, { ...lab, sgConfirmedAt: "x" }] }), [2])).toEqual([]);
+    expect(labSgPendingItems(petition({ items: [{ ...qc, sgConfirmedAt: "x" }, lab] }), [2])).toEqual([]);
   });
 
   it("sends water samples to Lab right away without waiting for the ถพ. value", () => {
@@ -103,3 +104,18 @@ describe("labSgPendingItems", () => {
     expect(labSgPendingMessage([waterItem])).toBe("รอยืนยันค่า ถพ.: CYPERMETHRIN 25% W/V EC (26S-CYP-001)");
   });
 });
+
+describe("density-name formulation fallback", () => {
+  it("uses the single matching full name from product-density-ranges", () => {
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK)" })).toBe(true);
+    expect(isWaterFormulationItem({ commonName: "cypermethrin  25% w/v (live stock)" })).toBe(true);
+    expect(isWaterFormulationItem({ commonName: "ABAMECTIN 1.8% W/V" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK) SAND" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK)", formulation: "WP" })).toBe(false);
+  });
+  it("ignores ambiguous matches", () => {
+    expect(formulationCodeFromDensityNames("X 1%", ["X 1% EC", "X 1% WP"])).toBe("");
+    expect(formulationCodeFromDensityNames("X 1%", ["X 1% EC"])).toBe("EC");
+  });
+});
+import { formulationCodeFromDensityNames } from "./productClassification";

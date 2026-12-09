@@ -1,7 +1,7 @@
 import type { ParameterApplyRule, ParameterItem, ParameterValueField } from '@/lib/api';
 import type { PetitionItem, Petition } from '@/types/petition.types';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab, shouldSendItemToQc } from '@/lib/petitionRouting';
-import { getClassification, getCommonName } from '@/lib/productClassification';
+import { formulationCodeFromDensityNames, getClassification, getCommonName } from '@/lib/productClassification';
 
 function extractItemNoPrefix(itemNo: string | undefined | null): string {
   const cleaned = String(itemNo ?? '').trim();
@@ -14,6 +14,7 @@ export function getItemProductType(item: PetitionItem): string {
   return (
     getClassification(item.sampleName)?.group ??
     getClassification(item.commonName)?.group ??
+    getClassification(formulationCodeFromDensityNames(item.commonName) || formulationCodeFromDensityNames(item.sampleName))?.group ??
     ''
   );
 }

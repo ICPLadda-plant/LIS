@@ -1,5 +1,5 @@
 import type { Petition, PetitionItem } from "@/types/petition.types";
-import { getClassification, getCommonName } from "./productClassification";
+import { getClassification, getCommonName, getCommonNameWithDensityFallback } from "./productClassification";
 import { isResearchAndDevelopmentPetition, requiresQcTrack, shouldSendItemToLab, shouldSendItemToQc } from "./petitionRouting";
 
 // mirror: server/lib/sgConfirmation.js — แก้กฎต้องแก้ทั้งสองฝั่ง
@@ -42,7 +42,7 @@ export function isWaterFormulationItem(item: Pick<SgItem, "commonName" | "formul
     const byFormulation = getClassification(formulation);
     if (byFormulation) return byFormulation.group === "water";
   }
-  const code = getCommonName(item.commonName);
+  const code = getCommonNameWithDensityFallback(item.commonName);
   return code ? getClassification(code)?.group === "water" : false;
 }
 
@@ -79,7 +79,8 @@ export function itemNeedsSgConfirmation(item: PairItem | null | undefined, items
 }
 
 export function itemAwaitingSgConfirmation(item: PairItem | null | undefined, items: PairItem[] = []): boolean {
-  return itemNeedsSgConfirmation(item, items) && !item?.sgConfirmedAt;
+  if (!itemNeedsSgConfirmation(item, items)) return false;
+  return !(item?.sgConfirmedAt || (item && sgSourceItem(item, items)?.sgConfirmedAt));
 }
 
 function labTrackStarted(petition: SgPetition): boolean {

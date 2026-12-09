@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import LabResultReportTemplate, { isAcetochlor50Page, isLabTestReportPage } from "./LabResultReportTemplate";
+import LabResultReportTemplate, { LAB_REPORT_CSS, isAcetochlor50Page, isLabTestReportPage } from "./LabResultReportTemplate";
 import type { LabReportPage } from "@/lib/labReport";
 
 const page: LabReportPage = {
@@ -33,6 +33,10 @@ const page: LabReportPage = {
 };
 
 describe("LabResultReportTemplate", () => {
+  it("allows the results flex area to shrink so the footer stays on the page", () => {
+    expect(LAB_REPORT_CSS).toContain(".lr-page > .lr-results { flex: 1; min-height: 0; }");
+  });
+
   it("prints End of Report at the page footer", () => {
     render(<LabResultReportTemplate pages={[page]} />);
 
@@ -42,7 +46,7 @@ describe("LabResultReportTemplate", () => {
   it("prints a dotted blank remark line when no remark is provided", () => {
     render(<LabResultReportTemplate pages={[page]} />);
 
-    expect(screen.getByText(/หมายเหตุ\s*:\s*\.{8,}/)).toBeInTheDocument();
+    expect(screen.getByText("หมายเหตุ :").nextElementSibling).toHaveClass("lr-remark-fill");
   });
 });
 

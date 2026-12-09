@@ -278,7 +278,8 @@ function labelNumber(label) {
 // - body.labelKeys = กลุ่มที่เลือก, body.label = เลขใบนำส่ง (L174/69), body.itemSeq = รายการจาก QR บนป้าย
 // - ไม่ระบุ (สแกน QR/เลขคำร้อง) = ส่งทุกใบที่ยังค้าง
 function planLabelDelivery(petition, body = {}) {
-  if (petition?.sampleSentAt) return null;
+  // sampleSentAt ถูกตั้งตอนฝั่งหนึ่งรับครบ ทั้งที่ใบอื่นยังไม่ส่ง (P-2612-0031 P410) → ส่งทีละใบแล้วดู labelDeliveries
+  if (petition?.sampleSentAt && !(petition.labelDeliveries ?? []).length) return null;
   const groups = deliveryLabelGroups(petition);
   if (!groups.length) return null;
   let keys;

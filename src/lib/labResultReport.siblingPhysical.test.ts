@@ -31,6 +31,12 @@ const labPage = (list: typeof items, results: QCTestResult[]) =>
     .find((page) => page.sample.condition !== undefined && list.find((it) => it.seq === 3) && page.rows.some((r) => /4\.10/.test(r.result)))!;
 
 describe('lab report สภาพตัวอย่าง ยืมกายภาพจากรายการ QC batch+ชื่อยาเดียวกัน', () => {
+  it('รายการเดียวส่งทั้ง QC และ Lab แสดงสภาพตัวอย่างที่บันทึกไว้', () => {
+    const sameItem = [{ ...items[0], sendToLab: true }];
+    const page = buildLabResultReportPages({ petition: petitionOf(sameItem), labRequests: [], parameters, qcResults: qcPhysical, groupMembership: new Map() })[0];
+    expect(page.sample.condition).toBe('เม็ดทราย ฟ้า');
+  });
+
   it('รายการ Lab อย่างเดียวได้ "เม็ดทราย ฟ้า" จากรายการ QC', () => {
     expect(labPage(items, qcPhysical).sample.condition).toBe('เม็ดทราย ฟ้า');
   });

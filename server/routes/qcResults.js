@@ -37,9 +37,20 @@ const {
   isSgParameter,
   itemNeedsSgConfirmation,
   readSgReading,
-  sameSampleItems,
+  sgPairedLabItems,
   sgReadingError,
 } = require('../lib/sgConfirmation');
+
+// ยืนยันค่า ถพ. แยกรายการ — ผูกเฉพาะคู่ QC-only ↔ Lab-only ของตัวอย่างเดียวกัน (ไม่รวมรายการบน/ล่างในใบเดียวกัน)
+// แถวซ้ำที่ซ่อน (ชื่อ+batch+ส่วน+labelGroup เดียวกัน) ยังได้ค่าเดียวกัน
+const sgRowKey = (item) => [item.sampleName ?? item.commonName ?? '', item.batchNo ?? '', item.part ?? '', item.labelGroup ?? '']
+  .map((v) => String(v).trim().toUpperCase()).join('|');
+function sgConfirmTargets(item, items) {
+  const source = items.find((other) => other !== item && sgPairedLabItems(other, items).includes(item));
+  const anchors = [item, ...(source ? [source] : []), ...sgPairedLabItems(item, items)];
+  const keys = new Set(anchors.map(sgRowKey));
+  return [...new Set([...anchors, ...items.filter((other) => keys.has(sgRowKey(other)))])];
+}
 const {
   computeAbnormalFlags,
   ensureRequestedIdsPresent,
@@ -777,8 +788,8 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
       : null;
     const wasAwaiting = isLabAwaitingSgConfirmation(petition.toObject());
     const confirmedAt = new Date();
-    // ทุกแถวของตัวอย่างเดียวกันต้องใช้สถานะเดียวกัน ไม่เช่นนั้น Lab ยังติด SG_PENDING
-    for (const target of sameSampleItems(item, petition.items)) {
+    // รายการนี้ + twin QC-only/Lab-only ต้องใช้สถานะเดียวกัน ไม่เช่นนั้น Lab ยังติด SG_PENDING
+    for (const target of sgConfirmTargets(item, petition.items)) {
       target.sgConfirmedAt = confirmedAt;
       target.sgConfirmedBy = actor;
       target.sgConfirmedValue = reading.value;
@@ -818,3 +829,4 @@ router.post("/sg-confirm", serializePetitionWrite(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.sgConfirmTargets = sgConfirmTargets;

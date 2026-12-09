@@ -137,7 +137,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
     setPhase('loading');
     try {
       const found = await fetchPetitionByScannedCode(code);
-      const request = getScannedAdditionalSample(found, code, 'lab');
+      const request = getScannedAdditionalSample(found, rawCode, 'lab');
       if (request && !normalizeRoles(user).some((role) => ['admin', 'lab-head', 'lab-analyze'].includes(role))) {
         throw new Error('คุณไม่มีสิทธิ์รับตัวอย่างฝั่ง LAB');
       }
