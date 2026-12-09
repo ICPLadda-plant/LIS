@@ -1445,7 +1445,8 @@ export default function LabTestingDetailPage() {
   const sgPendingSlip = multiSlip ? labSgPendingItems(petition, activeSlipItems.map((it) => Number(it.seq))) : sgPendingAll;
   const sgPendingText = labSgPendingMessage(sgPendingAll);
   const calculationDisabled = calculationPages.length === 0 || sgPendingAll.length > 0;
-  const canSaveSlip = multiSlip && !isComplete && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
+  const canSubmitAll = isComplete && !multiSlip;
+  const canSaveSlip = multiSlip && !petition.labCompletedAt && !!activeLabItem && !savedSlips.has(activeSlip)
     && activeSlipItems.every((item) => canEditItem(item) && matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((p) => p.scope === 'lab'))
     && validate(activeSlipItems).length === 0;
 
@@ -2825,15 +2826,15 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
               </Button>
               ) : (
               <Button
-                variant={isComplete || canSaveSlip ? 'primary' : 'outline'}
-                onClick={isComplete ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
+                variant={canSubmitAll || canSaveSlip ? 'primary' : 'outline'}
+                onClick={canSubmitAll ? handleSubmitResult : canSaveSlip ? handleSaveSlip : handleSaveDraft}
                 disabled={submitting || additionalSampleOpen || loadedResultsKey !== resultsKey
-                  || (isComplete && sgPendingAll.length > 0) || (!isComplete && canSaveSlip && sgPendingSlip.length > 0)}
-                title={(isComplete && sgPendingAll.length) || (!isComplete && canSaveSlip && sgPendingSlip.length) ? sgPendingText : undefined}
+                  || (canSubmitAll && sgPendingAll.length > 0) || (canSaveSlip && sgPendingSlip.length > 0)}
+                title={(canSubmitAll && sgPendingAll.length) || (canSaveSlip && sgPendingSlip.length) ? labSgPendingMessage(canSubmitAll ? sgPendingAll : sgPendingSlip) : undefined}
                 className="gap-2"
               >
-                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : isComplete || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
-                {(isComplete && sgPendingAll.length) || (!isComplete && canSaveSlip && sgPendingSlip.length) ? SG_PENDING_LABEL : isComplete || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
+                {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : canSubmitAll || canSaveSlip ? <Send className="h-4 w-4" /> : <Save className="h-4 w-4" />}
+                {(canSubmitAll && sgPendingAll.length) || (canSaveSlip && sgPendingSlip.length) ? SG_PENDING_LABEL : canSubmitAll || canSaveSlip ? 'บันทึก' : 'บันทึกแบบร่าง'}
               </Button>
               )}
               </>
