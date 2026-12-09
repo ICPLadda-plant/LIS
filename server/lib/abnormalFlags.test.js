@@ -125,3 +125,27 @@ describe('ensureRequestedIdsPresent', () => {
     expect(ensureRequestedIdsPresent(map, [])).toEqual(map);
   });
 });
+
+describe('substance standards: hyphen vs space (mirror)', () => {
+  const { visibleSubstanceStandardJS, findLabelToleranceStandardJS, substanceNameMatchesJS } = require('./abnormalFlags');
+  const field = (substance) => ({ label: 'ค่าถพ.', type: 'float', substanceMode: true, substanceStandards: [
+    { substance, operator: 'between', value: 1.05, value2: 1.08 },
+    { substance: '2,4-D', operator: 'between', value: 1.2, value2: 1.25 },
+  ] });
+  it('matches both directions without cross-matching', () => {
+    expect(visibleSubstanceStandardJS(field('GLUFOSINATE AMMONIUM'), 'GLUFOSINATE-AMMONIUM 15% SL', true)?.value).toBe(1.05);
+    expect(visibleSubstanceStandardJS(field('GLUFOSINATE-AMMONIUM'), 'GLUFOSINATE AMMONIUM 15% SL', true)?.value).toBe(1.05);
+    expect(visibleSubstanceStandardJS(field('GLUFOSINATE AMMONIUM'), '2,4-D AMINE 84% SL', true)?.value).toBe(1.2);
+    expect(visibleSubstanceStandardJS(field('GLUFOSINATE AMMONIUM'), 'GLUFOSINATE 15% SL', true)).toBeUndefined();
+    expect(substanceNameMatchesJS('GLUFOSINATE AMMONIUM', 'GLYPHOSATE 48% SL')).toBe(false);
+    const lt = { labelToleranceStandards: [{ substance: 'GLUFOSINATE AMMONIUM', autoPct: 2.5 }] };
+    expect(findLabelToleranceStandardJS(lt, 'GLUFOSINATE-AMMONIUM 15% SL', '')?.autoPct).toBe(2.5);
+  });
+  it('flags abnormal density for a hyphenated item against a spaced standard', () => {
+    const params = [{ _id: 'sg', valueFields: [field('GLUFOSINATE AMMONIUM')] }];
+    const pet = { _id: 'p1', dept: 'fg', items: [{ seq: 1, commonName: 'GLUFOSINATE-AMMONIUM 15% SL' }] };
+    const doc = (v) => [{ petitionId: 'p1', parameterId: 'sg', itemSeq: 1, commonName: 'GLUFOSINATE-AMMONIUM 15% SL', values: { 'ค่าถพ.::glufosinate-ammonium': v } }];
+    expect(computeAbnormalFlags({ docs: doc(1.066), params, petitions: [pet] })).toEqual({ p1: false });
+    expect(computeAbnormalFlags({ docs: doc(1.2), params, petitions: [pet] })).toEqual({ p1: true });
+  });
+});

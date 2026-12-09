@@ -27,6 +27,7 @@ import {
 import type { ParameterItem, ParameterValueField, OptionOutput } from "./api";
 import type { QCTestResult } from "@/types/petition.types";
 import type { ConditionContext } from "./parameterValidation";
+import { productMatchKey } from "./substances";
 
 const makeField = (overrides: Partial<ParameterValueField>): ParameterValueField => ({
   label: "test",
@@ -1350,5 +1351,46 @@ describe("countAbnormalInResults — labelTolerance", () => {
     expect(countAbnormalInResults(pass, [rangeParam])).toBe(0);
     expect(countAbnormalInResults(review, [rangeParam])).toBe(1);
     expect(countAbnormalInResults(fail, [rangeParam])).toBe(1);
+  });
+});
+
+describe("substance standards: hyphen vs space (GLUFOSINATE-AMMONIUM)", () => {
+  const sg = (substance: string): ParameterValueField => ({
+    label: "ค่าถพ.", type: "float", unit: "g/cm3", substanceMode: true,
+    substanceStandards: [
+      { substance, operator: "between", value: 1.05, value2: 1.08 },
+      { substance: "GLYPHOSATE", operator: "between", value: 1.15, value2: 1.2 },
+      { substance: "2,4-D", operator: "between", value: 1.2, value2: 1.25 },
+    ],
+  });
+  it("matches both directions and keeps the stored value key", () => {
+    for (const [std, item] of [["GLUFOSINATE AMMONIUM", "GLUFOSINATE-AMMONIUM 15% SL"], ["GLUFOSINATE-AMMONIUM", "GLUFOSINATE AMMONIUM 15% SL"]]) {
+      const [unit] = expandFieldForItem(sg(std), item);
+      expect(unit.field.standardValue).toBe(1.05);
+      expect(unit.field.standardValue2).toBe(1.08);
+      expect(isFieldAbnormal(unit.field, 1.066)).toBe(false);
+      expect(isFieldAbnormal(unit.field, 1.1)).toBe(true);
+    }
+    expect(expandFieldForItem(sg("GLUFOSINATE AMMONIUM"), "GLUFOSINATE-AMMONIUM 15% SL")[0].key).toBe("ค่าถพ.::glufosinate-ammonium");
+    expect(expandFieldForItem(sg("X"), "GLYPHOSATE 48% SL")[0].key).toBe("ค่าถพ.::glyphosate");
+  });
+  it("does not cross-match other substances", () => {
+    expect(findSubstanceStandard(sg("GLUFOSINATE AMMONIUM"), "2,4-D AMINE 84% SL")?.value).toBe(1.2);
+    expect(findSubstanceStandard(sg("GLUFOSINATE AMMONIUM"), "GLUFOSINATE 15% SL")).toBeUndefined();
+    expect(findSubstanceStandard(sg("GLUFOSINATE AMMONIUM"), "GLUFOSINATE-AMMONIUM-P 15% SL")).toBeUndefined();
+    expect(findSubstanceStandard(sg("GLUFOSINATE AMMONIUM"), "GLYPHOSATE 48% SL")?.value).toBe(1.15);
+  });
+  it("matches %AI label tolerance standards with hyphen vs space", () => {
+    const lt = (substance: string): ParameterValueField => ({
+      label: "%w/v", type: "number", unit: "%", labelToleranceMode: true,
+      labelToleranceStandards: [{ substance, autoPct: 2.5, headPct: 5 }],
+    });
+    expect(expandFieldForItem(lt("GLUFOSINATE AMMONIUM"), "GLUFOSINATE-AMMONIUM 15% SL")[0].labelTolerance?.std?.autoPct).toBe(2.5);
+    expect(expandFieldForItem(lt("GLUFOSINATE-AMMONIUM"), "GLUFOSINATE AMMONIUM 15% SL")[0].labelTolerance?.std?.autoPct).toBe(2.5);
+    expect(expandFieldForItem(lt("2,4-D"), "2,4-D AMINE 84% SL")[0].labelTolerance?.std?.autoPct).toBe(2.5);
+    expect(expandFieldForItem(lt("GLUFOSINATE AMMONIUM"), "GLYPHOSATE 48% SL")[0].labelTolerance?.std).toBeUndefined();
+  });
+  it("whole-product key ignores hyphen vs space", () => {
+    expect(productMatchKey("GLUFOSINATE-AMMONIUM 15% SL")).toBe(productMatchKey("GLUFOSINATE AMMONIUM 15% SL"));
   });
 });
