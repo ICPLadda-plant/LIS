@@ -1784,7 +1784,7 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
       const push = { $push: { labelDeliveries: { $each: deliveryPlan.keys.map((key) => ({ key, sentAt: now, sentBy: actor, deliveredBy: deliveredBy?.name })) } } };
       const set = {};
       if (deliveredBy) set.deliveredBy = deliveredBy;
-      if (deliveryPlan.complete) { set.status = 'sampleSent'; set.sampleSentAt = now; }
+      if (deliveryPlan.complete) { set.status = 'sampleSent'; if (!before.sampleSentAt) set.sampleSentAt = now; }
       const doc = await Petition.findOneAndUpdate(versionGuard, { ...(Object.keys(set).length ? { $set: set } : {}), ...push, $inc: { __v: 1 } }, { new: true });
       if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
       logAudit(doc, {
