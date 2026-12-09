@@ -73,7 +73,7 @@ import {
 } from '@/types/petition.types';
 import { Button } from '@/components/ui/button';
 import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
-import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationFields, isPaclobutrazolPage, type LabCalculationVariant } from '@/components/petition/LabCalculationForm';
+import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationData, hasCalculationFields, isPaclobutrazolPage, type LabCalculationVariant } from '@/components/petition/LabCalculationForm';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { buildApprovalGroups } from '@/lib/qcApprovalRows';
 import { buildLabReportPages } from '@/lib/labReport';
@@ -1192,7 +1192,7 @@ export default function LabTestingDetailPage() {
   const isFullAccess = userRoles.some((r) => FULL_ACCESS_ROLES.has(r));
   const canEditAllItems = userRoles.includes('admin');
   const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
-  const calculationPages = buildLabCalculationPages(
+  const calculationFieldPages = buildLabCalculationPages(
     petition,
     buildLabReportPages(petition, [], calculationGroups),
     calculationGroups,
@@ -1204,6 +1204,9 @@ export default function LabTestingDetailPage() {
           return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
         },
   ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
+  // ซ่อนตัวอย่างที่ยังไม่ได้กรอกผล; ถ้ายังไม่มีตัวไหนกรอกเลย ให้พิมพ์ฟอร์มเปล่าได้
+  const calculatedPages = calculationFieldPages.filter(hasCalculationData);
+  const calculationPages = calculatedPages.length > 0 ? calculatedPages : calculationFieldPages;
   const hasLabOwnedParams = paramsLoaded && labItems.some((item) =>
     matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((param) => param.scope === 'lab'),
   );
