@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
 import type { LabReportPage } from "@/lib/labReport";
 import { buildChemAnalysisSheets, canPrintChemAnalysisReport, sheetSentAt } from "./chemAnalysisReport";
+import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 function page(batchNo: string, ai: string): LabReportPage {
   return {
@@ -109,6 +110,17 @@ describe("buildChemAnalysisSheets", () => {
     } as unknown as Petition;
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1")]);
     expect(sheet.customer.sentTime).toBe("09.45 น.");
+  });
+
+  it("หลายตัวอย่างรับคนละเวลา: แสดงเวลาส่งครบทุกตัวอย่าง", () => {
+    const base = petition(2);
+    const p = {
+      ...base,
+      labReceivedAt: "2026-11-02T08:34:00",
+      labelReceipts: base.items.map((item, i) => ({ key: sampleLabelGroupKey(item), side: "lab", receivedAt: i ? "2026-11-02T10:05:00" : "2026-11-02T08:34:00" })),
+    } as unknown as Petition;
+    const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1"), page("B2", "35.2")]);
+    expect(sheet.customer.sentTime).toBe("08.34, 10.05 น.");
   });
 });
 

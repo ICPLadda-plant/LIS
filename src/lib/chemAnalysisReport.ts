@@ -187,7 +187,16 @@ function timeOf(iso?: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return `${String(date.getHours()).padStart(2, "0")}.${String(date.getMinutes()).padStart(2, "0")} น.`;
+  return `${String(date.getHours()).padStart(2, "0")}.${String(date.getMinutes()).padStart(2, "0")}`;
+}
+
+// เวลาส่งของแต่ละตัวอย่าง = เวลา Lab รับป้ายนั้น ถ้าไม่มีใช้เวลา Lab รับของคำร้อง
+function sheetSentTimes(petition: Petition, items: PetitionItem[]): string {
+  const times = unique(items.map((item) => timeOf(
+    petition.labelReceipts?.find((r) => r.side === "lab" && r.key === sampleLabelGroupKey(item))?.receivedAt
+      || labReceivedAt(petition),
+  ))).sort();
+  return times.length ? `${times.join(", ")} น.` : "";
 }
 
 /**
@@ -239,7 +248,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         sampleCount: String(chunk.length),
         submissionNo: unique(chunk.map(({ page }) => page.sample.submissionNo)).join(", "),
         sentDate: buddhistDate(sheetSentAt(petition, chunk.map(({ item }) => item))),
-        sentTime: timeOf(labReceivedAt(petition)),
+        sentTime: sheetSentTimes(petition, chunk.map(({ item }) => item)),
         importDate: petition.dept === "rm" ? buddhistDate(petition.receivedAt) : "",
         batchNo: petition.dept === "rm" ? unique(samples.map((sample) => sample.batchNo)).join(", ") : "",
         testRound: petition.dept === "rm" ? unique(samples.map((sample) => sample.testRound)).join(", ") : "",
