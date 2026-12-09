@@ -153,7 +153,8 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     CoaDocument.findById = () => ({ then: (resolve) => resolve(document), lean: async () => document });
     const body = { externalRequestId: 'external-coa-request-SO-1-10000',
       sample: { sampleName: 'Trade', commonName: 'Chemical', batchNo: 'B1', productionDate: '2026-10-01' },
-      results: [{ testItem: 'Appearance', criteria: 'Clear', result: 'Conform' }], _user: { email: 'qc@example.com' } };
+      results: [{ testItem: 'Appearance', criteria: 'Clear', result: 'Conform' }],
+      autoAssignNumber: true, _user: { email: 'qc@example.com' } };
     const missing = await invoke('/erp-manual', 'post', { body: { ...body, externalRequestId: 'missing' } });
     assert.equal(missing.statusCode, 404);
     const invalid = await invoke('/erp-manual', 'post', { body: { ...body, results: [] } });
@@ -164,6 +165,7 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     assert.equal(document.petitionId, undefined);
     assert.equal(document.sourceType, 'erpManual');
     assert.equal(document.status, 'draft');
+    assert.equal(document.coaNo, undefined);
     const edited = await invoke('/:id', 'patch', { params: { id: document._id }, body: {
       ...body, results: [{ testItem: 'Appearance', criteria: 'Amber liquid', result: 'Conform', method: 'Visual' }],
     } });
@@ -2437,7 +2439,44 @@ test('real-time Lab AI lookup uses the previous batch for liquid coverage', asyn
   }
 });
 
-test('real-time Lab AI lookup uses the nearest same-product batch for liquid coverage', async () => {
+test('real-time Lab AI lookup prefers an approved exact LIS batch over a previous legacy batch', async () => {
+  const originals = {
+    petitionFind: Petition.find,
+    legacyFind: LegacyLabResult.find,
+    qcFind: QCTestResult.find,
+  };
+  const commonName = 'FENOBUCARB 50% EC';
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [{
+      _id: 'petition-exact', petitionNo: 'P-EXACT', labApprovedAt: '2026-10-09T00:00:00.000Z',
+      items: [{ seq: 1, sampleName: 'Product A', commonName, batchNo: '143' }],
+    }] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [{
+      _id: 'legacy-previous', sample_name: commonName, batch_no: '142',
+      production_date: '08/10/2569', test_date: '08/10/2569',
+      tests: [{ test_name: 'Fenobucarb', result: '49.10 %W/V', criteria: '47.50-52.50' }],
+    }] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [{
+      petitionId: 'petition-exact', itemSeq: 1, parameterName: '%AI',
+      values: { '%AI::fenobucarb': '50.12' }, updatedAt: '2026-10-09T00:00:00.000Z',
+    }] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '143', commonName, sampleName: 'Product A' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai.result, '50.12%');
+    assert.equal(res.body.match.batchNo, '143');
+    assert.equal(res.body.match.matchKind, 'exact');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
+test('real-time Lab AI lookup never uses a future same-product batch', async () => {
   const originals = {
     petitionFind: Petition.find,
     legacyFind: LegacyLabResult.find,
@@ -2460,9 +2499,8 @@ test('real-time Lab AI lookup uses the nearest same-product batch for liquid cov
     });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.ai.result, '50.12%');
-    assert.equal(res.body.match.batchNo, '030');
-    assert.equal(res.body.match.matchKind, 'sample');
+    assert.equal(res.body.ai, null);
+    assert.equal(res.body.match, null);
   } finally {
     Petition.find = originals.petitionFind;
     LegacyLabResult.find = originals.legacyFind;

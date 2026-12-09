@@ -553,7 +553,7 @@ function findLatestAiLabItems(petitions, sample) {
   if (!commonName) return { best: null, candidates: [] };
   const candidates = [];
   for (const petition of petitions || []) {
-    if (petition?.status === 'rejected' || isExcludedResultSubmitter(petition?.submittedBy?.name)) continue;
+    if (petition?.status === 'rejected' || (!petition?.labApprovedAt && !petition?.approvedAt) || isExcludedResultSubmitter(petition?.submittedBy?.name)) continue;
     const eligibleItems = (petition.items || []).filter((item) => (
       normalizeText(item.commonName) === commonName
       && !isAfterDryingLabItem(item)

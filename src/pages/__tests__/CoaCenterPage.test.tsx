@@ -559,7 +559,7 @@ describe("CoaCenterPage", () => {
     expect(screen.getByLabelText("Lot No.")).toHaveValue("26S-PCB25-480-091069");
   });
 
-  it("creates numbered ERP drafts by shipment date for QC review", async () => {
+  it("creates unnumbered ERP drafts by shipment date for QC review", async () => {
     const request = (id: string, shipmentDate: string, batchNo: string) => ({
       _id: id, coaNo: null, coaYear: 2026, revision: 0, status: "requested" as const,
       petitionId: id, petitionNoSnapshot: id, selectedItemSeqs: [10000],
@@ -599,7 +599,7 @@ describe("CoaCenterPage", () => {
     await waitFor(() => expect(api.createErpManualCoaDocument).toHaveBeenCalledTimes(2));
     expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.map(([body]) => body.externalRequestId))
       .toEqual(["first", "later"]);
-    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.every(([body]) => body.autoAssignNumber === true)).toBe(true);
+    expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.every(([body]) => !("autoAssignNumber" in body))).toBe(true);
     expect(api.submitCoaDocument).not.toHaveBeenCalled();
     expect(api.approveCoaDocument).not.toHaveBeenCalled();
   });

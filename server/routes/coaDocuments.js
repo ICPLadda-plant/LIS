@@ -285,8 +285,8 @@ async function latestAiLabData(petitions, sample) {
   const commonName = manualText(sample?.commonName);
   const selection = findLatestAiLabItems(petitions, sample);
   const hasBatch = Boolean(manualText(sample?.batchNo || sample?.lotNo));
-  const allowCoverage = ['grWpSp', 'liquid'].includes(formKindForCommonName(commonName));
-  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact' || (allowCoverage && ['previous', 'sample'].includes(candidate.matchKind)));
+  const allowPreviousBatch = ['grWpSp', 'liquid'].includes(formKindForCommonName(commonName));
+  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous'));
   const candidates = (hasBatch ? batchCandidates : selection.candidates).slice(0, 100);
   if (candidates.length) {
     const petitionIds = [...new Set(candidates.map((candidate) => String(candidate.petition._id)))];
@@ -1323,10 +1323,8 @@ router.post('/erp-manual', async (req, res) => {
     const source = requests.find((row) => row._id === baseExternalRequestId(req.body.externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
     const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
-    const number = req.body.autoAssignNumber === true ? await nextCoaNumber() : {};
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
-        ...number,
         sourceType: 'erpManual', externalRequestId: req.body.externalRequestId,
         externalCoaRequest: source.externalCoaRequest,
         petitionNoSnapshot: source.petitionNoSnapshot,
@@ -1641,10 +1639,14 @@ router.get('/lab-ai-lookup', async (req, res) => {
       requireAi: true, allowPreviousBatch: true,
     });
     const legacyResultData = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
-    const resultData = legacyResultData.ai ? legacyResultData : lab.resultData;
+    const legacyMatchKind = legacyMatch?.matchKind === 'exactBatch' ? 'exact' : legacyMatch ? 'previous' : null;
+    const labMatchRank = aiCandidateMatchRank(lab.best || {});
+    const legacyMatchRank = aiCandidateMatchRank({ matchKind: legacyMatchKind });
+    const useLegacy = Boolean(legacyResultData.ai && legacyMatchRank > labMatchRank);
+    const resultData = useLegacy ? legacyResultData : lab.resultData;
     const ai = resultData.rows.find((row) => isAiContentTestItem(row.testItem)) || null;
     if (!ai) return res.json({ batchNo, commonName, ai: null, analysisDate: '', match: null });
-    const match = legacyResultData.ai ? {
+    const match = useLegacy ? {
       petitionId: `legacy:${legacyMatch?.row?._id || ''}`,
       petitionNo: 'ผล Lab เดิม',
       itemSeq: 1,

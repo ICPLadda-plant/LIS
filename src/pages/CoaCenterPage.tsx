@@ -356,7 +356,6 @@ function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
             externalRequestId: request._id,
             samples: data.map((entry) => entry.sample),
             results: data.flatMap((entry) => entry.results),
-            autoAssignNumber: true,
             remark: "สร้างอัตโนมัติจากข้อมูล ERP, Stock และผลวิเคราะห์ LIS ที่ครบถ้วน",
             _user: actor,
           });
