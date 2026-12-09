@@ -35,13 +35,13 @@ describe('additional sample printing and history', () => {
     expect(screen.getByText('2')).toBeInTheDocument();
     expect(screen.getByText('ตัวอย่างไม่พอ')).toBeInTheDocument();
     expect(screen.getByText(/QC.*รอบ 1/)).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'QR ' + request.qrCode })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: new RegExp(request.qrCode) })).toBeInTheDocument();
     rerender(<AdditionalSamplePrintTemplate petition={petition} request={request} />);
-    expect(screen.getByRole('img', { name: 'QR ' + request.qrCode })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: new RegExp(request.qrCode) })).toBeInTheDocument();
     const next = { ...request, _id: 'round-2', qrCode: 'LIS-EXTRA-22222222-2222-4222-8222-222222222222' };
     rerender(<AdditionalSamplePrintTemplate petition={{ ...petition, additionalSampleRequests: [request, next] }} request={next} />);
-    expect(screen.getByRole('img', { name: 'QR ' + next.qrCode })).toBeInTheDocument();
-    expect(screen.queryByRole('img', { name: 'QR ' + request.qrCode })).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: new RegExp(next.qrCode) })).toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: new RegExp(request.qrCode) })).not.toBeInTheDocument();
     expect(JSON.stringify(petition)).toBe(original);
   });
 
@@ -49,14 +49,14 @@ describe('additional sample printing and history', () => {
     const weightedRequest = { ...request, items: [{ itemSeq: 2, quantity: 2, weights: [100, 500] }] };
     const { container, rerender } = render(<SampleLabelPrintTemplate petition={petition} additionalSampleRequest={weightedRequest} />);
     expect(container.querySelectorAll('.label-card')).toHaveLength(2);
-    expect(screen.getAllByRole('img', { name: 'QR ' + request.qrCode })).toHaveLength(2);
+    expect(screen.getAllByRole('img', { name: new RegExp(request.qrCode) })).toHaveLength(2);
     expect(screen.getByText('100 g')).toBeInTheDocument();
     expect(screen.getByText('500 g')).toBeInTheDocument();
     expect(screen.queryByText(/ชุดที่/)).not.toBeInTheDocument();
     expect(screen.queryByText('Original item')).not.toBeInTheDocument();
     rerender(<SampleLabelPrintTemplate petition={petition} />);
     expect(container.querySelectorAll('.label-card')).toHaveLength(9);
-    expect(screen.queryByRole('img', { name: 'QR ' + request.qrCode })).not.toBeInTheDocument();
+    expect(screen.queryByRole('img', { name: new RegExp(request.qrCode) })).not.toBeInTheDocument();
   });
 
   it('prints one legacy label when old quantity stores weight 500', () => {
@@ -96,7 +96,7 @@ describe('additional sample printing and history', () => {
     expect(screen.queryByRole('button', { name: 'พิมพ์ใบนำส่งตัวอย่างเพิ่ม' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'พิมพ์ฉลากตัวอย่างเพิ่ม' }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByRole('img', { name: 'QR ' + request.qrCode })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: new RegExp(request.qrCode) })).toBeInTheDocument();
   });
 
   it('same display name never grants print actions; QC staff can read value snapshots without standards', () => {
@@ -106,7 +106,7 @@ describe('additional sample printing and history', () => {
     expect(screen.queryByRole('button', { name: 'พิมพ์ฉลากตัวอย่างเพิ่ม' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('ผลก่อนขอเพิ่ม (สำเนา)'));
     expect(screen.getAllByText('pH')).toHaveLength(2);
-    expect(screen.getByText('15')).toBeInTheDocument();
+    expect(screen.getByText('15.00')).toBeInTheDocument();
     expect(screen.queryByText(/เกณฑ์มาตรฐาน/)).not.toBeInTheDocument();
   });
 });
