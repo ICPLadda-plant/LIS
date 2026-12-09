@@ -1,3 +1,5 @@
+import densityRanges from "../../server/data/product-density-ranges.json";
+
 export const classificationTypes = [
   { key: "sg", code: "SG", label: "Sand granule (SG)", group: "sand" },
   { key: "ulv", code: "ULV", label: "น้ำ (ยูแอลวี)", group: "water" },
@@ -122,3 +124,27 @@ export function getCommonName(value: unknown): string {
 
   return "";
 }
+
+const compactName = (value: unknown) => String(value ?? "").toUpperCase().replace(/\s+/g, "");
+
+// mirror: server/lib/sgConfirmation.js formulationCodeFromDensityNames
+// ชื่อที่ไม่มีรหัสสูตรผสม (เช่น "CYPERMETHRIN 25% W/V (LIVE STOCK)") ให้ยืมรหัสจากชื่อเต็มใน product-density-ranges.json เมื่อเจอชื่อเดียว
+export function formulationCodeFromDensityNames(value: unknown, names: readonly string[] = densityNames): string {
+  const target = compactName(value);
+  if (!target || getCommonName(value)) return "";
+  const hits = new Map<string, string>();
+  for (const name of names) {
+    const code = getCommonName(name);
+    if (!code) continue;
+    const pattern = new RegExp(`(^|[^A-Z0-9])${escapeRegExp(code)}([^A-Z0-9]|$)`);
+    if (compactName(name.toUpperCase().replace(pattern, "$1$2")) === target) hits.set(compactName(name), code);
+  }
+  return hits.size === 1 ? [...hits.values()][0] : "";
+}
+
+/** รหัสสูตรผสมจากชื่อสามัญ รวม fallback จากชื่อเต็มใน product-density-ranges.json */
+export function getCommonNameWithDensityFallback(value: unknown): string {
+  return getCommonName(value) || formulationCodeFromDensityNames(value);
+}
+
+const densityNames: string[] = (densityRanges as Array<{ commonName?: string }>).map((r) => String(r.commonName ?? "")).filter(Boolean);

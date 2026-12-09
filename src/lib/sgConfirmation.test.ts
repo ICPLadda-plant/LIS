@@ -103,3 +103,18 @@ describe("labSgPendingItems", () => {
     expect(labSgPendingMessage([waterItem])).toBe("รอยืนยันค่า ถพ.: CYPERMETHRIN 25% W/V EC (26S-CYP-001)");
   });
 });
+
+describe("density-name formulation fallback", () => {
+  it("uses the single matching full name from product-density-ranges", () => {
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK)" })).toBe(true);
+    expect(isWaterFormulationItem({ commonName: "cypermethrin  25% w/v (live stock)" })).toBe(true);
+    expect(isWaterFormulationItem({ commonName: "ABAMECTIN 1.8% W/V" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK) SAND" })).toBe(false);
+    expect(isWaterFormulationItem({ commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK)", formulation: "WP" })).toBe(false);
+  });
+  it("ignores ambiguous matches", () => {
+    expect(formulationCodeFromDensityNames("X 1%", ["X 1% EC", "X 1% WP"])).toBe("");
+    expect(formulationCodeFromDensityNames("X 1%", ["X 1% EC"])).toBe("EC");
+  });
+});
+import { formulationCodeFromDensityNames } from "./productClassification";

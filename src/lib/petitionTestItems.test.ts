@@ -455,3 +455,15 @@ describe('item-group matching', () => {
     expect(visibleEnumOptions(field, item, ['gA'])).toContain('ของเหลวใส');
   });
 });
+
+describe('density-name formulation fallback (P-2612-0057)', () => {
+  const cyp = makeItem({ sampleName: 'CYPERMETHRIN 25% W/V (LIVE STOCK)', commonName: 'CYPERMETHRIN 25% W/V (LIVE STOCK)', batchNo: 'A1' });
+  it('classifies a name without formulation code as water via product-density-ranges', () => {
+    expect(getItemProductType(cyp)).toBe('water');
+    expect(getItemProductType(makeItem({ sampleName: 'ABAMECTIN 1.8% W/V', commonName: 'ABAMECTIN 1.8% W/V' }))).toBe('');
+  });
+  it('sends water-only params to the item', () => {
+    const params = ['ค่า ถพ.', 'การละลาย'].map((name) => makeParam({ name, applyAll: false, scope: 'qc', applyRules: [{ productTypes: ['water'] }] }));
+    expect(matchParametersForItem(cyp, params).map((p) => p.name)).toEqual(['ค่า ถพ.', 'การละลาย']);
+  });
+});

@@ -40,6 +40,25 @@ function formulationCodeFromCommonName(value) {
 }
 
 // ยาที่ไม่มีค่า ถพ. (Density) ให้รายงานผลเป็น %w/w เสมอ (mirror ของ src/lib/sgConfirmation.ts)
+const DENSITY_NAMES = require('../data/product-density-ranges.json')
+  .map((r) => String(r?.commonName ?? '')).filter(Boolean);
+const compactName = (value) => String(value ?? '').toUpperCase().replace(/\s+/g, '');
+
+// mirror src/lib/productClassification.ts formulationCodeFromDensityNames: ยืมรหัสสูตรผสมจากชื่อเต็มเมื่อเจอชื่อเดียว
+function formulationCodeFromDensityNames(value, names = DENSITY_NAMES) {
+  const target = compactName(value);
+  if (!target || formulationCodeFromCommonName(value)) return '';
+  const hits = new Map();
+  for (const name of names) {
+    const code = formulationCodeFromCommonName(name);
+    if (!code) continue;
+    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(^|[^A-Z0-9])${escaped}([^A-Z0-9]|$)`);
+    if (compactName(name.toUpperCase().replace(pattern, '$1$2')) === target) hits.set(compactName(name), code);
+  }
+  return hits.size === 1 ? [...hits.values()][0] : '';
+}
+
 function isForcedWwReportingItem(item) {
   const name = String(item?.commonName ?? '').toUpperCase();
   if (!name) return false;
@@ -53,7 +72,8 @@ function isWaterFormulationItem(item) {
   if (isForcedWwReportingItem(item)) return false;
   const formulation = String(item.formulation ?? '').trim().toUpperCase().replace(/[\s_-]/g, '');
   if (formulation && CLASSIFICATION_GROUPS[formulation]) return CLASSIFICATION_GROUPS[formulation] === 'water';
-  return CLASSIFICATION_GROUPS[formulationCodeFromCommonName(item.commonName)] === 'water';
+  const code = formulationCodeFromCommonName(item.commonName) || formulationCodeFromDensityNames(item.commonName);
+  return CLASSIFICATION_GROUPS[code] === 'water';
 }
 
 function shouldSendItemToLab(item) {
@@ -183,6 +203,7 @@ module.exports = {
   SG_VALUE_LABEL,
   SG_TEMP_LABEL,
   isWaterFormulationItem,
+  formulationCodeFromDensityNames,
   isForcedWwReportingItem,
   itemNeedsSgConfirmation,
   itemAwaitingSgConfirmation,
