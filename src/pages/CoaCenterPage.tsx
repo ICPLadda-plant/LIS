@@ -748,7 +748,16 @@ export default function CoaCenterPage() {
       return { ...current, items };
     });
   };
-  const submit = useMutation({ mutationFn: (id: string) => api.submitCoaDocument(id, { _user: actor }), onSuccess: invalidateCoaDocuments });
+  const submit = useMutation({
+    mutationFn: (id: string) => api.submitCoaDocument(id, { _user: actor }),
+    onSuccess: () => {
+      void invalidateCoaDocuments();
+      setActiveTab("today");
+      setActiveWorkflowStage("pendingApproval");
+      setOpenAllYear(null);
+      setSearch("");
+    },
+  });
   const approve = useMutation({
     mutationFn: (id: string) => api.approveCoaDocument(id, { _user: actor }),
     onSuccess: (_data, id) => {

@@ -784,6 +784,10 @@ describe("CoaCenterPage", () => {
     expect(screen.getByRole("button", { name: "แก้ไข COA 00012026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "เสร็จสิ้น COA 00012026" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "ลบ COA 00012026" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "เสร็จสิ้น COA 00012026" }));
+    await waitFor(() => expect(api.submitCoaDocument).toHaveBeenCalledWith("c1", expect.any(Object)));
+    expect(screen.getByRole("button", { name: "สถานะ รออนุมัติ" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("simulates a BROMADIOLONE 0.005% COA through QC Head approval", async () => {
