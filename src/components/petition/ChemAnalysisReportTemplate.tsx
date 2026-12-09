@@ -91,7 +91,8 @@ function Check({ checked }: { checked: boolean }) {
 function Sheet({ sheet }: { sheet: ChemReportSheet }) {
   const { customer, lab, qc } = sheet;
   const columns = Array.from({ length: CHEM_REPORT_SAMPLES_PER_SHEET }, (_, index) => lab.samples[index]);
-  const notes = lab.samples.map((sample, index) => ({ no: index + 1, note: sample.note })).filter((entry) => entry.note);
+  // ยังไม่มีเลขที่ตัวอย่าง ใช้เลขช่องแทน
+  const notes = lab.samples.map((sample, index) => ({ no: sample.sampleNo || `ตัวอย่างที่ ${index + 1}`, note: sample.note })).filter((entry) => entry.note);
   return (
     <section className="ca-page">
       <FitToBox className="ca-fit-outer" contentClassName="ca-fit-col">
@@ -142,7 +143,7 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
             <tr><td>ทดสอบครั้งที่</td>{columns.map((sample, index) => <td key={index} className="ca-cell">{sample?.testRound ?? ""}</td>)}</tr>
           </tbody>
         </table>
-        <div className="ca-line ca-criteria"><Field grow label="เกณฑ์มาตรฐาน" value={lab.criteria} />{notes.length > 0 && <div className="ca-criteria-notes">{notes.map((entry) => <span key={entry.no}>หมายเหตุ ตัวอย่างที่ {entry.no}: {entry.note}</span>)}</div>}</div>
+        <div className="ca-line ca-criteria"><Field grow label="เกณฑ์มาตรฐาน" value={lab.criteria} />{notes.length > 0 && <div className="ca-criteria-notes">{notes.map((entry, index) => <span key={index}>หมายเหตุ {entry.no}: {entry.note}</span>)}</div>}</div>
         <div className="ca-sign ca-sign-lab"><span>ผู้วิเคราะห์/ผู้รายงาน</span><span className="ca-val" /><span>นักเคมี</span></div>
         <div className="ca-sign ca-sign-lab"><span>ผู้ทบทวนและอนุมัติ</span><span className="ca-val" /><span>หัวหน้าฝ่ายห้องปฏิบัติการเคมีวิเคราะห์</span></div>
       </div>

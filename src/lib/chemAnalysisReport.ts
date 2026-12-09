@@ -43,6 +43,8 @@ export interface ChemReportSample {
   testRound: string;
   /** หมายเหตุจากฝ่ายผลิต แสดงท้ายบรรทัดเกณฑ์มาตรฐานตามเลขช่องตัวอย่าง */
   note: string;
+  /** เลขที่ตัวอย่างของช่องนี้ ใช้นำหน้าหมายเหตุ */
+  sampleNo: string;
 }
 
 export interface ChemReportSheet {
@@ -235,6 +237,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         productionDate: clean(page.sample.productionDate),
         testRound: String(testRound(petition, item)),
         note: clean(productionItemNote(item.note)),
+        sampleNo: page.sample.sampleId ? clean(page.sample.sampleNo) : "",
         criteria: unique(ai.map((row) => row.criteria)).join(" · "),
         outcome: itemOutcome(petition, item),
       };
@@ -267,7 +270,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         // เลขที่ตัวอย่างมาจาก sampleId เท่านั้น — ไม่ใช้เลขใบ L ที่ labReport ใช้ fallback
         sampleNo: unique(chunk.map(({ page }) => (page.sample.sampleId ? page.sample.sampleNo : ""))).join(", "),
         reportDate: clean(first.reportDate),
-        samples: samples.map(({ ai, sg, batchNo, productionDate, testRound: round, note }) => ({ ai, sg, batchNo, productionDate, testRound: round, note })),
+        samples: samples.map(({ ai, sg, batchNo, productionDate, testRound: round, note, sampleNo }) => ({ ai, sg, batchNo, productionDate, testRound: round, note, sampleNo })),
         criteria: unique(samples.map((sample) => sample.criteria)).join(" · "),
         analystName: clean(first.analystName),
         labHeadName: clean(first.labHeadName),
