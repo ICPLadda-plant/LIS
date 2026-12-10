@@ -28,7 +28,7 @@ export function isAcetochlor50Page(page: LabReportPage): boolean {
 export const LAB_REPORT_CSS = `
 .lr-root, .lr-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
 /* ponytail: 283mm = A4 297mm ลบขอบกระดาษ default ของ print dialog (~6.35mm x2) กันล้นไปหน้า 2; ถ้าเนื้อหายาวเกินยังล้นได้ */
-.lr-page { width: 210mm; min-height: 283mm; padding: 10mm 12mm; background: #fff; display: flex; flex-direction: column; }
+.lr-page { width: 210mm; max-width: 100%; min-height: 283mm; padding: 10mm 12mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
 .lr-page > .lr-results { flex: 1; min-height: 0; }
 .lr-results thead tr { height: 1px; }
 .lr-dates { border: 0.8pt solid #000; }
@@ -55,12 +55,12 @@ export const LAB_REPORT_CSS = `
   .lr-remark-fill { flex: 1; border-bottom: 1px dotted #000; min-height: 1em; }
   .lr-res { white-space: pre-line; }
 .lr-sign { margin-top: 6mm; text-align: center; font-size: 11pt; }
-.lr-sigline { display: inline-block; border-bottom: 0.8pt dotted #000; min-width: 62mm; margin: 0 2mm; }
+.lr-sigline { display: inline-block; border-bottom: 0.8pt dotted #000; width: 62mm; max-width: 45%; margin: 0 2mm; }
 .lr-sign-name { margin-top: 1mm; }
 .lr-sign-gap { margin-top: 5mm; }
-.lr-note { margin-top: 5mm; font-size: 9.5pt; }
+.lr-note { margin-top: 5mm; font-size: 9.5pt; overflow-wrap: anywhere; }
 .lr-note-ind { margin-left: 12mm; }
-.lr-foot { display: flex; justify-content: space-between; margin-top: 4mm; font-size: 9.5pt; color: #444; }
+.lr-foot { display: flex; justify-content: space-between; max-width: 100%; margin-top: 4mm; font-size: 9.5pt; color: #444; }
 @media screen { .lr-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
 /* ponytail: ย่อตัวอักษรให้ใบปกติจบใน 1 หน้า A4 — ถ้าวิธีทดสอบยาวมากจนยังล้น ค่อยทำ auto-fit ตามความสูงจริง */
 .lr-root, .lr-root * { font-size: 13pt !important; }

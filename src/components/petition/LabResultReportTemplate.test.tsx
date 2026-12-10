@@ -37,6 +37,14 @@ describe("LabResultReportTemplate", () => {
     expect(LAB_REPORT_CSS).toContain(".lr-page > .lr-results { flex: 1; min-height: 0; }");
   });
 
+  it("keeps signatures, notes and footer inside the printable page width", () => {
+    expect(LAB_REPORT_CSS).toContain(".lr-page { width: 210mm; max-width: 100%;");
+    expect(LAB_REPORT_CSS).toContain("overflow: hidden;");
+    expect(LAB_REPORT_CSS).toContain("width: 62mm; max-width: 45%;");
+    expect(LAB_REPORT_CSS).toContain("overflow-wrap: anywhere;");
+    expect(LAB_REPORT_CSS).toContain(".lr-foot { display: flex; justify-content: space-between; max-width: 100%;");
+  });
+
   it("prints End of Report at the page footer", () => {
     render(<LabResultReportTemplate pages={[page]} />);
 
