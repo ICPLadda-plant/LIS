@@ -43,6 +43,8 @@ interface PetitionRefreshOptions {
   enabled?: boolean;
   /** โหลดทุกหน้าตาม total โดยยังคงเพดานต่อ request ของ server */
   fetchAllPages?: boolean;
+  /** เพดานความปลอดภัยของการโหลดทุกหน้า; ชนเพดานแล้วแจ้ง error ไม่คืนรายการบางส่วน */
+  maxFetchAllPages?: number;
 }
 
 function usePetitionAutoRefresh(
@@ -222,6 +224,10 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
       .then(async (res) => {
         if (options.fetchAllPages && res.items.length < res.total) {
           const pages = Math.ceil(res.total / res.limit);
+          const maxPages = options.maxFetchAllPages ?? 20;
+          if (pages > maxPages) {
+            throw new Error(`คิวมี ${res.total.toLocaleString('th-TH')} รายการ เกินเพดาน ${maxPages * res.limit} รายการ กรุณาใช้ตัวกรองหรือค้นหาให้แคบลง`);
+          }
           const allItems = [...res.items];
           // โหลดต่อทีละหน้า ไม่ยิงพร้อมกันทั้งหมดเมื่อคิวมีขนาดใหญ่
           for (let page = res.page + 1; page <= pages; page += 1) {
@@ -243,7 +249,7 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     return () => {
       alive = false;
     };
-  }, [enabled, queryString, reloadKey, options.fetchAllPages]);
+  }, [enabled, queryString, reloadKey, options.fetchAllPages, options.maxFetchAllPages]);
 
   return { data, loading, error, refresh };
 }

@@ -111,12 +111,12 @@ export default function QCTestingPage() {
     dept: dept || undefined,
     limit: 50,
   });
-  const { data: pendingReceiveData, refresh: refreshPendingReceive } = usePetitionList({
+  const { data: pendingReceiveData, error: pendingReceiveError, refresh: refreshPendingReceive } = usePetitionList({
     limit: 100,
     search,
     dept: dept || undefined,
     qcPendingReceive: true,
-  }, { fetchAllPages: true });
+  }, { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 });
 
   // 1 card = 1 ใบนำส่ง P (batch + ส่วน); คำร้องเก่าที่ไม่มีเลขกลุ่มแยกตามวันที่ส่งแบบเดิม
   const visiblePetitions: SendDayPetition[] = [
@@ -433,6 +433,9 @@ export default function QCTestingPage() {
         }}
         emptyTitle={tab === 'done' ? 'ไม่มีคำร้องที่ตรวจเสร็จแล้ว' : tab === 'tomorrow' ? 'ไม่มีรายการที่จะมาพรุ่งนี้' : 'ไม่มีคำร้องที่รอตรวจ'}
       />
+      {pendingReceiveError ? (
+        <p role="alert" className="text-sm text-destructive">โหลดคิวรับตัวอย่าง QC ไม่ครบ: {pendingReceiveError}</p>
+      ) : null}
     </div>
     <QrReceiveModal
       open={scanOpen}

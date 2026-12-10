@@ -2,6 +2,7 @@ import { render, renderHook, waitFor, act } from '@testing-library/react';
 import { createElement, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePetition, usePetitionList } from './usePetition';
+import { DATA_CHANGED_EVENT } from '@/lib/realtime';
 
 function mockFetchOk() {
   const fn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<{ ok: boolean; json: () => Promise<unknown> }> => ({
@@ -158,6 +159,40 @@ describe('usePetitionList auto-refetch', () => {
       expect(params.get('search')).toBe('CY');
       expect(params.get('dept')).toBe('fg');
     }
+  });
+
+  it('full queue disables interval/focus bursts but still supports realtime and manual refresh', async () => {
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, limit: 100 },
+      { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 },
+    ));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const initial = fetchMock.mock.calls.length;
+
+    act(() => window.dispatchEvent(new Event('focus')));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fetchMock).toHaveBeenCalledTimes(initial);
+
+    act(() => window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT, { detail: { resource: 'petitions' } })));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(initial + 1));
+
+    act(() => result.current.refresh());
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(initial + 2));
+  });
+
+  it('returns a clear error instead of silently truncating when the full queue exceeds its page cap', async () => {
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({ items: Array.from({ length: 100 }, (_, index) => ({ _id: `p-${index}` })), total: 301, page: 1, limit: 100 }),
+    }));
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, limit: 100 },
+      { fetchAllPages: true, maxFetchAllPages: 3, refetchOnFocus: false, pollMs: 0 },
+    ));
+
+    await waitFor(() => expect(result.current.error).toContain('เกินเพดาน 300 รายการ'));
+    expect(result.current.data).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
 
