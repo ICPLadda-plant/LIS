@@ -4,7 +4,7 @@ export function petitionDeliveryLabelNumbers(petition: Pick<Petition, 'sampleLab
   const numbers = petition.sampleLabelNumbers;
   if (!numbers) return [];
   const year = String(Number(numbers.year) % 100).padStart(2, '0');
-  return [...new Set((numbers.groups ?? []).flatMap((group) => [group.qc, group.lab])
+  return [...new Set([...((numbers.groups ?? []).flatMap((group) => [group.qc, group.lab])), numbers.qc, numbers.lab]
     .filter((value): value is string => Boolean(value?.trim()))
     .map((value) => `${value}/${year}`))];
 }
