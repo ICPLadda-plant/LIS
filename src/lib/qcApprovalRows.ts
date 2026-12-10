@@ -35,7 +35,7 @@ export interface ApprovalFieldRow {
   /** %AI ไม่ผ่านเกณฑ์ 25%: ค่าสูง (over) หรือต่ำ (under) กว่าช่วง */
   toleranceDirection?: "over" | "under";
   /** %AI: ช่วงเกณฑ์กรม/เกณฑ์ QC พร้อมผลผ่าน (undefined = ยังไม่มีค่า) ให้หน้าอนุมัติแสดงแยกสองบรรทัด */
-  aiCriteria?: { dept?: string; deptPass?: boolean; qc?: string; qcPass?: boolean };
+  aiCriteria?: { dept?: string; deptPass?: boolean; qc?: string; qcPass?: boolean; qcOver?: boolean };
   abnormal: boolean;
   note: string;
   phase: 1 | 2;
@@ -261,6 +261,7 @@ export function buildApprovalGroups(
                     deptPass: judged ? full.status !== "fail" : undefined,
                     qc: fmtRange(full.autoRange),
                     qcPass: judged ? full.status === "pass" : undefined,
+                    qcOver: judged && !!full.autoRange && num > full.autoRange[1],
                   };
                   if (!isLabSide && rv.status === "review" && rv.autoRange && Number.isFinite(num)) {
                     const [lo, hi] = rv.autoRange;
