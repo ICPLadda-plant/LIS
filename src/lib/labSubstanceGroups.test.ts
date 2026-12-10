@@ -47,6 +47,16 @@ describe('buildSubstanceGroups แยกตามเลข L', () => {
     expect(groups.map((g) => g.items.map((i) => i.seq))).toEqual([[1], [2]]);
   });
 
+  it('วันเดียวกันหลาย batch แม้ยังไม่มีเลข L → แยก assignment ตาม batch', () => {
+    const petition = {
+      _id: 'p2b',
+      items: [it2(1, 'B-484', '2026-12-10'), it2(2, 'B-485', '2026-12-10'), it2(3, 'B-486', '2026-12-10')],
+    } as unknown as Petition;
+    const groups = buildSubstanceGroups(petition, new Map(), { labOnly: true });
+    expect(groups.map((g) => g.groupKey)).toEqual(['s||x##B-484|', 's||x##B-485|', 's||x##B-486|']);
+    expect(groups.map((g) => g.items.map((i) => i.seq))).toEqual([[1], [2], [3]]);
+  });
+
   it('วันละเลข L เดียว → groupKey เหมือนเดิม (ไม่กระทบงานที่ assign ไว้)', () => {
     const petition = {
       _id: 'p3',

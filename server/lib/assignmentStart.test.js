@@ -39,6 +39,15 @@ test('F4: key เก่าที่ครอบกลุ่มและเริ
   assert.equal(isGroupStarted(doc, `${base}@@2026-12-03`), true);
 });
 
+test('exact key ของ batch ที่เปลี่ยนผู้รับไม่รับ acceptedAt จาก legacy key', () => {
+  const doc = { substanceAssignments: [
+    { groupKey: base, employeeId: 'KED', acceptedAt: new Date() },
+    { groupKey: `${base}##B-486|`, employeeId: 'NEW' },
+  ] };
+  assert.equal(isGroupStarted(doc, `${base}##B-484|`), true);
+  assert.equal(isGroupStarted(doc, `${base}##B-486|`), false);
+});
+
 test('anyGroupStarted นับผู้รับรองที่เริ่มแล้ว', () => {
   assert.equal(anyGroupStarted({ assignedTo: { employeeId: 'E1' }, substanceAssignments: [{ groupKey: 'k', employeeId: 'E2', acceptedAt: new Date() }] }), true);
   assert.equal(anyGroupStarted({ assignedTo: { employeeId: 'E1' }, substanceAssignments: [] }), false);

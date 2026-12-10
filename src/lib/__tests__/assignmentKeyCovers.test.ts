@@ -17,6 +17,15 @@ describe('assignment key ของกลุ่มที่ถูกแยกว�
     expect(assignmentsForGroup(entries, `${base}@@2026-12-02$$0`).map((e) => e.employeeId)).toEqual(['A']);
   });
 
+  it('exact key ของ batch ที่เปลี่ยนผู้รับชนะ legacy key โดยงาน batch เดิมยังอ่านได้', () => {
+    const entries = [
+      { groupKey: base, employeeId: 'KED', acceptedAt: '2026-12-10' },
+      { groupKey: `${base}##B-486|`, employeeId: 'NEW' },
+    ];
+    expect(assignmentsForGroup(entries, `${base}##B-486|`).map((e) => e.employeeId)).toEqual(['NEW']);
+    expect(assignmentsForGroup(entries, `${base}##B-484|`).map((e) => e.employeeId)).toEqual(['KED']);
+  });
+
   it('สารที่ assign แยกคนไว้แล้วไม่เด้งกลับไปรอ assign เมื่อกลุ่มถูกแยกวัน', () => {
     const petition = {
       assignedTo: { employeeId: 'A', name: 'A' },

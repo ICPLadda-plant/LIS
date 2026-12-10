@@ -3,7 +3,7 @@ import { readSlotMethods, type MethodDoc } from '@/lib/methodRegistry';
 import type { Petition, PetitionItem } from '@/types/petition.types';
 import { toDayKey } from '@/lib/petitionQueueVisibility';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
-import { itemSampleLabelNumbers } from '@/lib/petitionSampler';
+import { itemSampleLabelNumbers, sampleLabelGroupKey } from '@/lib/petitionSampler';
 
 // One substance within a commonName (split by "+"), with the AND-set of method
 // codes the simple-method config assigned to it. `methods.length === 0` means
@@ -117,7 +117,7 @@ export function buildSubstanceGroups(
     if (!includeItem(item)) return;
     const bucket = `${groupKeyOf(item.sampleName ?? '', item.commonName ?? '')}${DAY_KEY_SEPARATOR}${dayOf(item) ?? ''}`;
     const set = labelsByBucket.get(bucket) ?? new Set<string>();
-    set.add(labLabelOf(item));
+    set.add(sampleLabelGroupKey(item));
     labelsByBucket.set(bucket, set);
   });
   allItems.forEach((item) => {
@@ -131,7 +131,7 @@ export function buildSubstanceGroups(
     const splitByLabel = (labelsByBucket.get(`${base}${DAY_KEY_SEPARATOR}${dayKey ?? ''}`)?.size ?? 0) > 1;
     const labLabel = splitByLabel && label ? label : undefined;
     let key = dayKey ? `${base}${DAY_KEY_SEPARATOR}${dayKey}` : base;
-    if (splitByLabel) key += `${LABEL_KEY_SEPARATOR}${label}`;
+    if (splitByLabel) key += `${LABEL_KEY_SEPARATOR}${label || sampleLabelGroupKey(item)}`;
     let group = groups.get(key);
     if (!group) {
       const slotMethods = commonNameToSlots.get(commonName.toLowerCase()) ?? [];
