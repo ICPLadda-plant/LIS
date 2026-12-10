@@ -474,7 +474,15 @@ function makeBarRow(input: {
 
 // ทุกสถานะเป็นช่วงเวลาที่ลากไปจนสถานะถัดไปเริ่ม — end ของแถวหนึ่งคือ start ของแถวถัดไป
 // ปิดท้ายด้วยจุดเดียว (Final Result) ที่หัวหน้า QC อนุมัติ
-function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string, scoped?: { sentAt: string | null; receivedAt: string | null }): TimelineDetailRow[] {
+type ScopedTimeline = {
+  sentAt: string | null;
+  receivedAt: string | null;
+  assignedAt: string | null;
+  completedAt: string | null;
+  approvedAt: string | null;
+};
+
+function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string, scoped?: ScopedTimeline): TimelineDetailRow[] {
   const hasLab = hasLabTrack(petition);
   const nowAt = now.toISOString();
 
@@ -484,15 +492,15 @@ function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string, 
     ?? firstValidDate(petition.qcReceivedAt, petition.receivedAt, petition.labReceivedAt);
   // ต้องคง guard hasLab ไว้: assignedAt ถูกใช้ต่อใน endAt ของแถว sample-sent ด้วย (นอกบล็อก hasLab-only)
   // ถ้าตัด guard ออก คำร้องไม่มี Lab ที่บังเอิญมี assignedTo ค้างอยู่ (stray) จะทำให้แถว sample-sent จบผิดเวลา
-  const assignedAt = hasLab ? petition.assignedTo?.assignedAt ?? null : null;
+  const assignedAt = hasLab ? scoped?.assignedAt ?? (!scoped ? petition.assignedTo?.assignedAt ?? null : null) : null;
   // ข้อมูลเก่าบางเคสมีรู timestamp: บันทึกผลแล้วแต่ไม่มีเวลารับตัวอย่าง — ถอยไปใช้จุดเริ่มกราฟ/เวลามอบหมาย
   // ไม่งั้นแท่งวิเคราะห์หายไปทั้งที่ทำจริง (ถ้ายังไม่บันทึกผลและยังไม่รับตัวอย่าง = ยังไม่เริ่มจริง ต้องไม่ fallback)
   const qcReceivedRealAt = scoped ? scoped.receivedAt : petition.qcReceivedAt ?? petition.receivedAt ?? null;
   const qcStartAt = qcReceivedRealAt ?? (petition.qcCompletedAt ? fallbackStartAt : null);
   const labStartAt = petition.labReceivedAt ?? (petition.labCompletedAt ? (assignedAt ?? fallbackStartAt) : null);
-  const qcCompletedAt = petition.qcCompletedAt ?? null;
-  const labCompletedAt = petition.labCompletedAt ?? null;
-  const labApprovedAt = petition.labApprovedAt ?? null;
+  const qcCompletedAt = scoped ? (scoped.completedAt ?? null) : petition.qcCompletedAt ?? null;
+  const labCompletedAt = scoped ? (scoped.completedAt ?? null) : petition.labCompletedAt ?? null;
+  const labApprovedAt = scoped ? (scoped.approvedAt ?? null) : petition.labApprovedAt ?? null;
   const closedAt = petition.approvedAt ?? petition.rejectedAt ?? null;
   // Pre Result เริ่มเมื่อ "บันทึกผลครบทั้งสองฝั่ง" — คำร้องที่มี Lab ต้องรอ Lab บันทึกผลด้วย
   const preResultStartAt = hasLab
@@ -535,11 +543,20 @@ export function buildTimelineDetailModel(input: TimelineDetailInput, now = new D
     .map(sampleLabelGroupKey));
   const hasGroupedLabels = selectedGroupKeys.size > 0 && (input.petition.sampleLabelNumbers?.groups ?? [])
     .some((group) => selectedGroupKeys.has(group.key));
-  const scoped = input.track && hasGroupedLabels ? {
+  const selectedSeqs = new Set(input.itemSeqs ?? []);
+  const selectedSlip = input.track === "qc"
+    ? (input.petition.qcCompletedSlips ?? []).find((entry) => entry.itemSeqs?.some((seq) => selectedSeqs.has(seq)))
+    : (input.petition.labCompletedSlips ?? []).find((entry) => entry.itemSeqs?.some((seq) => selectedSeqs.has(seq)));
+  const selectedAssignment = (input.petition.substanceAssignments ?? []).find((entry) =>
+    [...selectedGroupKeys].some((key) => entry.groupKey === key || entry.groupKey.includes(`##${key}`)));
+  const scoped: ScopedTimeline | undefined = input.track && hasGroupedLabels ? {
     sentAt: firstValidDate(...(input.petition.labelDeliveries ?? [])
       .filter((entry) => selectedGroupKeys.has(entry.key)).map((entry) => entry.sentAt)),
     receivedAt: firstValidDate(...(input.petition.labelReceipts ?? [])
       .filter((entry) => entry.side === input.track && selectedGroupKeys.has(entry.key)).map((entry) => entry.receivedAt)),
+    assignedAt: input.track === "lab" ? selectedAssignment?.assignedAt ?? null : null,
+    completedAt: selectedSlip?.completedAt ?? null,
+    approvedAt: input.track === "lab" && selectedSlip && "approvedAt" in selectedSlip ? selectedSlip.approvedAt ?? null : null,
   } : undefined;
   const submittedAt = firstValidDate(input.petition.submittedBy?.submittedAt, input.petition.createdAt) ?? now.toISOString();
   const receivedAt = scoped ? scoped.receivedAt : firstValidDate(input.petition.qcReceivedAt, input.petition.labReceivedAt, input.petition.receivedAt);

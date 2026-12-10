@@ -540,6 +540,33 @@ describe("buildTimelineDetailModel", () => {
     expect(result.header.startKind).toBe("submitted");
   });
 
+  it("timeline grouped ไม่ยืม assignment/completion/approval จาก sibling", () => {
+    const data = petition({
+      items: [
+        { seq: 1, sampleName: "A", commonName: "X", batchNo: "B-001", sampleId: "s1" },
+        { seq: 2, sampleName: "A", commonName: "X", batchNo: "B-002", sampleId: "s2" },
+      ],
+      sampleLabelNumbers: { year: 2026, groups: [{ key: "B-001|", qc: "P1", lab: "L1" }, { key: "B-002|", qc: "P2", lab: "L2" }] },
+      labelDeliveries: [{ key: "B-001|", sentAt: at(13, 8) }, { key: "B-002|", sentAt: at(13, 8) }],
+      labelReceipts: [{ key: "B-001|", side: "lab", receivedAt: at(13, 9) }, { key: "B-002|", side: "lab", receivedAt: at(13, 9) }],
+      assignedTo: { employeeId: "E1", name: "A", assignedAt: at(13, 8, 30) },
+      substanceAssignments: [{ groupKey: "a||x##B-001|", employeeId: "E1", name: "A", assignedAt: at(13, 8, 30) }],
+      labCompletedAt: at(13, 10),
+      labApprovedAt: at(13, 11),
+      labCompletedSlips: [{ slip: "L1/69", itemSeqs: [1], completedAt: at(13, 10), approvedAt: at(13, 11) }],
+      qcCompletedAt: at(13, 10),
+      qcCompletedSlips: [{ key: "B-001|", slip: "P1/69", itemSeqs: [1], completedAt: at(13, 10) }],
+    });
+
+    const lab = buildTimelineDetailModel({ petition: data, parameters: [], progressEntries: [], auditLogs: [], itemSeqs: [2], track: "lab" }, new Date(2026, 6, 13, 12));
+    expect(lab.timeline.rows.find((row) => row.key === "assigned")?.startAt).toBeNull();
+    expect(lab.timeline.rows.find((row) => row.key === "lab-analyzing")).toMatchObject({ startAt: at(13, 9), done: false });
+    expect(lab.timeline.rows.find((row) => row.key === "lab-approval")?.startAt).toBeNull();
+
+    const qc = buildTimelineDetailModel({ petition: data, parameters: [], progressEntries: [], auditLogs: [], itemSeqs: [2], track: "qc" }, new Date(2026, 6, 13, 12));
+    expect(qc.timeline.rows.find((row) => row.key === "qc-analyzing")).toMatchObject({ done: false });
+  });
+
   it("แท่ง QC กำลังวิเคราะห์ จบที่ QC บันทึกครบ", () => {
     const result = model(petition({ qcReceivedAt: at(13, 9), qcCompletedAt: at(13, 11) }), [], [], [], new Date(2026, 6, 13, 12));
 
