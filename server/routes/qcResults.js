@@ -31,6 +31,7 @@ const { currentUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { serializePetitionWrite } = require('../lib/petitionWriteQueue');
+const { sampleIdentityKey } = require('../lib/sampleIdentity');
 const {
   SG_TEMP_LABEL,
   isLabAwaitingSgConfirmation,
@@ -43,7 +44,7 @@ const {
 
 // ยืนยันค่า ถพ. แยกรายการ — ผูกเฉพาะคู่ QC-only ↔ Lab-only ของตัวอย่างเดียวกัน (ไม่รวมรายการบน/ล่างในใบเดียวกัน)
 // แถวซ้ำที่ซ่อน (ชื่อ+batch+ส่วน+labelGroup เดียวกัน) ยังได้ค่าเดียวกัน
-const sgRowKey = (item) => [item.sampleName ?? item.commonName ?? '', item.batchNo ?? '', item.part ?? '', item.labelGroup ?? '']
+const sgRowKey = (item) => [item.sampleName ?? item.commonName ?? '', sampleIdentityKey(item)]
   .map((v) => String(v).trim().toUpperCase()).join('|');
 function sgConfirmTargets(item, items) {
   const source = items.find((other) => other !== item && sgPairedLabItems(other, items).includes(item));

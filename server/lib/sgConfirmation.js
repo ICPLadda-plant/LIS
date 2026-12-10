@@ -8,6 +8,7 @@ const {
   requiresQcTrack,
   shouldSendItemToQc,
 } = require('./petitionSubmissionRules');
+const { sampleIdentityKey } = require('./sampleIdentity');
 
 const SG_PENDING_LABEL = 'รอยืนยันค่า ถพ.';
 const SG_VALUE_LABEL = 'ค่าถพ.';
@@ -84,10 +85,9 @@ function shouldSendItemToLab(item) {
 }
 
 function sampleKey(item) {
-  const batch = String(item.batchNo ?? '').trim().toLowerCase();
-  return batch ? `${batch}|${String(item.commonName ?? item.sampleName ?? '').trim().toLowerCase()}` : '';
+  const name = String(item.commonName ?? item.sampleName ?? '').trim().toLowerCase();
+  return String(item.batchNo ?? '').trim() && name ? `${sampleIdentityKey(item)}|${name}` : '';
 }
-const groupOf = (item) => String(item.labelGroup ?? '').trim();
 const isQcOnly = (item) => shouldSendItemToQc(item) && !shouldSendItemToLab(item);
 const isLabOnly = (item) => !shouldSendItemToQc(item) && shouldSendItemToLab(item);
 
@@ -96,7 +96,7 @@ function sgSourceItem(item, items) {
   const key = sampleKey(item);
   if (!key || !isLabOnly(item)) return undefined;
   const candidates = items.filter((other) => other.seq !== item.seq && isQcOnly(other) && sampleKey(other) === key);
-  return candidates.find((other) => groupOf(item) && groupOf(other) === groupOf(item)) ?? candidates[0];
+  return candidates[0];
 }
 
 function sgPairedLabItems(item, items) {

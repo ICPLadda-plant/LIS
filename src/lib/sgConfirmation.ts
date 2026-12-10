@@ -1,6 +1,7 @@
 import type { Petition, PetitionItem } from "@/types/petition.types";
 import { getClassification, getCommonName, getCommonNameWithDensityFallback } from "./productClassification";
 import { isResearchAndDevelopmentPetition, requiresQcTrack, shouldSendItemToLab, shouldSendItemToQc } from "./petitionRouting";
+import { sampleLabelGroupKey } from "./petitionSampler";
 
 // mirror: server/lib/sgConfirmation.js — แก้กฎต้องแก้ทั้งสองฝั่ง
 export const SG_PENDING_LABEL = "รอยืนยันค่า ถพ.";
@@ -50,10 +51,9 @@ export function isWaterFormulationItem(item: Pick<SgItem, "commonName" | "formul
 type PairItem = SgItem & { seq?: number; labelGroup?: string };
 
 const sampleKey = (item: PairItem) => {
-  const batch = String(item.batchNo ?? "").trim().toLowerCase();
-  return batch ? `${batch}|${String(item.commonName ?? item.sampleName ?? "").trim().toLowerCase()}` : "";
+  const name = String(item.commonName ?? item.sampleName ?? "").trim().toLowerCase();
+  return String(item.batchNo ?? "").trim() && name ? `${sampleLabelGroupKey(item)}|${name}` : "";
 };
-const groupOf = (item: PairItem) => String(item.labelGroup ?? "").trim();
 const isQcOnly = (item: PairItem) => shouldSendItemToQc(item) && !shouldSendItemToLab(item);
 const isLabOnly = (item: PairItem) => !shouldSendItemToQc(item) && shouldSendItemToLab(item);
 
@@ -62,7 +62,7 @@ export function sgSourceItem<T extends PairItem>(item: T, items: T[]): T | undef
   const key = sampleKey(item);
   if (!key || !isLabOnly(item)) return undefined;
   const candidates = items.filter((other) => other.seq !== item.seq && isQcOnly(other) && sampleKey(other) === key);
-  return candidates.find((other) => groupOf(item) && groupOf(other) === groupOf(item)) ?? candidates[0];
+  return candidates[0];
 }
 
 /** รายการส่ง Lab อย่างเดียวที่ใช้ค่า ถพ. จากรายการ QC นี้ (ตัวอย่างเดียวกันแต่แยกรายการ) */

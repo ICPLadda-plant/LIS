@@ -138,3 +138,22 @@ test('ยืนยันค่า ถพ. QC-only ยังผูก Lab-only tw
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   assert.equal(doc.items[1].sgConfirmedValue, '1.052');
 });
+
+test('ยืนยันค่า ถพ. แยกอิสระ 3 batch และแตะเฉพาะ twin/แถวซ่อน identity เดียวกัน', async (context) => {
+  const items = [
+    { ...waterItem, seq: 1, batchNo: '484', part: 'บน', labelGroup: 'A', sendToLab: false, sendToQc: true },
+    { ...waterItem, seq: 2, batchNo: '484', part: 'บน', labelGroup: 'A', sendToLab: true, sendToQc: false },
+    { ...waterItem, seq: 3, batchNo: '484', part: 'บน', labelGroup: 'A', sendToLab: false, sendToQc: true },
+    { ...waterItem, seq: 4, batchNo: '484', part: 'ล่าง', labelGroup: 'A' },
+    { ...waterItem, seq: 5, batchNo: '485' },
+    { ...waterItem, seq: 6, batchNo: '486' },
+  ];
+  const { doc } = mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.084, 'อุณหภูมิ': 30 }, items });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+  assert.deepEqual(doc.items.filter((item) => item.sgConfirmedAt).map((item) => item.seq), [1, 2, 3]);
+  assert.equal(doc.items[1].sgConfirmedValue, '1.084');
+  assert.equal(doc.items[3].sgConfirmedAt, undefined);
+  assert.equal(doc.items[4].sgConfirmedAt, undefined);
+  assert.equal(doc.items[5].sgConfirmedAt, undefined);
+});
