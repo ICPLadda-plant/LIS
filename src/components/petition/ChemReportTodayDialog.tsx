@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
 import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from '@/components/petition/ChemAnalysisReportTemplate';
@@ -107,13 +109,16 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   // ponytail: 100 ใบล่าสุดตามวันที่สร้าง พอสำหรับงานต่อวัน ถ้าเกินให้เพิ่ม filter วันที่ใส่เลขตัวอย่างฝั่ง server
   // โหมดคำร้องเดียว: petitions ที่ส่งมาครบแล้ว ไม่ต้องดึงเพิ่ม
   const { data: recentData, loading: recentLoading } = usePetitionList({ page: 1, limit: 100, adminOnly }, { enabled: !singlePetitionOnly });
+  // วันออกรายงาน: ค่าเริ่มต้นวันนี้ เลือกย้อนหลังได้ — ใช้ทั้งกรองตัวอย่างของวันนั้นและเป็นวันที่รายงานของใบที่ยังไม่อนุมัติ
+  // ponytail: ย้อนหลังได้เฉพาะคำร้องใน 100 ใบล่าสุด ถ้าย้อนไกลกว่านั้นให้เพิ่ม filter วันที่ฝั่ง server
+  const [dayKey, setDayKey] = useState(todayKey);
   // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
   const rows = useMemo(() => [...new Map([...(singlePetitionOnly ? [] : recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
     // โหมดคำร้องเดียว: แสดงทุกยาที่ต้องตรวจฝั่ง lab ของคำร้องนั้น ไม่ตัดด้วยเงื่อนไข "วันนี้"
-    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && (singlePetitionOnly || numberedOn(petition, item, todayKey)) && (!itemSeqs || itemSeqs.includes(item.seq))) }))
+    .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && (singlePetitionOnly || numberedOn(petition, item, dayKey)) && (!itemSeqs || itemSeqs.includes(item.seq))) }))
     .filter((row) => row.items.length > 0)
     // เรียงตามเลขรันมุมขวาบน (01, 02, ...) — ยังไม่มีเลขไว้ท้ายสุด
-    .sort((a, b) => (Number(a.petition.labDailyRunNo) || Infinity) - (Number(b.petition.labDailyRunNo) || Infinity)), [petitions, recentData?.items, todayKey, singlePetitionOnly, itemSeqs]);
+    .sort((a, b) => (Number(a.petition.labDailyRunNo) || Infinity) - (Number(b.petition.labDailyRunNo) || Infinity)), [petitions, recentData?.items, dayKey, singlePetitionOnly, itemSeqs]);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
@@ -146,8 +151,8 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       }));
       const byDrug = new Map<string, ChemReportSheet[]>();
       built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
-      // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันที่พิมพ์แทน
-      const today = buddhistDate(new Date().toISOString());
+      // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันออกรายงานที่เลือก (เที่ยงวันเวลาไทย กันวันเลื่อน)
+      const today = buddhistDate(new Date(`${dayKey}T12:00:00+07:00`).toISOString());
       // เรียงตามเลขที่ตัวอย่างน้อยไปมาก (3715/69 ก่อน 3717/69) ยังไม่มีเลขไว้ท้าย แล้วค่อยเรียงตาม Batch
       const sortKey = (s: ChemReportSheet) => `${s.lab.samples[0]?.sampleNo || '\uffff'} ${s.lab.samples[0]?.batchNo ?? ''}`;
       const bySampleNo = (a: ChemReportSheet, b: ChemReportSheet) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true });
@@ -180,13 +185,17 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
             <DialogDescription>
               {singlePetitionOnly
                 ? 'เลือกยาของคำร้องนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง'
-                : 'เลือกยาที่ใส่เลขตัวอย่างวันนี้เพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง'}
+                : 'เลือกยาที่ใส่เลขตัวอย่างในวันที่เลือกเพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง'}
             </DialogDescription>
           </DialogHeader>
+          <div className="flex items-center gap-2">
+            <Label htmlFor="chem-report-day" className="text-sm">วันออกรายงาน</Label>
+            <Input id="chem-report-day" type="date" className="h-9 w-auto" value={dayKey} max={todayKey} onChange={(e) => setDayKey(e.target.value || todayKey)} />
+          </div>
           {rows.length === 0 && recentLoading ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />กำลังโหลด...</p>
           ) : rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{singlePetitionOnly ? 'คำร้องนี้ยังไม่มีรายการที่ต้องตรวจฝั่ง Lab' : 'วันนี้ยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง'}</p>
+            <p className="text-sm text-muted-foreground">{singlePetitionOnly ? 'คำร้องนี้ยังไม่มีรายการที่ต้องตรวจฝั่ง Lab' : 'วันที่เลือกยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง'}</p>
           ) : (
             <div className="space-y-3">
               {rows.map(({ petition, items }) => (
