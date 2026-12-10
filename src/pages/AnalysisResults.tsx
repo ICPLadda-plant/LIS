@@ -4,6 +4,7 @@ import AppLayout from "@/components/lis/AppLayout";
 import { usePetitionList } from "@/hooks/usePetition";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import { rankSearchResults } from "@/lib/searchRanking";
+import { petitionDeliveryLabelNumbers } from "@/lib/petitionLabelSearch";
 import { formatDate } from "@/lib/dateTime";
 import type { Petition } from "@/types/petition.types";
 import { Badge } from "@/components/ui/badge";
@@ -71,7 +72,7 @@ export default function AnalysisResults() {
       .filter((r) => (filter === "all" ? true : r.conclusion === filter))
       .filter((r) =>
         search.trim()
-          ? `${r.p.petitionNo} ${petitionBatchNos(r.p).join(" ")} ${petitionCommonNames(r.p).join(" ")}`.toLowerCase().includes(search.trim().toLowerCase())
+          ? `${r.p.petitionNo} ${petitionDeliveryLabelNumbers(r.p).join(" ")} ${petitionBatchNos(r.p).join(" ")} ${petitionCommonNames(r.p).join(" ")}`.toLowerCase().includes(search.trim().toLowerCase())
           : true,
       );
     return rankSearchResults(matches, search, ({ p }) => {
@@ -95,7 +96,7 @@ export default function AnalysisResults() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ค้นหาเลขคำร้อง / Batch / ชื่อสามัญ"
+            placeholder="ค้นหาเลขคำร้อง / เลขใบนำส่ง / Batch / ชื่อสามัญ"
             className="rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
           {(["all", "pass", "accepted-oos", "returned-to-requester"] as const).map((k) => (

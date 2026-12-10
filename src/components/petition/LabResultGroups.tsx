@@ -175,8 +175,8 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
 };
 
 // ค่าหลักที่ใช้พิจารณาออกผล เรียงตามลำดับการ์ด — ไม่เจอเลยใช้ 4 ช่องแรก
-const KEY_ORDER = [/^%\s*AI/i, /^% Sample %RSD/i, /Correlation/i, /^Area %RSD/i, /^Control/i, /CCS Result/i];
-const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
+const KEY_ORDER = [/^%\s*AI/i, /^% Sample %RSD/i, /Correlation/i, /^Area %RSD/i, /^Control/i, /CCS Result/i, /^ค่าถพ/i];
+const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control|^ค่าถพ/i;
 const isKey = (label: string) => KEY_ORDER.some((re) => re.test(label));
 const keyRank = (label: string) => {
   const i = KEY_ORDER.findIndex((re) => re.test(label));
@@ -226,7 +226,7 @@ function withChecks(rows: ApprovalFieldRow[], single = false): ApprovalFieldRow[
     return r;
   });
 }
-// analysed params only (%AI/CCS/...), drops SG/temperature; none matched = show all
+// analysed params only (%AI/CCS/SG/...); temperature remains hidden by withChecks unless abnormal
 export const analysedParams = (g: ApprovalItemGroup) => {
   const hit = g.params.filter((p) => p.rows.some((r) => KEY_RE.test(r.label)));
   return hit.length ? hit : g.params;

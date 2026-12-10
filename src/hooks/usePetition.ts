@@ -41,6 +41,10 @@ interface PetitionRefreshOptions {
   pollMs?: number;
   /** false = ไม่ยิง request (เช่น ผู้ใช้ไม่มีสิทธิ์ที่ต้องใช้ข้อมูลนี้) */
   enabled?: boolean;
+  /** โหลดทุกหน้าตาม total โดยยังคงเพดานต่อ request ของ server */
+  fetchAllPages?: boolean;
+  /** เพดานความปลอดภัยของการโหลดทุกหน้า; ชนเพดานแล้วแจ้ง error ไม่คืนรายการบางส่วน */
+  maxFetchAllPages?: number;
 }
 
 function usePetitionAutoRefresh(
@@ -142,6 +146,10 @@ interface PetitionListParams {
   labRecheckPending?: boolean;
   /** ซ่อนคำร้องที่ Lab อนุมัติผลแล้ว */
   labPending?: boolean;
+  /** งาน QC ที่สแกนส่งแล้วและยังรอรับ กรองฝั่ง server ก่อนแบ่งหน้า */
+  qcPendingReceive?: boolean;
+  /** งานที่ QC รับแล้วสำหรับตารางทดสอบ กรองฝั่ง server ก่อนแบ่งหน้า */
+  qcTestingReceived?: boolean;
   /** เฉพาะงานด่วน (priority = 1) ที่ยังไม่อนุมัติ/ปฏิเสธ */
   urgent?: boolean;
   /** เฉพาะคำร้องที่ผู้ยื่นอยู่แผนกผลิต */
@@ -194,6 +202,8 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     if (params.labApproved) sp.set('labApproved', 'true');
     if (params.labRecheckPending) sp.set('labRecheckPending', 'true');
     if (params.labPending) sp.set('labPending', 'true');
+    if (params.qcPendingReceive) sp.set('qcPendingReceive', 'true');
+    if (params.qcTestingReceived) sp.set('qcTestingReceived', 'true');
     if (params.urgent) sp.set('urgent', 'true');
     if (params.submitterGroup) sp.set('submitterGroup', params.submitterGroup);
     if (params.submitterDepartment) sp.set('submitterDepartment', params.submitterDepartment);
@@ -214,19 +224,37 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     if (!data) setLoading(true);
     setError(null);
     apiFetch<PetitionListResponse>(`/petitions?${queryString}`)
-      .then((res) => {
+      .then(async (res) => {
+        if (options.fetchAllPages && res.items.length < res.total) {
+          const pages = Math.ceil(res.total / res.limit);
+          const maxPages = options.maxFetchAllPages ?? 20;
+          if (pages > maxPages) {
+            throw new Error(`คิวมี ${res.total.toLocaleString('th-TH')} รายการ เกินเพดาน ${maxPages * res.limit} รายการ กรุณาใช้ตัวกรองหรือค้นหาให้แคบลง`);
+          }
+          const allItems = [...res.items];
+          // โหลดต่อทีละหน้า ไม่ยิงพร้อมกันทั้งหมดเมื่อคิวมีขนาดใหญ่
+          for (let page = res.page + 1; page <= pages; page += 1) {
+            const sp = new URLSearchParams(queryString);
+            sp.set('page', String(page));
+            const next = await apiFetch<PetitionListResponse>(`/petitions?${sp.toString()}`);
+            allItems.push(...next.items);
+          }
+          res = { ...res, items: allItems };
+        }
         if (!alive) return;
         setData(res);
       })
       .catch((e: Error) => {
         if (!alive) return;
+        // full queue ต้อง all-or-nothing: ห้ามคงรายการเก่าหรือบางหน้าให้ผู้ใช้กดรับผิด
+        if (options.fetchAllPages) setData(null);
         setError(e.message);
       })
       .finally(() => alive && setLoading(false));
     return () => {
       alive = false;
     };
-  }, [enabled, queryString, reloadKey]);
+  }, [enabled, queryString, reloadKey, options.fetchAllPages, options.maxFetchAllPages]);
 
   return { data, loading, error, refresh };
 }

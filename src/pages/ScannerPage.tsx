@@ -63,8 +63,8 @@ function pickDeliveryLabels(petition: Petition, raw: string, code: string): { ke
     const group = groups.find((entry) => entry.labels.some((label) => labelNo(label) === labelNo(wanted)));
     if (!group) throw new Error(`ไม่พบใบนำส่ง ${wanted} ในคำร้องนี้`);
     picked = [group];
-  } else if (Number(payload.itemSeq) > 0) {
-    const item = (petition.items ?? []).find((entry) => Number(entry.seq) === Number(payload.itemSeq));
+  } else if (Number(payload.itemSeq ?? petition.scannedItemSeq) > 0) {
+    const item = (petition.items ?? []).find((entry) => Number(entry.seq) === Number(payload.itemSeq ?? petition.scannedItemSeq));
     const group = item && groups.find((entry) => entry.key === sampleLabelGroupKey(item));
     if (group) picked = [group];
   }

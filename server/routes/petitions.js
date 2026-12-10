@@ -374,6 +374,8 @@ router.get('/', async (req, res) => {
     } else if (assigneeConditions.length === 1) Object.assign(q, assigneeConditions[0]);
     if (search) {
       const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const labelCode = /^([PL]\d{1,4})(?:\/\d{2})?$/i.exec(search.replace(/\s+/g, ''))?.[1];
+      const labelRx = labelCode ? new RegExp(`^${labelCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') : rx;
       andConditions.push({
         $or: [
           { petitionNo: rx },
@@ -387,6 +389,8 @@ router.get('/', async (req, res) => {
           { 'items.lotNo': rx },
           { 'items.sampleName': rx },
           { 'items.commonName': rx },
+          { 'sampleLabelNumbers.groups.qc': labelRx },
+          { 'sampleLabelNumbers.groups.lab': labelRx },
         ],
       });
     }
@@ -410,11 +414,36 @@ router.get('/', async (req, res) => {
     Object.assign(q, req.query.adminOnly === 'true' && viewerAdmin ? { adminOnly: true } : NOT_ADMIN_ONLY);
     if (andConditions.length === 1) Object.assign(q, andConditions[0]);
     else if (andConditions.length > 1) q.$and = andConditions;
-    const summaryQ = { ...q };
-
     if (status) {
       const list = String(status).split(',').map((s) => s.trim()).filter(Boolean);
       q.status = list.length > 1 ? { $in: list } : list[0];
+    }
+    // คิว popup QC ต้องกรองก่อนแบ่งหน้า มิฉะนั้นงานรอรับอาจตกหลัง 50 งานทั่วไปแล้วหายจาก dropdown
+    if (req.query.qcPendingReceive === 'true') {
+      q.qcReceivedAt = null;
+      q.status = { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress'] };
+      andConditions.push({ $or: [
+        { routeTargets: 'qc' },
+        { routeTargets: { $exists: false }, 'submittedBy.department': { $not: /^\s*r\s*&\s*d\s*$/i } },
+      ] });
+      andConditions.push({ $or: [
+        { status: { $ne: 'deliveringQC' } },
+        { sampleSentAt: { $ne: null } },
+        { 'labelDeliveries.0': { $exists: true } },
+      ] });
+      if (andConditions.length === 1) Object.assign(q, andConditions[0]);
+      else if (andConditions.length > 1) q.$and = andConditions;
+    }
+    // ตารางทดสอบ QC: รับเฉพาะงานที่ QC รับแล้วก่อนแบ่งหน้า เพื่อไม่ให้งานหายหลัง 50 คำร้องทั่วไป
+    if (req.query.qcTestingReceived === 'true') {
+      q.status = { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress', 'success'] };
+      andConditions.push({ $or: [
+        { qcReceivedAt: { $ne: null } },
+        { labelReceipts: { $elemMatch: { side: 'qc' } } },
+        { qcReceivedAt: null, labReceivedAt: null, receivedAt: { $ne: null } },
+      ] });
+      if (andConditions.length === 1) Object.assign(q, andConditions[0]);
+      else if (andConditions.length > 1) q.$and = andConditions;
     }
     // ?labPending=true → ซ่อนคำร้องที่ Lab อนุมัติผลแล้ว (งานฝั่ง Lab จบ ย้ายไปหน้าผลวิเคราะห์ Lab)
     if (req.query.labPending === 'true') q.labApprovedAt = null;
@@ -483,6 +512,8 @@ router.get('/', async (req, res) => {
     // ?assignee=<ชื่อ> | __none__ → ตัวกรอง "คน" (ผู้รับผิดชอบ assignedTo.name) ทั้งชุดข้อมูล ไม่ใช่แค่หน้าที่โหลด
     // เป็นเงื่อนไข AND เพิ่ม — แคบลงจากสิทธิ์/ตัวกรองเดิมเท่านั้น ผู้ใช้ทั่วไปใส่ชื่อคนอื่นก็ไม่เห็นงานเพิ่ม
     // ซ่อนผลใบนำส่งตามช่วงวันสร้าง (petitionResultVisibility) — จุดกรองร่วมจุดเดียว ทุกสถานะ ทุกตัวกรองด้านบน
+    // summary/count/list ใช้ query สุดท้ายชุดเดียวกัน รวม qcPendingReceive และ filter พิเศษทั้งหมด
+    const summaryQ = { ...q };
     const listQ = withHiddenPetitionsExcluded(withAssigneeFilter(q, req.query.assignee));
     // ?includeAssignees=true → รายชื่อผู้รับผิดชอบจากทั้งชุดที่ผู้ใช้เห็นได้ (ก่อนกรองคน) สำหรับ dropdown
     const assigneesPromise = req.query.includeAssignees === 'true' ? assigneeOptions(q) : Promise.resolve(undefined);
@@ -492,7 +523,7 @@ router.get('/', async (req, res) => {
           { $match: { ...listQ, deletedAt: null } },
           ...buildSearchRankingStages(search, {
             primary: ['petitionNo'],
-            secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo', 'items.sampleId', 'items.itemNo', 'items.lotNo', 'items.sampleName', 'items.commonName'],
+            secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo', 'items.sampleId', 'items.itemNo', 'items.lotNo', 'items.sampleName', 'items.commonName', 'sampleLabelNumbers.groups.qc', 'sampleLabelNumbers.groups.lab'],
           }, { createdAt: -1 }),
           { $skip: (page - 1) * limit },
           { $limit: limit },
@@ -841,23 +872,44 @@ const scanPetitionHandler = async (req, res) => {
       const side = label[1].toUpperCase() === 'P' ? 'qc' : 'lab';
       const num = Number(label[2]);
       const thisYear = new Date().getFullYear() + 543;
-      const year = label[3] ? Math.floor(thisYear / 100) * 100 + Number(label[3]) : thisYear;
+      const year = label[3] ? Math.floor(thisYear / 100) * 100 + Number(label[3]) : null;
       const letter = label[1].toUpperCase();
       const variants = [...new Set([letter + num, letter + String(num).padStart(2, '0'), letter + String(num).padStart(3, '0')])];
-      const found = await Petition.find({
-        'sampleLabelNumbers.year': year,
+      const filter = {
         status: { $ne: 'deleted' },
         $or: [
           { ['sampleLabelNumbers.' + side]: { $in: variants } },
           { ['sampleLabelNumbers.groups.' + side]: { $in: variants } },
         ],
-      }).sort({ createdAt: -1 }).limit(5).lean();
+      };
+      if (year) filter['sampleLabelNumbers.year'] = year;
+      const found = await Petition.find(filter).sort({ createdAt: -1 }).limit(6).lean();
+      const visible = [];
       for (const candidate of found) {
         if (await hiddenFromViewer(req, candidate)) continue;
-        return res.json(await latestDeliverableRevision(candidate));
+        visible.push(candidate);
       }
+      if (visible.length > 1) return res.status(409).json({ error: { message: 'พบเลขนำส่ง ' + code + ' มากกว่า 1 รายการ กรุณาระบุปี เช่น ' + letter + num + '/' + String(thisYear).slice(-2) } });
+      if (visible.length === 1) return res.json(await latestDeliverableRevision(visible[0]));
       return res.status(404).json({ error: { message: 'ไม่พบคำร้องจากเลขนำส่ง ' + code } });
     }
+
+    // QR ล่างบนป้ายเก็บ Batch No. เท่านั้น: รับได้เมื่อชี้ไปยังรายการเดียวแบบ exact
+    const batchRx = new RegExp('^\\s*' + code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i');
+    const byBatch = await Petition.find({ 'items.batchNo': batchRx, status: { $ne: 'deleted' } })
+      .sort({ createdAt: -1 }).limit(3).lean();
+    const batchMatches = [];
+    for (const candidate of byBatch) {
+      if (await hiddenFromViewer(req, candidate)) continue;
+      for (const item of candidate.items || []) {
+        if (batchRx.test(String(item.batchNo || ''))) batchMatches.push({ candidate, item });
+      }
+    }
+    if (batchMatches.length === 1) {
+      const { candidate, item } = batchMatches[0];
+      return res.json({ ...await latestDeliverableRevision(candidate), scannedItemSeq: item.seq });
+    }
+    if (batchMatches.length > 1) return res.status(409).json({ error: { message: 'พบ Batch No. ซ้ำ กรุณาสแกน QR บนของป้ายแทน' } });
 
     const query = [
       { petitionNo: code },
@@ -1768,11 +1820,6 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
     if (req.body?.additionalSampleId || req.body?.additionalSampleCode) return await changeAdditionalSampleState(req, res, before, 'deliver');
     if (pendingAdditionalSamples(before).length) return res.status(409).json({ error: { message: 'กรุณาสแกน QR ใบนำส่งตัวอย่างเพิ่มของรอบนี้' } });
     if (before.additionalSampleRequests?.length) return res.status(409).json({ error: { message: 'คำขอนี้นำส่งแล้ว กรุณาใช้ QR รอบตัวอย่างเพิ่ม' } });
-    // สแกนส่งซ้ำหลัง QC/Lab รับตัวอย่างแล้ว ต้องไม่ถอยสถานะกลับเป็น sampleSent
-    // (เคยทำให้ใบที่กำลังทดสอบหลุดจากคิว Lab/อนุมัติผล เช่น P-2611-0027)
-    if (!['deliveringQC', 'sampleSent'].includes(before.status)) {
-      return res.status(409).json({ error: { message: 'คำขอนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' } });
-    }
     const actor = req.body?.actor || 'system';
     const deliveredBy = req.body?.deliveredBy?.name ? await resolveEmployeeActor(req.body.deliveredBy) : undefined;
     const versionGuard = { ...q, status: before.status, __v: before.__v == null ? { $exists: false } : before.__v };
@@ -1784,7 +1831,7 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
       const push = { $push: { labelDeliveries: { $each: deliveryPlan.keys.map((key) => ({ key, sentAt: now, sentBy: actor, deliveredBy: deliveredBy?.name })) } } };
       const set = {};
       if (deliveredBy) set.deliveredBy = deliveredBy;
-      if (deliveryPlan.complete) { set.status = 'sampleSent'; if (!before.sampleSentAt) set.sampleSentAt = now; }
+      if (deliveryPlan.complete && ['deliveringQC', 'sampleSent'].includes(before.status)) { set.status = 'sampleSent'; if (!before.sampleSentAt) set.sampleSentAt = now; }
       const doc = await Petition.findOneAndUpdate(versionGuard, { ...(Object.keys(set).length ? { $set: set } : {}), ...push, $inc: { __v: 1 } }, { new: true });
       if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
       logAudit(doc, {
@@ -1796,6 +1843,10 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
         metadata: { labelKeys: deliveryPlan.keys, labels: deliveryPlan.labels, partial: !deliveryPlan.complete },
       });
       return res.json(doc);
+    }
+    // คำขอเก่า/ป้ายเดียวไม่มี identity รายป้าย: ห้ามสแกนส่งซ้ำหลังรับแล้ว เพราะจะถอยสถานะงาน
+    if (!['deliveringQC', 'sampleSent'].includes(before.status)) {
+      return res.status(409).json({ error: { message: 'คำขอนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' } });
     }
     if (before.sampleSentAt && before.status === 'sampleSent' && (before.labelDeliveries ?? []).length) {
       return res.status(409).json({ error: { message: 'ส่งตัวอย่างครบทุกใบนำส่งแล้ว', code: 'ALREADY_SENT' } });
@@ -1820,20 +1871,26 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
   }
 }));
 
-// PATCH /api/petitions/:id/receive  → QC/Lab รับตัวอย่าง (scan รับ)
-router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
+// ใช้ร่วมกันทั้งรับทีละใบและ batch เพื่อไม่ให้ validation/status/audit drift
+async function receivePetition(req, res) {
   try {
     const id = req.params.id;
     const q = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { petitionNo: id };
     let before = await Petition.findOne(q).lean();
     if (!before) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const batchUser = req.receiveBatchUser;
+    const requestedSide = req.body?.side === 'lab' ? 'lab' : 'qc';
+    // batch: ปิด existence/status oracle โดยตอบเหมือนไม่พบก่อนตรวจสถานะหรือรายละเอียดใด ๆ
+    if (batchUser && !canTestSide(batchUser, before, requestedSide)) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (req.body?.additionalSampleId || req.body?.additionalSampleCode) return await changeAdditionalSampleState(req, res, before, 'receive');
     // บล็อกเฉพาะสถานะที่ปิดงานแล้ว — ฝั่งที่สอง (Lab/QC) ยังรับได้แม้ status เป็น pendingReview/inProgress
     if (['success', 'approved', 'rejected'].includes(before.status)) {
       return badRequest(res, `ไม่สามารถรับได้: สถานะปัจจุบันคือ ${before.status}`);
     }
     const actor = req.body?.actor || 'system';
-    const side = req.body?.side === 'lab' ? 'lab' : 'qc';
+    const side = requestedSide;
+    // retry batch เดิมหลังรับครบแล้วต้องปลอดภัยและไม่สร้าง audit/receipt ซ้ำ
+    if (before[`${side}ReceivedAt`]) return res.json(before);
     // รับตัวอย่าง Lab (รอบปกติ): ต้อง login; คนที่ไม่ใช่หัวหน้ารับได้เฉพาะช่วงมอบหมายอิสระ
     if (side === 'lab') {
       const user = await currentUser(req);
@@ -1931,7 +1988,76 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
   }
-}));
+}
+
+const queuedReceivePetition = serializePetitionWrite(receivePetition);
+
+// PATCH /api/petitions/:id/receive  → QC/Lab รับตัวอย่าง (scan รับ)
+router.patch('/:id/receive', queuedReceivePetition);
+
+const RECEIVE_BATCH_MAX = 50;
+
+function receiveBatchEntryKey(entry) {
+  return JSON.stringify([
+    String(entry.petitionId || '').trim(),
+    String(entry.additionalSampleCode || '').trim(),
+    Number(entry.itemSeq) || null,
+    [...(entry.labelKeys || [])].map(String).sort(),
+  ]);
+}
+
+function validateReceiveBatch(body) {
+  if (!body || !['qc', 'lab'].includes(body.side)) return 'side ต้องเป็น qc หรือ lab';
+  if (!Array.isArray(body.entries) || body.entries.length === 0) return 'entries ต้องมีอย่างน้อย 1 รายการ';
+  if (body.entries.length > RECEIVE_BATCH_MAX) return `entries ต้องไม่เกิน ${RECEIVE_BATCH_MAX} รายการ`;
+  const seen = new Set();
+  for (const entry of body.entries) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return 'entry ไม่ถูกต้อง';
+    if (!String(entry.petitionId || '').trim()) return 'ทุก entry ต้องมี petitionId';
+    if (entry.labelKeys !== undefined && (!Array.isArray(entry.labelKeys) || entry.labelKeys.some((key) => typeof key !== 'string' || !key.trim()))) return 'labelKeys ไม่ถูกต้อง';
+    if (entry.sampleNumbers !== undefined && (!Array.isArray(entry.sampleNumbers) || entry.sampleNumbers.some((row) => !row || !Number.isInteger(Number(row.itemSeq)) || !String(row.sampleId || '').trim()))) return 'sampleNumbers ไม่ถูกต้อง';
+    const key = receiveBatchEntryKey(entry);
+    if (seen.has(key)) return 'พบ entry ซ้ำใน batch เดียวกัน';
+    seen.add(key);
+  }
+  return '';
+}
+
+function invokeQueuedReceive(req, entry, actor, user) {
+  return new Promise((resolve) => {
+    const result = { statusCode: 200, body: undefined };
+    const res = {
+      status(code) { result.statusCode = code; return this; },
+      json(body) { result.body = body; resolve(result); return this; },
+    };
+    const body = { ...entry, side: req.body.side, actor };
+    delete body.petitionId;
+    queuedReceivePetition({ ...req, params: { ...req.params, id: entry.petitionId }, body, receiveBatchUser: user }, res, (err) => {
+      if (err) resolve({ statusCode: 500, body: { error: { message: err.message } } });
+    });
+  });
+}
+
+// POST /api/petitions/receive-batch → แต่ละใบ atomic แยกกัน; ใบล้มไม่ rollback ใบสำเร็จ
+router.post('/receive-batch', async (req, res) => {
+  const error = validateReceiveBatch(req.body);
+  if (error) return res.status(400).json({ error: { message: error } });
+  // actor จาก body ไม่ได้รับความเชื่อถือ; ใช้ session/header ที่ currentUser ตรวจแล้วเท่านั้น
+  const user = await currentUser(req).catch(() => null);
+  if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+  const actor = user.name || user.email;
+  const results = await Promise.all(req.body.entries.map(async (entry) => {
+    const outcome = await invokeQueuedReceive(req, entry, actor, user);
+    if (outcome.statusCode >= 200 && outcome.statusCode < 300) return { petitionId: entry.petitionId, ok: true, petition: outcome.body };
+    return {
+      petitionId: entry.petitionId,
+      ok: false,
+      ...(outcome.body?.error?.code ? { code: outcome.body.error.code } : {}),
+      error: outcome.body?.error?.message || 'รับตัวอย่างไม่สำเร็จ',
+    };
+  }));
+  return res.json({ results });
+});
 
 // ===== มอบหมายงาน Lab =====
 // หัวหน้า Lab (หรือ admin) เท่านั้นที่มอบหมาย/เปลี่ยนผู้รับงานได้ ส่วนเจ้าหน้าที่ Lab (lab-analyze)

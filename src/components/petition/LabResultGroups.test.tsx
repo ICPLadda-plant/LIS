@@ -65,5 +65,26 @@ describe("LabResultGroups approval key cards", () => {
     expect(card("%RSD of sample")).toHaveTextContent("ไม่ผ่าน");
     expect(card("Control Sample")).toHaveTextContent("-");
   });
+
+  it("shows SG to 3 decimals when it shares the %AI parameter", () => {
+    const r = (label: string, value: string): ApprovalFieldRow => ({ key: label, label, value, standardText: "", abnormal: false, note: "", phase: 1 });
+    const groups: ApprovalItemGroup[] = [{ seq: 1, sampleName: "X", unmatched: false, params: [{ parameterId: "p", parameterName: "%AI", scope: "lab", hasPhases: false,
+      rows: [r("%AI", "15"), r("ค่าถพ.", "0.9874"), r("อุณหภูมิ", "30")] }] }];
+    render(<LabResultGroups groups={groups} collapseExtra />);
+    expect(screen.getByText("ค่าถพ.").closest("div.rounded-lg")).toHaveTextContent("0.987");
+    expect(screen.queryByText("อุณหภูมิ")).not.toBeInTheDocument();
+  });
+
+  it("keeps a separate SG parameter and renders no duplicate SG tile", () => {
+    const r = (key: string, label: string, value: string): ApprovalFieldRow => ({ key, label, value, standardText: "", abnormal: false, note: "", phase: 1 });
+    const groups: ApprovalItemGroup[] = [{ seq: 1, sampleName: "X", unmatched: false, params: [
+      { parameterId: "ai", parameterName: "%AI", scope: "lab", hasPhases: false, rows: [r("ai", "%AI", "15")] },
+      { parameterId: "sg", parameterName: "ค่า ถพ.", scope: "lab", hasPhases: false, rows: [r("sg", "ค่าถพ.", "1.002"), r("temp", "อุณหภูมิ", "25")] },
+    ] }];
+    render(<LabResultGroups groups={groups} collapseExtra />);
+    expect(screen.getAllByText("ค่าถพ.")).toHaveLength(1);
+    expect(screen.getByText("ค่าถพ.").closest("div.rounded-lg")).toHaveTextContent("1.002");
+    expect(screen.queryByText("อุณหภูมิ")).not.toBeInTheDocument();
+  });
 });
 

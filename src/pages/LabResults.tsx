@@ -4,6 +4,7 @@ import AppLayout from "@/components/lis/AppLayout";
 import { usePetitionList } from "@/hooks/usePetition";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import { rankSearchResults } from "@/lib/searchRanking";
+import { petitionDeliveryLabelNumbers } from "@/lib/petitionLabelSearch";
 import { shouldSendItemToLab } from "@/lib/petitionRouting";
 import type { Petition } from "@/types/petition.types";
 import { fullThaiTitle } from "@/lib/labReport";
@@ -67,7 +68,7 @@ export default function LabResults() {
     if (!q) return items.sort((a, b) => maxSampleNo(b) - maxSampleNo(a));
     const matches = items.filter((p) => {
       const sampleText = resultItems(p).map((item) => `${displayDrugName(item.sampleName)} ${displayDrugName(item.commonName ?? "")} ${item.batchNo} ${item.sampleId}`).join(" ");
-      return `${p.petitionNo} ${labLabelNumbersForItems(p, resultItems(p)).join(" ")} ${p.submittedBy?.name ?? ""} ${p.labCompletedBy ?? p.assignedTo?.name ?? ""} ${sampleText}`.toLowerCase().includes(q);
+      return `${p.petitionNo} ${petitionDeliveryLabelNumbers(p).join(" ")} ${labLabelNumbersForItems(p, resultItems(p)).join(" ")} ${p.submittedBy?.name ?? ""} ${p.labCompletedBy ?? p.assignedTo?.name ?? ""} ${sampleText}`.toLowerCase().includes(q);
     });
     return rankSearchResults(matches, search, (petition) => {
       const itemNos = (petition.items ?? []).map((item) => item.itemNo).filter((itemNo) => itemNo?.trim());
@@ -90,7 +91,7 @@ export default function LabResults() {
           <input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="ค้นหาเลขคำร้อง / เลขที่ตัวอย่าง / ชื่อยา / Batch / ผู้วิเคราะห์"
+            placeholder="ค้นหาเลขคำร้อง / เลขใบนำส่ง / เลขที่ตัวอย่าง / ชื่อยา / Batch / ผู้วิเคราะห์"
             className="rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
           />
         </div>

@@ -1,0 +1,6 @@
+fix: ใบรายงานผลวิเคราะห์ ค่า ถ.พ. ตรงเลขตัวอย่าง เรียงเลขน้อยไปมาก
+
+สาเหตุ: sgConfirmTargets (ก่อน bf129ecd) stamp sgConfirmedValue ให้ทุก item ใน batch เดียวกัน
+ทำให้ labelGroup 2 (เช่น 3716/69) ได้ค่าของ group 1. buildChemAnalysisSheets จึงเลือกค่าวัดจริง
+(sg.result / qcSpecificGravity) ก่อน sgConfirmedValue และเรียงคอลัมน์ตาม sampleId.
+ChemReportTodayDialog เรียงตามเลขตัวอย่างแทน batch.

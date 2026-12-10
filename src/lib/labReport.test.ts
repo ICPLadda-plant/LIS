@@ -134,7 +134,7 @@ describe("buildLabReportPages", () => {
     });
   });
 
-  it("เมื่อมี Density แสดงผลเป็น %W/V และแยก Density เป็นแถวของตัวเอง", () => {
+  it.each(["30.03", "29.6", "30"])("เมื่อมี Density ที่อุณหภูมิ %s แสดงอุณหภูมิเป็นจำนวนเต็มและค่า Density 3 ตำแหน่ง", (temperature) => {
     const densityGroups: ApprovalItemGroup[] = [{
       ...groups[0],
       params: [
@@ -143,7 +143,7 @@ describe("buildLabReportPages", () => {
           parameterId: "density", parameterName: "Density", scope: "lab", hasPhases: false,
           rows: [
             { key: "density", label: "ค่าถพ. — GLYPHOSATE", value: "1.06", standardText: "", abnormal: false, note: "", phase: 1 },
-            { key: "temp", label: "อุณหภูมิ", unit: "C", value: "30.00", standardText: "", abnormal: false, note: "", phase: 1 },
+            { key: "temp", label: "อุณหภูมิ", unit: "C", value: temperature, standardText: "", abnormal: false, note: "", phase: 1 },
           ],
         },
       ],

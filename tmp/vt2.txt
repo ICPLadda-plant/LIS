@@ -1,0 +1,46 @@
+
+ RUN  v3.2.4 C:/Users/ICPL-IT/Desktop/LIS
+
+ ✓ src/lib/chemAnalysisReport.test.ts (18 tests) 14ms
+ ❯ src/lib/labResultReport.siblingDensity.test.ts (4 tests | 1 failed) 31ms
+   × lab report ถ.พ. for a batch split into a QC item and a Lab-only item > fills ถ.พ. from the QC item of the same batch, not from another batch 24ms
+     → expected { ai: [ '15.17' ], sg: '1.060', …(5) } to match object { …(3) }
+(4 matching properties omitted from actual)
+   ✓ lab report ถ.พ. for a batch split into a QC item and a Lab-only item > leaves ถ.พ. blank when no QC item shares the batch 2ms
+   ✓ lab report density with labelGroup split (same batch) > each Lab item gets the density of its own group 3ms
+   ✓ lab report density with labelGroup split (same batch) > prefers the measured density over a shared confirmed value and sorts by sample number 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/lib/labResultReport.siblingDensity.test.ts > lab report ถ.พ. for a batch split into a QC item and a Lab-only item > fills ถ.พ. from the QC item of the same batch, not from another batch
+AssertionError: expected { ai: [ '15.17' ], sg: '1.060', …(5) } to match object { …(3) }
+(4 matching properties omitted from actual)
+
+- Expected
++ Received
+
+  {
+    "ai": [
+      "15.17",
+    ],
+    "batchNo": "26S-GFSAM-15SL-LO-111",
+-   "sg": "1.060 g/cm³",
++   "sg": "1.060",
+  }
+
+ ❯ src/lib/labResultReport.siblingDensity.test.ts:41:46
+     39| describe('lab report ถ.พ. for a batch split into a QC item and a Lab-o…
+     40|   it('fills ถ.พ. from the QC item of the same batch, not from another …
+     41|     expect(sheetFor(results).lab.samples[0]).toMatchObject({ batchNo: …
+       |                                              ^
+     42|   });
+     43| 
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 21 passed (22)
+   Start at  19:42:28
+   Duration  2.79s (transform 420ms, setup 428ms, collect 830ms, tests 45ms, environment 2.07s, prepare 1.23s)
+

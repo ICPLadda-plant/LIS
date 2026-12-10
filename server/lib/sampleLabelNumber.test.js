@@ -140,3 +140,18 @@ test('undeliveredLabelKeys: ส่งทีละใบแล้ว ใบที
   // ส่งทั้งคำร้อง (ไม่มี labelDeliveries) = รับได้เหมือนเดิม
   assert.deepEqual(undelivered({ ...petition, labelDeliveries: undefined }, ['155|']), []);
 });
+
+for (const target of [
+  { key: '001|', itemSeq: 1, label: 'P01/69', sibling: '002|' },
+  { key: '002|', itemSeq: 2, label: 'P02/69', sibling: '001|' },
+]) test(`identity กลางแยก ${target.label} จาก sibling ทุกสถานะ`, () => {
+  const { planLabelDelivery } = require('./sampleLabelNumber');
+  const siblingReceived = twoBatchPetition({
+    status: 'inProgress',
+    labelDeliveries: [{ key: target.sibling }],
+    labelReceipts: [{ key: target.sibling, side: 'qc' }],
+  });
+  assert.deepEqual(planLabelDelivery(siblingReceived, { itemSeq: target.itemSeq })?.keys, [target.key]);
+  assert.equal(planLabelDelivery({ ...siblingReceived, labelDeliveries: [{ key: target.key }] }, { itemSeq: target.itemSeq }).code, 'ALREADY_SENT');
+  assert.equal(planLabelDelivery({ ...siblingReceived, labelDeliveries: [], labelReceipts: [{ key: target.key, side: 'qc' }] }, { itemSeq: target.itemSeq }).code, 'ALREADY_RECEIVED');
+});

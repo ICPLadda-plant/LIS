@@ -835,7 +835,7 @@ export default function LabTestingPage() {
           search={{
             value: search,
             onChange: setSearch,
-            placeholder: 'ค้นหาเลขที่คำร้อง / ชื่อตัวอย่าง...',
+            placeholder: 'ค้นหาเลขที่คำร้อง / เลขใบนำส่ง / ชื่อตัวอย่าง...',
           }}
           filters={
             <>

@@ -78,6 +78,10 @@ export function additionalSamplePayload(request?: AdditionalSampleRequest | null
   return request ? { additionalSampleId: request._id, additionalSampleCode: request.qrCode, side: request.side } : {};
 }
 
+export function resolvedScannedItemSeq(petition: Petition, raw: string): number | null {
+  return extractScannedItemSeq(raw) ?? petition.scannedItemSeq ?? null;
+}
+
 export function additionalSampleQrValue(
   petition: Petition,
   request: AdditionalSampleRequest,

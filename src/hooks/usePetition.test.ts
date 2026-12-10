@@ -2,6 +2,7 @@ import { render, renderHook, waitFor, act } from '@testing-library/react';
 import { createElement, useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { usePetition, usePetitionList } from './usePetition';
+import { DATA_CHANGED_EVENT } from '@/lib/realtime';
 
 function mockFetchOk() {
   const fn = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit): Promise<{ ok: boolean; json: () => Promise<unknown> }> => ({
@@ -122,6 +123,112 @@ describe('usePetitionList auto-refetch', () => {
 
     const requestedUrl = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
     expect(requestedUrl.searchParams.get('awaitingQcApproval')).toBe('true');
+  });
+
+  it('requests the server-filtered QC receive queue', async () => {
+    const { result } = renderHook(() => usePetitionList({ qcPendingReceive: true, limit: 100 }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const requestedUrl = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+    expect(requestedUrl.searchParams.get('qcPendingReceive')).toBe('true');
+  });
+
+  it('requests the server-filtered QC testing queue', async () => {
+    const { result } = renderHook(() => usePetitionList({ qcTestingReceived: true, limit: 100 }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const requestedUrl = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+    expect(requestedUrl.searchParams.get('qcTestingReceived')).toBe('true');
+  });
+
+  it('loads every QC receive page past the server cap and aggregates 101+ records', async () => {
+    const records = Array.from({ length: 205 }, (_, index) => ({ _id: `p-${index + 1}` }));
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      const page = Number(url.searchParams.get('page') || 1);
+      const limit = Number(url.searchParams.get('limit') || 100);
+      return {
+        ok: true,
+        json: async () => ({ items: records.slice((page - 1) * limit, page * limit), total: records.length, page, limit }),
+      };
+    });
+
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, search: 'CY', dept: 'fg', limit: 100 },
+      { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 },
+    ));
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(205));
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').searchParams.get('page')))
+      .toEqual([null, '2', '3']);
+    for (const [input] of fetchMock.mock.calls) {
+      const params = new URL(String(input), 'http://localhost').searchParams;
+      expect(params.get('qcPendingReceive')).toBe('true');
+      expect(params.get('search')).toBe('CY');
+      expect(params.get('dept')).toBe('fg');
+    }
+  });
+
+  it('full queue disables interval/focus bursts but still supports realtime and manual refresh', async () => {
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, limit: 100 },
+      { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 },
+    ));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const initial = fetchMock.mock.calls.length;
+
+    act(() => window.dispatchEvent(new Event('focus')));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(fetchMock).toHaveBeenCalledTimes(initial);
+
+    act(() => window.dispatchEvent(new CustomEvent(DATA_CHANGED_EVENT, { detail: { resource: 'petitions' } })));
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(initial + 1));
+
+    act(() => result.current.refresh());
+    await waitFor(() => expect(fetchMock.mock.calls.length).toBe(initial + 2));
+  });
+
+  it('returns a clear error instead of silently truncating when the full queue exceeds its page cap', async () => {
+    fetchMock.mockImplementation(async () => ({
+      ok: true,
+      json: async () => ({ items: Array.from({ length: 100 }, (_, index) => ({ _id: `p-${index}` })), total: 301, page: 1, limit: 100 }),
+    }));
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, limit: 100 },
+      { fetchAllPages: true, maxFetchAllPages: 3, refetchOnFocus: false, pollMs: 0 },
+    ));
+
+    await waitFor(() => expect(result.current.error).toContain('เกินเพดาน 300 รายการ'));
+    expect(result.current.data).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('clears partial and stale full-queue data when a middle page fails, then recovers on retry', async () => {
+    const records = Array.from({ length: 205 }, (_, index) => ({ _id: `p-${index + 1}` }));
+    let failPage2 = false;
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      const page = Number(url.searchParams.get('page') || 1);
+      if (failPage2 && page === 2) return { ok: false, json: async () => ({ error: { message: 'โหลดหน้าที่ 2 ไม่สำเร็จ' } }) };
+      return {
+        ok: true,
+        json: async () => ({ items: records.slice((page - 1) * 100, page * 100), total: records.length, page, limit: 100 }),
+      };
+    });
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, limit: 100 },
+      { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 },
+    ));
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(205));
+
+    failPage2 = true;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe('โหลดหน้าที่ 2 ไม่สำเร็จ'));
+    expect(result.current.data).toBeNull();
+
+    failPage2 = false;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(205));
+    expect(result.current.error).toBeNull();
   });
 });
 

@@ -37,6 +37,7 @@ import { requiresQcTrack } from '@/lib/petitionRouting';
 import { formatSendDayKey, isVisibleInQcTestingQueue, splitPetitionByQcSlip, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
+import { petitionDeliveryLabelNumbers } from '@/lib/petitionLabelSearch';
 import { prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
 import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
@@ -86,10 +87,10 @@ export default function QCTestingPage() {
   const selectedCalendarDate = selectedDate ? dateFromKey(selectedDate) : undefined;
 
   const { data, loading, refresh } = usePetitionList({
-    status: 'sampleSent,pendingReview,inProgress,success',
     search,
     dept: dept || undefined,
-    limit: 50,
+    limit: 100,
+    qcTestingReceived: true,
   });
   // คำร้องเฉพาะ Admin ถูกซ่อนจากรายการปกติ จึงดึงแยกมารวมให้ Admin ทดสอบ QC ได้
   const { user } = useAuth();
@@ -101,22 +102,17 @@ export default function QCTestingPage() {
     limit: 50,
     adminOnly: true,
   }, { enabled: isAdmin });
-  const {
-    data: staleReceivedData,
-    loading: staleReceivedLoading,
-    refresh: refreshStaleReceived,
-  } = usePetitionList({
-    status: 'deliveringQC',
+  const { data: pendingReceiveData, error: pendingReceiveError, refresh: refreshPendingReceive } = usePetitionList({
+    limit: 100,
     search,
     dept: dept || undefined,
-    limit: 50,
-  });
+    qcPendingReceive: true,
+  }, { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 });
 
   // 1 card = 1 ใบนำส่ง P (batch + ส่วน); คำร้องเก่าที่ไม่มีเลขกลุ่มแยกตามวันที่ส่งแบบเดิม
   const visiblePetitions: SendDayPetition[] = [
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
     ...(data?.items ?? []),
-    ...(staleReceivedData?.items ?? []),
   ].filter(isVisibleInQcTestingQueue).flatMap((petition) => splitPetitionByQcSlip(petition)
     // รับทีละป้าย: card แสดงเฉพาะตัวอย่างที่ QC รับแล้ว ป้ายที่ยังไม่ส่ง/ยังไม่รับไม่ขึ้นเป็นงาน
     // ต้องเช็กกับคำร้องเต็ม: card ที่แยกแล้วเหลือป้ายเดียว labelReceiptChoices จึงคืน null และไม่กรอง
@@ -131,6 +127,7 @@ export default function QCTestingPage() {
       primary: itemNos.length ? itemNos : [petition.petitionNo],
       secondary: [
         petition.petitionNo,
+        ...petitionDeliveryLabelNumbers(petition),
         ...(petition.prodOrderNos ?? []),
         petition.productionWorkflow?.requestNo,
         petition.productionWorkflow?.lisPetitionNo,
@@ -143,8 +140,7 @@ export default function QCTestingPage() {
   // ดึงจากรายการดิบ: คำร้องที่ส่งทีละใบนำส่งแล้วแต่ QC ยังไม่รับสักใบ ถูกกรองออกจากคิวงานไปแล้ว
   const pendingQcReceive = prioritizeUrgentPetitions([
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
-    ...(data?.items ?? []),
-    ...(staleReceivedData?.items ?? []),
+    ...(pendingReceiveData?.items ?? []),
   ].filter((p, index, all) => all.findIndex((other) => other._id === p._id) === index)
     .filter((p) => requiresQcTrack(p) && !qcReceivedAt(p) && !['success', 'approved', 'rejected'].includes(p.status))
     // ส่งทีละใบนำส่ง: ต้องมีป้าย QC ที่ส่งแล้วแต่ยังไม่รับอย่างน้อยหนึ่งใบ
@@ -349,7 +345,7 @@ export default function QCTestingPage() {
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: 'ค้นหาเลขที่คำร้อง / ชื่อตัวอย่าง...',
+          placeholder: 'ค้นหาเลขที่คำร้อง / เลขใบนำส่ง / ชื่อตัวอย่าง...',
         }}
         filters={
           <>
@@ -421,21 +417,25 @@ export default function QCTestingPage() {
         columns={columns}
         data={tabPetitions}
         rowKey={(p) => `${p._id}:${p.qcSlipKey ?? p.sendDayKey ?? ''}`}
-        isLoading={loading || staleReceivedLoading}
+        isLoading={loading}
         rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
         onRowClick={(p) => {
           if (qcWorkReceived(p)) navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
         }}
         emptyTitle={tab === 'done' ? 'ไม่มีคำร้องที่ตรวจเสร็จแล้ว' : tab === 'tomorrow' ? 'ไม่มีรายการที่จะมาพรุ่งนี้' : 'ไม่มีคำร้องที่รอตรวจ'}
       />
+      {pendingReceiveError ? (
+        <p role="alert" className="text-sm text-destructive">โหลดคิวรับตัวอย่าง QC ไม่ครบ: {pendingReceiveError}</p>
+      ) : null}
     </div>
     <QrReceiveModal
       open={scanOpen}
+      batchQueue
       pendingPetitions={pendingQcReceive}
       onClose={() => setScanOpen(false)}
       onReceived={() => {
         refresh();
-        refreshStaleReceived();
+        refreshPendingReceive();
         if (isAdmin) refreshAdminOnly();
       }}
     />

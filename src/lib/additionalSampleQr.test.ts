@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Petition } from '@/types/petition.types';
-import { additionalSampleQrValue, canPrintAdditionalSamples, extractScannedCode, getScannedAdditionalSample } from './additionalSampleQr';
+import { additionalSampleQrValue, canPrintAdditionalSamples, extractScannedCode, getScannedAdditionalSample, resolvedScannedItemSeq } from './additionalSampleQr';
 
 const request = {
   _id: 'round-1', qrCode: 'LIS-EXTRA-11111111-1111-4111-8111-111111111111', side: 'qc',
@@ -22,6 +22,11 @@ describe('additional sample QR boundaries', () => {
 
   it('uses the delivery label over a stale petition id', () => {
     expect(extractScannedCode(JSON.stringify({ id: 'stale-petition', label: 'P451/69', itemSeq: 1 }))).toBe('P451/69');
+  });
+
+  it('uses exact item metadata from a batch lookup but keeps QR itemSeq priority', () => {
+    expect(resolvedScannedItemSeq({ ...petition, scannedItemSeq: 2 }, '26S-ANF1.5+24D3.76-B-137')).toBe(2);
+    expect(resolvedScannedItemSeq({ ...petition, scannedItemSeq: 2 }, JSON.stringify({ itemSeq: 1 }))).toBe(1);
   });
 
   it('creates additional-sample QR with the real label and required round compatibility fields', () => {
