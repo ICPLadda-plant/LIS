@@ -416,6 +416,22 @@ router.get('/', async (req, res) => {
       const list = String(status).split(',').map((s) => s.trim()).filter(Boolean);
       q.status = list.length > 1 ? { $in: list } : list[0];
     }
+    // คิว popup QC ต้องกรองก่อนแบ่งหน้า มิฉะนั้นงานรอรับอาจตกหลัง 50 งานทั่วไปแล้วหายจาก dropdown
+    if (req.query.qcPendingReceive === 'true') {
+      q.qcReceivedAt = null;
+      q.status = { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress'] };
+      andConditions.push({ $or: [
+        { routeTargets: 'qc' },
+        { routeTargets: { $exists: false }, 'submittedBy.department': { $not: /^\s*r\s*&\s*d\s*$/i } },
+      ] });
+      andConditions.push({ $or: [
+        { status: { $ne: 'deliveringQC' } },
+        { sampleSentAt: { $ne: null } },
+        { 'labelDeliveries.0': { $exists: true } },
+      ] });
+      if (andConditions.length === 1) Object.assign(q, andConditions[0]);
+      else if (andConditions.length > 1) q.$and = andConditions;
+    }
     // ?labPending=true → ซ่อนคำร้องที่ Lab อนุมัติผลแล้ว (งานฝั่ง Lab จบ ย้ายไปหน้าผลวิเคราะห์ Lab)
     if (req.query.labPending === 'true') q.labApprovedAt = null;
     // ?urgent=true → เฉพาะงานด่วนที่ยังเปิดอยู่ (ใช้โดยตัวเตือนงานด่วนทุกชั่วโมง)

@@ -123,6 +123,13 @@ describe('usePetitionList auto-refetch', () => {
     const requestedUrl = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
     expect(requestedUrl.searchParams.get('awaitingQcApproval')).toBe('true');
   });
+
+  it('requests the server-filtered QC receive queue', async () => {
+    const { result } = renderHook(() => usePetitionList({ qcPendingReceive: true, limit: 100 }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const requestedUrl = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+    expect(requestedUrl.searchParams.get('qcPendingReceive')).toBe('true');
+  });
 });
 
 describe('usePetition auto-refetch', () => {

@@ -111,6 +111,12 @@ export default function QCTestingPage() {
     dept: dept || undefined,
     limit: 50,
   });
+  const { data: pendingReceiveData, refresh: refreshPendingReceive } = usePetitionList({
+    limit: 100,
+    search,
+    dept: dept || undefined,
+    qcPendingReceive: true,
+  });
 
   // 1 card = 1 ใบนำส่ง P (batch + ส่วน); คำร้องเก่าที่ไม่มีเลขกลุ่มแยกตามวันที่ส่งแบบเดิม
   const visiblePetitions: SendDayPetition[] = [
@@ -143,8 +149,7 @@ export default function QCTestingPage() {
   // ดึงจากรายการดิบ: คำร้องที่ส่งทีละใบนำส่งแล้วแต่ QC ยังไม่รับสักใบ ถูกกรองออกจากคิวงานไปแล้ว
   const pendingQcReceive = prioritizeUrgentPetitions([
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
-    ...(data?.items ?? []),
-    ...(staleReceivedData?.items ?? []),
+    ...(pendingReceiveData?.items ?? []),
   ].filter((p, index, all) => all.findIndex((other) => other._id === p._id) === index)
     .filter((p) => requiresQcTrack(p) && !qcReceivedAt(p) && !['success', 'approved', 'rejected'].includes(p.status))
     // ส่งทีละใบนำส่ง: ต้องมีป้าย QC ที่ส่งแล้วแต่ยังไม่รับอย่างน้อยหนึ่งใบ
@@ -436,6 +441,7 @@ export default function QCTestingPage() {
       onReceived={() => {
         refresh();
         refreshStaleReceived();
+        refreshPendingReceive();
         if (isAdmin) refreshAdminOnly();
       }}
     />
