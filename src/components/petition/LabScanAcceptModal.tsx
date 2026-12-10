@@ -15,7 +15,7 @@ import { isAssignedTo } from '@/lib/assignment';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 import { isLabAwaitingSgConfirmation, SG_PENDING_LABEL } from '@/lib/sgConfirmation';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
-import { additionalSamplePayload, extractScannedCode, extractScannedItemSeq, fetchPetitionByScannedCode, getScannedAdditionalSample, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
+import { additionalSamplePayload, extractScannedCode, fetchPetitionByScannedCode, getScannedAdditionalSample, resolvedScannedItemSeq, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
 import { earliestDayPendingKeys, labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
 import { sampleLabelGroupKey } from '@/lib/petitionSampler';
 import PendingPetitionSelect from '@/components/petition/PendingPetitionSelect';
@@ -186,7 +186,7 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
         return;
       }
 
-      const labelPick = request ? null : pickScannedLabels(found, 'lab', extractScannedItemSeq(rawCode), code);
+      const labelPick = request ? null : pickScannedLabels(found, 'lab', resolvedScannedItemSeq(found, rawCode), code);
       if (labelPick && 'error' in labelPick) {
         setErrorMsg(`${found.petitionNo}: ${labelPick.error}`);
         setPhase('error');

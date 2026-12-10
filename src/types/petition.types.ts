@@ -275,6 +275,7 @@ interface PetitionBase {
   sampleLabelNumbers?: { qc?: string; lab?: string; year?: number; groups?: Array<{ key: string; qc?: string; lab?: string }> };
   additionalSampleRequests?: AdditionalSampleRequest[];
   scannedAdditionalSampleId?: string;
+  scannedItemSeq?: number;
   scannedAdditionalSampleCode?: string;
   priority?: 0 | 1;
   cause?: string;

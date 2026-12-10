@@ -859,6 +859,23 @@ const scanPetitionHandler = async (req, res) => {
       return res.status(404).json({ error: { message: 'ไม่พบคำร้องจากเลขนำส่ง ' + code } });
     }
 
+    // QR ล่างบนป้ายเก็บ Batch No. เท่านั้น: รับได้เมื่อชี้ไปยังรายการเดียวแบบ exact
+    const batchRx = new RegExp('^\\s*' + code.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*$', 'i');
+    const byBatch = await Petition.find({ 'items.batchNo': batchRx, status: { $ne: 'deleted' } })
+      .sort({ createdAt: -1 }).limit(3).lean();
+    const batchMatches = [];
+    for (const candidate of byBatch) {
+      if (await hiddenFromViewer(req, candidate)) continue;
+      for (const item of candidate.items || []) {
+        if (batchRx.test(String(item.batchNo || ''))) batchMatches.push({ candidate, item });
+      }
+    }
+    if (batchMatches.length === 1) {
+      const { candidate, item } = batchMatches[0];
+      return res.json({ ...await latestDeliverableRevision(candidate), scannedItemSeq: item.seq });
+    }
+    if (batchMatches.length > 1) return res.status(409).json({ error: { message: 'พบ Batch No. ซ้ำ กรุณาสแกน QR บนของป้ายแทน' } });
+
     const query = [
       { petitionNo: code },
       { 'items.sampleId': code },

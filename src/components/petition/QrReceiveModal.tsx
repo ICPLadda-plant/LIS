@@ -12,7 +12,7 @@ import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/hooks/useAuth';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { normalizeRoles } from '@/lib/roles';
-import { additionalSamplePayload, extractScannedCode, extractScannedItemSeq, fetchPetitionByScannedCode, getScannedAdditionalSample, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
+import { additionalSamplePayload, extractScannedCode, fetchPetitionByScannedCode, getScannedAdditionalSample, resolvedScannedItemSeq, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
 import { labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
 import PendingPetitionSelect from '@/components/petition/PendingPetitionSelect';
 import LabelReceiptPicker from '@/components/petition/LabelReceiptPicker';
@@ -187,7 +187,7 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
       setAdditionalRequest(request ?? null);
       setLabelChoices(null);
       setLabelKeys([]);
-      const labelPick = request ? null : pickScannedLabels(found, 'qc', extractScannedItemSeq(rawCode), code);
+      const labelPick = request ? null : pickScannedLabels(found, 'qc', resolvedScannedItemSeq(found, rawCode), code);
       if (labelPick && 'error' in labelPick) {
         setPetition(found);
         setErrorMsg(`${found.petitionNo}: ${labelPick.error}`);
