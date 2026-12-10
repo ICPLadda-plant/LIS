@@ -175,7 +175,7 @@ function mergeDensityAndUnit(rows: LabReportRow[], fallbackName: string): LabRep
     });
   if (den && hasDensity) {
     const temp = tempRow?.result;
-    const t = temp && Number.isFinite(Number(temp)) ? `${Number(temp)}°C` : "";
+    const t = temp && Number.isFinite(Number(temp)) ? `${Math.round(Number(temp))}°C` : "";
     const value = Number.isFinite(Number(den.result)) ? Number(den.result).toFixed(3) : den.result;
     out.push({ testItem: t ? `Density (T${t})` : "Density", result: `${value} g/cm³`, criteria: "", method: "" });
   }
