@@ -1874,15 +1874,17 @@ async function receivePetition(req, res) {
     const q = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { petitionNo: id };
     let before = await Petition.findOne(q).lean();
     if (!before) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    const batchUser = req.receiveBatchUser;
+    const requestedSide = req.body?.side === 'lab' ? 'lab' : 'qc';
+    // batch: ปิด existence/status oracle โดยตอบเหมือนไม่พบก่อนตรวจสถานะหรือรายละเอียดใด ๆ
+    if (batchUser && !canTestSide(batchUser, before, requestedSide)) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
     if (req.body?.additionalSampleId || req.body?.additionalSampleCode) return await changeAdditionalSampleState(req, res, before, 'receive');
     // บล็อกเฉพาะสถานะที่ปิดงานแล้ว — ฝั่งที่สอง (Lab/QC) ยังรับได้แม้ status เป็น pendingReview/inProgress
     if (['success', 'approved', 'rejected'].includes(before.status)) {
       return badRequest(res, `ไม่สามารถรับได้: สถานะปัจจุบันคือ ${before.status}`);
     }
     const actor = req.body?.actor || 'system';
-    const side = req.body?.side === 'lab' ? 'lab' : 'qc';
-    const batchUser = req.receiveBatchUser;
-    if (batchUser && !canTestSide(batchUser, before, side)) return res.status(403).json({ error: { message: `คุณไม่มีสิทธิ์รับตัวอย่างฝั่ง ${side.toUpperCase()}` } });
+    const side = requestedSide;
     // retry batch เดิมหลังรับครบแล้วต้องปลอดภัยและไม่สร้าง audit/receipt ซ้ำ
     if (before[`${side}ReceivedAt`]) return res.json(before);
     // รับตัวอย่าง Lab (รอบปกติ): ต้อง login; คนที่ไม่ใช่หัวหน้ารับได้เฉพาะช่วงมอบหมายอิสระ

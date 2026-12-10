@@ -1519,7 +1519,7 @@ test('POST /receive-batch enforces side role and keeps per-petition version race
     const denied = await invoke('/receive-batch', 'post', { headers: { 'X-LIS-User': 'lab@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
     assert.equal(denied.statusCode, 200);
     assert.equal(denied.body.results[0].ok, false);
-    assert.match(denied.body.results[0].error, /ไม่มีสิทธิ์/);
+    assert.equal(denied.body.results[0].error, 'ไม่พบคำร้อง');
 
     User.findOne = () => ({ lean: async () => ({ email: 'qc@test', name: 'QC', roles: ['qc-staff'], status: 'active' }) });
     const raced = await invoke('/receive-batch', 'post', { headers: { 'X-LIS-User': 'qc@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
@@ -1528,6 +1528,37 @@ test('POST /receive-batch enforces side role and keeps per-petition version race
   } finally {
     Petition.findOne = originals.findOne;
     Petition.findOneAndUpdate = originals.findOneAndUpdate;
+    User.findOne = originals.userFindOne;
+  }
+});
+
+test('POST /receive-batch unauthorized cannot distinguish missing, active or closed petitions in mixed input', async () => {
+  const originals = { findOne: Petition.findOne, userFindOne: User.findOne };
+  const rows = new Map([
+    ['P-ACTIVE', slipPetition({ petitionNo: 'P-ACTIVE', status: 'sampleSent', routeTargets: ['qc'] })],
+    ['P-CLOSED', slipPetition({ petitionNo: 'P-CLOSED', status: 'success', routeTargets: ['qc'] })],
+  ]);
+  try {
+    Petition.findOne = (query) => ({ lean: async () => rows.get(query.petitionNo) });
+    User.findOne = () => ({ lean: async () => ({ email: 'lab@test', name: 'Lab only', roles: ['lab-analyze'], status: 'active' }) });
+    const denied = await invoke('/receive-batch', 'post', {
+      headers: { 'X-LIS-User': 'lab@test' },
+      body: { side: 'qc', entries: [{ petitionId: 'P-MISSING' }, { petitionId: 'P-CLOSED' }, { petitionId: 'P-ACTIVE' }] },
+    });
+    assert.equal(denied.statusCode, 200);
+    assert.deepEqual(denied.body.results, [
+      { petitionId: 'P-MISSING', ok: false, error: 'ไม่พบคำร้อง' },
+      { petitionId: 'P-CLOSED', ok: false, error: 'ไม่พบคำร้อง' },
+      { petitionId: 'P-ACTIVE', ok: false, error: 'ไม่พบคำร้อง' },
+    ]);
+
+    User.findOne = () => ({ lean: async () => ({ email: 'qc@test', name: 'QC', roles: ['qc-staff'], status: 'active' }) });
+    const authorized = await invoke('/receive-batch', 'post', {
+      headers: { 'X-LIS-User': 'qc@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-CLOSED' }] },
+    });
+    assert.equal(authorized.body.results[0].error, 'ไม่สามารถรับได้: สถานะปัจจุบันคือ success');
+  } finally {
+    Petition.findOne = originals.findOne;
     User.findOne = originals.userFindOne;
   }
 });
