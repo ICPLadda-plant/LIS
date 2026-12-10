@@ -54,3 +54,16 @@ describe("splitRowsBySubstance", () => {
   });
 });
 
+describe("LabResultGroups approval key cards", () => {
+  it("shows System suitability %RSD, Control and %RSD of sample with pass/fail", () => {
+    const r = (label: string, value: string): ApprovalFieldRow => ({ key: label, label, value, standardText: "", abnormal: false, note: "", phase: 1 });
+    const groups: ApprovalItemGroup[] = [{ seq: 1, sampleName: "X", unmatched: false, params: [{ parameterId: "p", parameterName: "%AI", scope: "lab", hasPhases: false,
+      rows: [r("%AI", "15"), r("Area %RSD", "0.5"), r("% Sample %RSD", "6")] }] }];
+    render(<LabResultGroups groups={groups} collapseExtra />);
+    const card = (name: string) => screen.getByText(name).closest("div.rounded-lg") as HTMLElement;
+    expect(card("System suitability %RSD")).toHaveTextContent("ผ่าน");
+    expect(card("%RSD of sample")).toHaveTextContent("ไม่ผ่าน");
+    expect(card("Control Sample")).toHaveTextContent("-");
+  });
+});
+

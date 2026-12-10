@@ -33,6 +33,13 @@ export function splitRowsBySubstance(rows: ApprovalFieldRow[]): { substance: str
   return [...bySubstance].map(([substance, rows]) => ({ substance, rows }));
 }
 
+// ชื่อที่ผู้อนุมัติคุ้น สำหรับการ์ดค่าหลัก
+const TILE_NAMES: [RegExp, string][] = [
+  [/^Area %RSD/i, "System suitability %RSD"],
+  [/^% Sample %RSD/i, "%RSD of sample"],
+];
+const tileLabel = (label: string) => TILE_NAMES.reduce((l, [re, name]) => l.replace(re, name), label);
+
 function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) {
   const pass = /^pass$/i.test(row.value.trim());
   // หน้าออกผล: ค่าที่มีเกณฑ์/ผล Pass-Fail บอกสถานะ ผ่าน/ไม่ผ่าน
@@ -42,7 +49,7 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
     <div className={cn("rounded-lg border bg-card p-3 space-y-1.5", row.abnormal && "border-destructive/50 bg-destructive/5", aiOk && "border-green-500/50 bg-green-50 dark:bg-green-950/20")}>
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs text-muted-foreground break-words">
-          {row.label.replace(/\s*·\s*รายการที่ 1$/, "")}{row.unit ? ` (${row.unit})` : null}
+          {tileLabel(row.label).replace(/\s*·\s*รายการที่ 1$/, "")}{row.unit ? ` (${row.unit})` : null}
         </p>
         {judged ? (
           <Badge variant={row.abnormal ? "red-soft" : "green-soft"} className="shrink-0">{row.abnormal ? "ไม่ผ่าน" : "ผ่าน"}</Badge>
@@ -167,8 +174,14 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
   );
 };
 
-// ค่าหลักที่ใช้พิจารณาออกผล — ไม่เจอเลยใช้ 4 ช่องแรก
+// ค่าหลักที่ใช้พิจารณาออกผล เรียงตามลำดับการ์ด — ไม่เจอเลยใช้ 4 ช่องแรก
+const KEY_ORDER = [/^%\s*AI/i, /^Area %RSD/i, /^Control/i, /^% Sample %RSD/i, /Correlation/i, /CCS Result/i];
 const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
+const isKey = (label: string) => KEY_ORDER.some((re) => re.test(label));
+const keyRank = (label: string) => {
+  const i = KEY_ORDER.findIndex((re) => re.test(label));
+  return i < 0 ? KEY_ORDER.length : i;
+};
 const R_MIN = 0.995;
 // เกณฑ์ใบคำนวณ: Area %RSD ≤ 2, % Sample %RSD ≤ 5, |% Difference| ≤ CCS_DIFFERENCE_LIMIT
 const MAX_CHECKS: [RegExp, number, boolean?][] = [
@@ -178,12 +191,20 @@ const MAX_CHECKS: [RegExp, number, boolean?][] = [
 ];
 
 /** ยุบ Control ต่ำสุด/สูงสุด เป็นเกณฑ์ของ Control Sample + ใส่เกณฑ์ r ≥ 0.995 และสถานะ CCS */
-function withChecks(rows: ApprovalFieldRow[]): ApprovalFieldRow[] {
+function withChecks(rows: ApprovalFieldRow[], single = false): ApprovalFieldRow[] {
   const lo = rows.find((r) => /^Control ช่วงต่ำสุด/.test(r.label));
   const hi = rows.find((r) => /^Control ช่วงสูงสุด/.test(r.label));
   const diff = rows.find((r) => /^% Difference/i.test(r.label));
   if (lo && hi && !rows.some((r) => /^Control Sample/.test(r.label))) {
     rows = [...rows, { ...lo, key: `${lo.key}__sample`, label: "Control Sample", value: "", mediaUrls: [] }];
+  }
+  // ชุด %AI: แสดงการ์ด %RSD / Control เสมอ แม้ยังไม่มีค่า (ขึ้น "-"); ยาผสม Control เป็นช่องรวม ไม่เติมซ้ำต่อสาร
+  const ai = rows.find((r) => /^%\s*AI/i.test(r.label));
+  if (ai) {
+    const blank = (label: string) => ({ ...ai, key: `${ai.key}__${label}`, label, unit: undefined, value: "", mediaUrls: [], standardText: "", statusText: undefined, aiCriteria: undefined, abnormal: false, note: "" });
+    ([[/^Area %RSD/i, "Area %RSD"], [/^Control/i, "Control Sample"], [/^% Sample %RSD/i, "% Sample %RSD"]] as const).forEach(([re, label]) => {
+      if ((single || label !== "Control Sample") && !rows.some((r) => re.test(r.label))) rows = [...rows, blank(label)];
+    });
   }
   // อุณหภูมิของค่า ถพ. ไม่แสดง (ยกเว้นผิดเกณฑ์)
   return rows.filter((r) => r !== lo && r !== hi && !(/^อุณหภูมิ/.test(r.label) && !r.abnormal)).map((r) => {
@@ -211,10 +232,10 @@ export const analysedParams = (g: ApprovalItemGroup) => {
   return hit.length ? hit : g.params;
 };
 
-function RowsView({ rows: raw, collapse }: { rows: ApprovalFieldRow[]; collapse?: boolean }) {
+function RowsView({ rows: raw, collapse, single }: { rows: ApprovalFieldRow[]; collapse?: boolean; single?: boolean }) {
   if (!collapse) return <TileGrid rows={raw} />;
-  const rows = withChecks(raw);
-  const matched = rows.filter((r) => r.abnormal || KEY_RE.test(r.label));
+  const rows = withChecks(raw, single);
+  const matched = rows.filter((r) => r.abnormal || isKey(r.label)).sort((a, b) => keyRank(a.label) - keyRank(b.label));
   const key = matched.length ? matched : rows.slice(0, 4);
   const rest = rows.filter((r) => !key.includes(r));
   return (
@@ -344,7 +365,7 @@ function CompactGroups({ groups }: { groups: ApprovalItemGroup[] }) {
                         {i === 0 && param.remark && (
                           <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">หมายเหตุ:</span> {param.remark}</p>
                         )}
-                        <RowsView rows={rows} collapse />
+                        <RowsView rows={rows} collapse single={parts.length === 1} />
                       </div>
                     );
                   }),
