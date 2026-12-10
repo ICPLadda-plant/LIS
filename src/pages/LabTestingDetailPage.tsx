@@ -209,7 +209,7 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
     { step: 3, label: 'CCS', detail: ccs.difference != null ? `Diff ${ccs.difference.toFixed(2)}%` : '|Diff| ≤ 10%', ...check(ccs.result !== '', ccs.result === 'Pass') },
     // Control Sample ไม่บังคับกรอก: ว่าง = ข้ามขั้นนี้ (ไม่ค้าง "รอกรอก")
     control[0] == null
-      ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined }
+      ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined, skipped: true }
       : { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
     { step: 5, label: '%RSD of sample', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
     { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
@@ -248,8 +248,8 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
                 <span className="block text-base font-medium text-foreground">{item.label}</span>
                 <span className="block text-xs text-muted-foreground">{item.detail}</span>
               </span>
-              <span className={cn('text-sm font-medium', item.pass === false ? 'text-destructive' : item.done ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground')}>
-                {!item.done ? 'รอกรอก' : item.pass === true ? 'ครบ · ผ่าน' : item.pass === false ? 'ครบ · ไม่ผ่าน' : 'ครบแล้ว'}
+              <span className={cn('text-sm font-medium', item.pass === false ? 'text-destructive' : item.done && !('skipped' in item) ? 'text-emerald-700 dark:text-emerald-300' : 'text-muted-foreground')}>
+                {'skipped' in item ? 'ไม่ได้กรอก' : !item.done ? 'รอกรอก' : item.pass === true ? 'ครบ · ผ่าน' : item.pass === false ? 'ครบ · ไม่ผ่าน' : 'ครบแล้ว'}
               </span>
             </li>
           ))}
