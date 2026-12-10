@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Eraser, Loader2, Printer } from 'lucide-react';
+import { CalendarIcon, Eraser, Loader2, Printer } from 'lucide-react';
+import { format } from 'date-fns';
+import { th } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Calendar } from '@/components/ui/calendar';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
 import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from '@/components/petition/ChemAnalysisReportTemplate';
@@ -112,6 +114,8 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   // วันออกรายงาน: ค่าเริ่มต้นวันนี้ เลือกย้อนหลังได้ — ใช้ทั้งกรองตัวอย่างของวันนั้นและเป็นวันที่รายงานของใบที่ยังไม่อนุมัติ
   // ponytail: ย้อนหลังได้เฉพาะคำร้องใน 100 ใบล่าสุด ถ้าย้อนไกลกว่านั้นให้เพิ่ม filter วันที่ฝั่ง server
   const [dayKey, setDayKey] = useState(todayKey);
+  const [dayOpen, setDayOpen] = useState(false);
+  const dayDate = new Date(`${dayKey}T12:00:00+07:00`);
   // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
   const rows = useMemo(() => [...new Map([...(singlePetitionOnly ? [] : recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
     // โหมดคำร้องเดียว: แสดงทุกยาที่ต้องตรวจฝั่ง lab ของคำร้องนั้น ไม่ตัดด้วยเงื่อนไข "วันนี้"
@@ -152,7 +156,7 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       const byDrug = new Map<string, ChemReportSheet[]>();
       built.flat().forEach(({ key, sheet }) => byDrug.set(key, [...(byDrug.get(key) ?? []), sheet]));
       // ยังไม่อนุมัติจึงยังไม่มีวันที่รายงาน — ใช้วันออกรายงานที่เลือก (เที่ยงวันเวลาไทย กันวันเลื่อน)
-      const today = buddhistDate(new Date(`${dayKey}T12:00:00+07:00`).toISOString());
+      const today = buddhistDate(dayDate.toISOString());
       // เรียงตามเลขที่ตัวอย่างน้อยไปมาก (3715/69 ก่อน 3717/69) ยังไม่มีเลขไว้ท้าย แล้วค่อยเรียงตาม Batch
       const sortKey = (s: ChemReportSheet) => `${s.lab.samples[0]?.sampleNo || '\uffff'} ${s.lab.samples[0]?.batchNo ?? ''}`;
       const bySampleNo = (a: ChemReportSheet, b: ChemReportSheet) => sortKey(a).localeCompare(sortKey(b), undefined, { numeric: true });
@@ -188,10 +192,27 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
                 : 'เลือกยาที่ใส่เลขตัวอย่างในวันที่เลือกเพื่อพิมพ์ F-CHM-01-01 ช่องที่ยังไม่มีผลจะเว้นว่าง'}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex items-center gap-2">
-            <Label htmlFor="chem-report-day" className="text-sm">วันออกรายงาน</Label>
-            <Input id="chem-report-day" type="date" className="h-9 w-auto" value={dayKey} max={todayKey} onChange={(e) => setDayKey(e.target.value || todayKey)} />
-          </div>
+          {/* ใช้ปฏิทินแทน input date เพื่อแสดงเดือนเป็นชื่อย่อไทย (ธ.ค.) ไม่สับสนวัน/เดือน */}
+          <Popover open={dayOpen} onOpenChange={setDayOpen}>
+            <PopoverTrigger asChild>
+              <Button type="button" variant="outline" aria-label="วันออกรายงาน" className="w-fit justify-start gap-2 font-normal">
+                <CalendarIcon className="h-4 w-4 text-muted-foreground" />
+                <span className="text-muted-foreground">วันออกรายงาน:</span>
+                {dayDate.toLocaleDateString('th-TH', { day: 'numeric', month: 'short', year: 'numeric' })}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0" align="start">
+              <Calendar
+                mode="single"
+                locale={th}
+                selected={dayDate}
+                defaultMonth={dayDate}
+                disabled={{ after: new Date(`${todayKey}T12:00:00+07:00`) }}
+                onSelect={(date) => { if (date) setDayKey(format(date, 'yyyy-MM-dd')); setDayOpen(false); }}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
           {rows.length === 0 && recentLoading ? (
             <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />กำลังโหลด...</p>
           ) : rows.length === 0 ? (
