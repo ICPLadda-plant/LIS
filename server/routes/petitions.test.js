@@ -150,6 +150,36 @@ test('GET / qcTestingReceived filters received QC work before pagination', async
   }
 });
 
+test('GET / searches QC/Lab delivery labels while keeping the received-QC filter', async () => {
+  const originals = { petitionFind: Petition.find, petitionCountDocuments: Petition.countDocuments, petitionAggregate: Petition.aggregate };
+  const queries = [];
+  try {
+    Petition.find = () => ({ sort: () => ({ skip: () => ({ limit: async () => [] }) }) });
+    Petition.countDocuments = async () => 0;
+    Petition.aggregate = async (pipeline) => {
+      if (pipeline.some((stage) => stage.$skip !== undefined)) queries.push(pipeline[0].$match);
+      return [];
+    };
+
+    for (const search of ['P480', 'P480/69', 'L249/69']) {
+      const res = await invoke('/', 'get', { query: { search, qcTestingReceived: 'true', limit: '100' } });
+      assert.equal(res.statusCode, 200);
+    }
+
+    assert.match('P480', queries[0].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc']);
+    assert.match('P480', queries[1].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc']);
+    assert.match('L249', queries[2].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.lab'])['sampleLabelNumbers.groups.lab']);
+    for (const query of queries) {
+      assert.ok(query.$and.some((condition) => condition.$or?.some((part) => part.labelReceipts?.$elemMatch?.side === 'qc')),
+        'search must not bypass the received-QC filter');
+    }
+  } finally {
+    Petition.find = originals.petitionFind;
+    Petition.countDocuments = originals.petitionCountDocuments;
+    Petition.aggregate = originals.petitionAggregate;
+  }
+});
+
 test('GET / qcPendingReceive keeps list, total, summary and status counts on the same sent-unreceived filter', async () => {
   const originals = { petitionFind: Petition.find, petitionCountDocuments: Petition.countDocuments, petitionAggregate: Petition.aggregate };
   const counts = [];

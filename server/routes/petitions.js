@@ -374,6 +374,8 @@ router.get('/', async (req, res) => {
     } else if (assigneeConditions.length === 1) Object.assign(q, assigneeConditions[0]);
     if (search) {
       const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+      const labelCode = /^([PL]\d{1,4})(?:\/\d{2})?$/i.exec(search.replace(/\s+/g, ''))?.[1];
+      const labelRx = labelCode ? new RegExp(`^${labelCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') : rx;
       andConditions.push({
         $or: [
           { petitionNo: rx },
@@ -387,6 +389,8 @@ router.get('/', async (req, res) => {
           { 'items.lotNo': rx },
           { 'items.sampleName': rx },
           { 'items.commonName': rx },
+          { 'sampleLabelNumbers.groups.qc': labelRx },
+          { 'sampleLabelNumbers.groups.lab': labelRx },
         ],
       });
     }
@@ -519,7 +523,7 @@ router.get('/', async (req, res) => {
           { $match: { ...listQ, deletedAt: null } },
           ...buildSearchRankingStages(search, {
             primary: ['petitionNo'],
-            secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo', 'items.sampleId', 'items.itemNo', 'items.lotNo', 'items.sampleName', 'items.commonName'],
+            secondary: ['prodOrderNos', 'productionWorkflow.requestNo', 'productionWorkflow.lisPetitionNo', 'submittedBy.name', 'items.batchNo', 'items.sampleId', 'items.itemNo', 'items.lotNo', 'items.sampleName', 'items.commonName', 'sampleLabelNumbers.groups.qc', 'sampleLabelNumbers.groups.lab'],
           }, { createdAt: -1 }),
           { $skip: (page - 1) * limit },
           { $limit: limit },
