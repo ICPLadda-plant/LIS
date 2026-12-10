@@ -567,6 +567,29 @@ describe("buildTimelineDetailModel", () => {
     expect(qc.timeline.rows.find((row) => row.key === "qc-analyzing")).toMatchObject({ done: false });
   });
 
+  it("grouped Lab ไม่มี receipt ของกลุ่มต้องไม่ยืม labReceivedAt จาก sibling", () => {
+    const data = petition({
+      items: [{ seq: 1, sampleName: "A", batchNo: "B-001" }, { seq: 2, sampleName: "B", batchNo: "B-002" }],
+      sampleLabelNumbers: { year: 2026, groups: [{ key: "B-001|", lab: "L1" }, { key: "B-002|", lab: "L2" }] },
+      labReceivedAt: at(13, 9),
+      labelReceipts: [{ key: "B-001|", side: "lab", receivedAt: at(13, 9) }],
+    });
+    const result = buildTimelineDetailModel({ petition: data, parameters: [], progressEntries: [], auditLogs: [], itemSeqs: [2], track: "lab" });
+    expect(result.timeline.rows.find((row) => row.key === "lab-analyzing")?.startAt).toBeNull();
+  });
+
+  it("grouped Pre Result รอ completion ทั้ง QC และ Lab ของกลุ่มเดียวกัน", () => {
+    const data = petition({
+      items: [{ seq: 1, sampleName: "A", batchNo: "B-001" }],
+      sampleLabelNumbers: { year: 2026, groups: [{ key: "B-001|", qc: "P1", lab: "L1" }] },
+      labelReceipts: [{ key: "B-001|", side: "lab", receivedAt: at(13, 9) }],
+      qcCompletedSlips: [{ key: "B-001|", slip: "P1/69", itemSeqs: [1], completedAt: at(13, 10) }],
+      labCompletedSlips: [{ slip: "L1/69", itemSeqs: [1], completedAt: at(13, 11) }],
+    });
+    const result = buildTimelineDetailModel({ petition: data, parameters: [], progressEntries: [], auditLogs: [], itemSeqs: [1], track: "lab" });
+    expect(result.timeline.rows.find((row) => row.key === "pre-result")?.startAt).toBe(at(13, 11));
+  });
+
   it("แท่ง QC กำลังวิเคราะห์ จบที่ QC บันทึกครบ", () => {
     const result = model(petition({ qcReceivedAt: at(13, 9), qcCompletedAt: at(13, 11) }), [], [], [], new Date(2026, 6, 13, 12));
 

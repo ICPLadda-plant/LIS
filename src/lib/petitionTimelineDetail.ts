@@ -478,8 +478,9 @@ type ScopedTimeline = {
   sentAt: string | null;
   receivedAt: string | null;
   assignedAt: string | null;
-  completedAt: string | null;
-  approvedAt: string | null;
+  qcCompletedAt: string | null;
+  labCompletedAt: string | null;
+  labApprovedAt: string | null;
 };
 
 function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string, scoped?: ScopedTimeline): TimelineDetailRow[] {
@@ -497,10 +498,10 @@ function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string, 
   // ไม่งั้นแท่งวิเคราะห์หายไปทั้งที่ทำจริง (ถ้ายังไม่บันทึกผลและยังไม่รับตัวอย่าง = ยังไม่เริ่มจริง ต้องไม่ fallback)
   const qcReceivedRealAt = scoped ? scoped.receivedAt : petition.qcReceivedAt ?? petition.receivedAt ?? null;
   const qcStartAt = qcReceivedRealAt ?? (petition.qcCompletedAt ? fallbackStartAt : null);
-  const labStartAt = petition.labReceivedAt ?? (petition.labCompletedAt ? (assignedAt ?? fallbackStartAt) : null);
-  const qcCompletedAt = scoped ? (scoped.completedAt ?? null) : petition.qcCompletedAt ?? null;
-  const labCompletedAt = scoped ? (scoped.completedAt ?? null) : petition.labCompletedAt ?? null;
-  const labApprovedAt = scoped ? (scoped.approvedAt ?? null) : petition.labApprovedAt ?? null;
+  const labStartAt = scoped ? scoped.receivedAt : petition.labReceivedAt ?? (petition.labCompletedAt ? (assignedAt ?? fallbackStartAt) : null);
+  const qcCompletedAt = scoped ? scoped.qcCompletedAt : petition.qcCompletedAt ?? null;
+  const labCompletedAt = scoped ? scoped.labCompletedAt : petition.labCompletedAt ?? null;
+  const labApprovedAt = scoped ? scoped.labApprovedAt : petition.labApprovedAt ?? null;
   const closedAt = petition.approvedAt ?? petition.rejectedAt ?? null;
   // Pre Result เริ่มเมื่อ "บันทึกผลครบทั้งสองฝั่ง" — คำร้องที่มี Lab ต้องรอ Lab บันทึกผลด้วย
   const preResultStartAt = hasLab
@@ -544,9 +545,8 @@ export function buildTimelineDetailModel(input: TimelineDetailInput, now = new D
   const hasGroupedLabels = selectedGroupKeys.size > 0 && (input.petition.sampleLabelNumbers?.groups ?? [])
     .some((group) => selectedGroupKeys.has(group.key));
   const selectedSeqs = new Set(input.itemSeqs ?? []);
-  const selectedSlip = input.track === "qc"
-    ? (input.petition.qcCompletedSlips ?? []).find((entry) => entry.itemSeqs?.some((seq) => selectedSeqs.has(seq)))
-    : (input.petition.labCompletedSlips ?? []).find((entry) => entry.itemSeqs?.some((seq) => selectedSeqs.has(seq)));
+  const selectedQcSlip = (input.petition.qcCompletedSlips ?? []).find((entry) => entry.itemSeqs?.some((seq) => selectedSeqs.has(seq)));
+  const selectedLabSlip = (input.petition.labCompletedSlips ?? []).find((entry) => entry.itemSeqs?.some((seq) => selectedSeqs.has(seq)));
   const selectedAssignment = (input.petition.substanceAssignments ?? []).find((entry) =>
     [...selectedGroupKeys].some((key) => entry.groupKey === key || entry.groupKey.includes(`##${key}`)));
   const scoped: ScopedTimeline | undefined = input.track && hasGroupedLabels ? {
@@ -555,8 +555,9 @@ export function buildTimelineDetailModel(input: TimelineDetailInput, now = new D
     receivedAt: firstValidDate(...(input.petition.labelReceipts ?? [])
       .filter((entry) => entry.side === input.track && selectedGroupKeys.has(entry.key)).map((entry) => entry.receivedAt)),
     assignedAt: input.track === "lab" ? selectedAssignment?.assignedAt ?? null : null,
-    completedAt: selectedSlip?.completedAt ?? null,
-    approvedAt: input.track === "lab" && selectedSlip && "approvedAt" in selectedSlip ? selectedSlip.approvedAt ?? null : null,
+    qcCompletedAt: selectedQcSlip?.completedAt ?? null,
+    labCompletedAt: selectedLabSlip?.completedAt ?? null,
+    labApprovedAt: selectedLabSlip?.approvedAt ?? null,
   } : undefined;
   const submittedAt = firstValidDate(input.petition.submittedBy?.submittedAt, input.petition.createdAt) ?? now.toISOString();
   const receivedAt = scoped ? scoped.receivedAt : firstValidDate(input.petition.qcReceivedAt, input.petition.labReceivedAt, input.petition.receivedAt);
