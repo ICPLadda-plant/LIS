@@ -175,7 +175,7 @@ const RowsTable = ({ rows: all }: { rows: ApprovalFieldRow[] }) => {
 };
 
 // ค่าหลักที่ใช้พิจารณาออกผล เรียงตามลำดับการ์ด — ไม่เจอเลยใช้ 4 ช่องแรก
-const KEY_ORDER = [/^%\s*AI/i, /^Area %RSD/i, /^Control/i, /^% Sample %RSD/i, /Correlation/i, /CCS Result/i];
+const KEY_ORDER = [/^%\s*AI/i, /^% Sample %RSD/i, /Correlation/i, /^Area %RSD/i, /^Control/i, /CCS Result/i];
 const KEY_RE = /^%\s*AI|CCS Result|Correlation|^Control/i;
 const isKey = (label: string) => KEY_ORDER.some((re) => re.test(label));
 const keyRank = (label: string) => {
