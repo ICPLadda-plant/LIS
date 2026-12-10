@@ -207,22 +207,8 @@ function needsCoaCorrection(doc: CoaDocument) {
   );
 }
 
-function coaCorrectionReason(doc: CoaDocument) {
-  return doc.approval?.rejectReason?.trim() || "กรุณาตรวจสอบและแก้ไขข้อมูล COA ใหม่";
-}
-
 function coaNotificationLabel(doc: CoaDocument) {
   return [coaDisplayNo(doc), doc.petitionNoSnapshot].filter(Boolean).join(" · ");
-}
-
-function coaNotificationTime(doc: CoaDocument) {
-  const value = doc.approval?.rejectedAt || doc.approval?.approvedAt || doc.approval?.submittedAt || doc.updatedAt || doc.createdAt;
-  const time = value ? new Date(value).getTime() : 0;
-  return Number.isNaN(time) ? 0 : time;
-}
-
-function latestCoaDocuments(docs: CoaDocument[], limit = 3) {
-  return [...docs].sort((a, b) => coaNotificationTime(b) - coaNotificationTime(a)).slice(0, limit);
 }
 
 type CoaDuplicateGroup = {
@@ -408,11 +394,8 @@ function duplicateBatchProductionDateGroups(docs: CoaDocument[]) {
 
 type CoaNotificationAlertProps = {
   pendingApprovalDocs: CoaDocument[];
-  pendingApprovalPreviewDocs: CoaDocument[];
   correctionDocs: CoaDocument[];
-  correctionPreviewDocs: CoaDocument[];
   duplicateRequestDocs: CoaDocument[];
-  duplicateRequestPreviewDocs: CoaDocument[];
   duplicateCommonNameGroups: CoaDuplicateGroup[];
   duplicateBatchProductionDateGroups: CoaDuplicateGroup[];
   approvedDocs: CoaDocument[];
@@ -421,11 +404,8 @@ type CoaNotificationAlertProps = {
 
 function CoaNotificationAlert({
   pendingApprovalDocs,
-  pendingApprovalPreviewDocs,
   correctionDocs,
-  correctionPreviewDocs,
   duplicateRequestDocs,
-  duplicateRequestPreviewDocs,
   duplicateCommonNameGroups,
   duplicateBatchProductionDateGroups,
   approvedDocs,
@@ -540,23 +520,11 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     รออนุมัติจาก QC Head
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">มีเอกสารที่ส่งขออนุมัติแล้วแต่ยังไม่ได้รับการอนุมัติ</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenStage("pendingApproval")}>
                   ดูรายการรออนุมัติ
                 </Button>
               </div>
-              <ul className="mt-4 space-y-2 text-xs text-foreground">
-                {pendingApprovalPreviewDocs.map((doc) => (
-                  <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
-                    <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div className="text-muted-foreground">{customerName(doc)} · {displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName)))}</div>
-                  </li>
-                ))}
-                {pendingApprovalDocs.length > pendingApprovalPreviewDocs.length && (
-                  <li className="text-muted-foreground">และอีก {pendingApprovalDocs.length - pendingApprovalPreviewDocs.length} รายการ</li>
-                )}
-              </ul>
             </div>
           )}
           {correctionDocs.length > 0 && (
@@ -567,21 +535,11 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     ต้องแก้ไขข้อมูลใหม่
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">เอกสารถูกส่งกลับจากการอนุมัติ โปรดแก้ไขข้อมูลแล้วส่งอนุมัติอีกครั้ง</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenStage("inProgress")}>
                   ดูรายการต้องแก้ไข
                 </Button>
               </div>
-              <ul className="mt-4 space-y-2 text-xs text-foreground">
-                {correctionPreviewDocs.map((doc) => (
-                  <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
-                    <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div>{coaCorrectionReason(doc)}</div>
-                  </li>
-                ))}
-                {correctionDocs.length > correctionPreviewDocs.length && <li>และอีก {correctionDocs.length - correctionPreviewDocs.length} รายการ</li>}
-              </ul>
             </div>
           )}
           {duplicateRequestDocs.length > 0 && (
@@ -592,21 +550,11 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     เอกสารที่ขอใบซ้ำ
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">พบ COA ที่เป็นใบแก้ไข/ออกซ้ำจากใบเดิม ควรตรวจสอบก่อนอนุมัติหรือพิมพ์</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenStage(duplicateRequestStage)}>
                   ดูรายการใบซ้ำ
                 </Button>
               </div>
-              <ul className="mt-4 space-y-2 text-xs text-foreground">
-                {duplicateRequestPreviewDocs.map((doc) => (
-                  <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
-                    <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div>Rev.{doc.revision || 0} · {customerName(doc)} · {displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName || sample.sampleName)))}</div>
-                  </li>
-                ))}
-                {duplicateRequestDocs.length > duplicateRequestPreviewDocs.length && <li>และอีก {duplicateRequestDocs.length - duplicateRequestPreviewDocs.length} รายการ</li>}
-              </ul>
             </div>
           )}
             </div>
@@ -630,7 +578,6 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     ชื่อสามัญซ้ำ
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">พบ {duplicateCommonNameGroups.length} กลุ่มที่ควรตรวจสอบ</p>
                 </div>
                 <Badge variant="yellow-soft">{duplicateCommonNameGroups.reduce((sum, group) => sum + group.documents.length, 0)} ใบ</Badge>
               </div>
@@ -661,7 +608,6 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     Batch และวันที่ผลิตซ้ำ
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">พบ {duplicateBatchProductionDateGroups.length} กลุ่มที่ควรตรวจสอบ</p>
                 </div>
                 <Badge variant="yellow-soft">{duplicateBatchProductionDateGroups.reduce((sum, group) => sum + group.documents.length, 0)} ใบ</Badge>
               </div>
@@ -1008,9 +954,6 @@ export default function CoaCenterPage() {
   const duplicateCommonNameAlertGroups = useMemo(() => duplicateCommonNameGroups(alertScopeItems), [alertScopeItems]);
   const duplicateBatchProductionAlertGroups = useMemo(() => duplicateBatchProductionDateGroups(alertScopeItems), [alertScopeItems]);
   const approvedDocs = useMemo(() => alertScopeItems.filter(isCoaApprovedDocument), [alertScopeItems]);
-  const pendingApprovalPreviewDocs = useMemo(() => latestCoaDocuments(pendingApprovalDocs), [pendingApprovalDocs]);
-  const correctionPreviewDocs = useMemo(() => latestCoaDocuments(correctionDocs), [correctionDocs]);
-  const duplicateRequestPreviewDocs = useMemo(() => latestCoaDocuments(duplicateRequestDocs), [duplicateRequestDocs]);
   const notificationButtonCount = pendingApprovalDocs.length
     + correctionDocs.length
     + duplicateRequestDocs.length
@@ -1140,11 +1083,8 @@ export default function CoaCenterPage() {
             <div ref={notificationPanelRef} id="coa-notification-panel">
               <CoaNotificationAlert
                 pendingApprovalDocs={pendingApprovalDocs}
-                pendingApprovalPreviewDocs={pendingApprovalPreviewDocs}
                 correctionDocs={correctionDocs}
-                correctionPreviewDocs={correctionPreviewDocs}
                 duplicateRequestDocs={duplicateRequestDocs}
-                duplicateRequestPreviewDocs={duplicateRequestPreviewDocs}
                 duplicateCommonNameGroups={duplicateCommonNameAlertGroups}
                 duplicateBatchProductionDateGroups={duplicateBatchProductionAlertGroups}
                 approvedDocs={approvedDocs}

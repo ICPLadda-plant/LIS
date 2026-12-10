@@ -300,9 +300,9 @@ describe("CoaCenterPage", () => {
     expect(screen.getByTestId("coa-action-required-section")).toBeInTheDocument();
     expect(screen.getByTestId("coa-duplicate-check-section")).toBeInTheDocument();
     expect(screen.queryByTestId("coa-overview-section")).not.toBeInTheDocument();
-    expect(screen.getAllByText("00022026 · P-2608-0002").length).toBeGreaterThan(0);
-    expect(screen.getByText("00062026 · P-2608-0005")).toBeInTheDocument();
-    expect(screen.getByText("แก้ไข Lot ใหม่")).toBeInTheDocument();
+    expect(screen.queryByText("00022026 · P-2608-0002")).not.toBeInTheDocument();
+    expect(screen.queryByText("00062026 · P-2608-0005")).not.toBeInTheDocument();
+    expect(screen.queryByText("แก้ไข Lot ใหม่")).not.toBeInTheDocument();
     expect(screen.getAllByText("Common A").length).toBeGreaterThan(0);
     expect(screen.getByText("Batch B-001 · ผลิต 01/08/2026")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "ดูรายการรออนุมัติ" }));
