@@ -13,6 +13,23 @@ export interface ReceiveBatchDraft {
   additionalSampleCode?: string;
   itemSeq?: number;
   error?: string;
+  claimPending?: boolean;
+}
+
+export interface ReceiveBatchResult<T = unknown> {
+  petitionId: string;
+  ok: boolean;
+  petition?: T;
+  error?: string;
+}
+
+export function pairBatchResults<T>(drafts: ReceiveBatchDraft[], results: ReceiveBatchResult<T>[]) {
+  return drafts.map((draft, index) => {
+    const result = results[index];
+    return result?.petitionId === draft.petitionId
+      ? { draft, result }
+      : { draft, result: { petitionId: draft.petitionId, ok: false, error: 'ผลตอบกลับไม่ตรงกับรายการที่ส่ง กรุณาลองใหม่' } as ReceiveBatchResult<T> };
+  });
 }
 
 export function ReceiveBatchQueue({ drafts, busy, onRemove, onSubmit }: {

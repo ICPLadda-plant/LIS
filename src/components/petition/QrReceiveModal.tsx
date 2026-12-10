@@ -16,7 +16,7 @@ import { additionalSamplePayload, extractScannedCode, fetchPetitionByScannedCode
 import { labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
 import PendingPetitionSelect from '@/components/petition/PendingPetitionSelect';
 import LabelReceiptPicker from '@/components/petition/LabelReceiptPicker';
-import { ReceiveBatchQueue, type ReceiveBatchDraft } from '@/components/petition/ReceiveBatchQueue';
+import { pairBatchResults, ReceiveBatchQueue, type ReceiveBatchDraft } from '@/components/petition/ReceiveBatchQueue';
 
 const READER_ID = 'qc-receive-qr-reader';
 type Phase = 'scanning' | 'confirming' | 'loading' | 'success' | 'error' | 'no-camera';
@@ -312,16 +312,15 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
 
   async function submitBatch() {
     setBatchBusy(true);
+    const submittedDrafts = drafts;
     try {
       const response = await api.post<{ results: Array<{ petitionId: string; ok: boolean; error?: string }> }>('/petitions/receive-batch', {
         side: 'qc', entries: drafts.map(({ key: _key, petitionNo: _petitionNo, label: _label, error: _error, ...entry }) => entry),
       });
       const results = response.data.data.results;
-      setDrafts((current) => current.flatMap((draft) => {
-        const result = results.find((row) => row.petitionId === draft.petitionId);
-        return result?.ok ? [] : [{ ...draft, error: result?.error || 'รับตัวอย่างไม่สำเร็จ' }];
-      }));
-      if (results.some((row) => row.ok)) onReceived();
+      const pairs = pairBatchResults(submittedDrafts, results);
+      setDrafts(pairs.flatMap(({ draft, result }) => result.ok ? [] : [{ ...draft, error: result.error || 'รับตัวอย่างไม่สำเร็จ' }]));
+      if (pairs.some(({ result }) => result.ok)) onReceived();
     } catch (err) {
       setErrorMsg(apiErrorMessage(err, 'ยืนยันรายการไม่สำเร็จ กรุณาลองใหม่'));
     } finally { setBatchBusy(false); }

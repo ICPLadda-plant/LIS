@@ -28,7 +28,7 @@ import { toast } from 'sonner';
 import { readPetitionLabelCodeFromImage } from '@/lib/aiApi';
 
 import { displayDrugName } from '@/lib/drugDisplayName';
-import { ReceiveBatchQueue, type ReceiveBatchDraft } from '@/components/petition/ReceiveBatchQueue';
+import { pairBatchResults, ReceiveBatchQueue, type ReceiveBatchDraft } from '@/components/petition/ReceiveBatchQueue';
 const READER_ID = 'lab-accept-qr-reader';
 const FULL_ACCESS_ROLES = new Set(['admin', 'lab-head']);
 // ทุกคนที่รับงาน Lab ได้ต้องเลือกเลขตัวอย่างก่อนรับ
@@ -384,21 +384,43 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
 
   async function submitBatch() {
     setBatchBusy(true);
+    const submittedDrafts = drafts;
     try {
+      const claimOnlyDrafts = submittedDrafts.filter((draft) => draft.claimPending);
+      const receiveDrafts = submittedDrafts.filter((draft) => !draft.claimPending);
+      const claimSucceeded = new Set<string>();
+      for (const draft of claimOnlyDrafts) {
+        try {
+          await api.post(`/petitions/${draft.petitionId}/claim`, { employeeId: user?.employeeId });
+          claimSucceeded.add(draft.key);
+        } catch { /* คงไว้ retry claim เท่านั้น */ }
+      }
+      if (!receiveDrafts.length) {
+        setDrafts(claimOnlyDrafts.flatMap((draft) => claimSucceeded.has(draft.key) ? [] : [{ ...draft, error: 'รับตัวอย่างแล้ว แต่รับงานไม่สำเร็จ' }]));
+        if (claimSucceeded.size === claimOnlyDrafts.length) onAccepted();
+        return;
+      }
       const response = await api.post<{ results: Array<{ petitionId: string; ok: boolean; petition?: Petition; error?: string }> }>('/petitions/receive-batch', {
-        side: 'lab', entries: drafts.map(({ key: _key, petitionNo: _petitionNo, label: _label, error: _error, ...entry }) => entry),
+        side: 'lab', entries: receiveDrafts.map(({ key: _key, petitionNo: _petitionNo, label: _label, error: _error, claimPending: _claimPending, ...entry }) => entry),
       });
       const results = response.data.data.results;
-      for (const result of results) {
+      const pairs = pairBatchResults<Petition>(receiveDrafts, results);
+      const nextDrafts: ReceiveBatchDraft[] = claimOnlyDrafts.flatMap((draft) => claimSucceeded.has(draft.key) ? [] : [{ ...draft, error: 'รับตัวอย่างแล้ว แต่รับงานไม่สำเร็จ' }]);
+      for (const { draft, result } of pairs) {
+        if (!result.ok) {
+          nextDrafts.push({ ...draft, error: result.error || 'รับตัวอย่างไม่สำเร็จ' });
+          continue;
+        }
         if (result.ok && claimOnReceive && result.petition && !result.petition.assignedTo?.employeeId && result.petition.labReceivedAt) {
-          await api.post(`/petitions/${result.petitionId}/claim`, { employeeId: user?.employeeId });
+          try {
+            await api.post(`/petitions/${result.petitionId}/claim`, { employeeId: user?.employeeId });
+          } catch {
+            nextDrafts.push({ ...draft, claimPending: true, error: 'รับตัวอย่างแล้ว แต่รับงานไม่สำเร็จ' });
+          }
         }
       }
-      setDrafts((current) => current.flatMap((draft) => {
-        const result = results.find((row) => row.petitionId === draft.petitionId);
-        return result?.ok ? [] : [{ ...draft, error: result?.error || 'รับตัวอย่างไม่สำเร็จ' }];
-      }));
-      if (results.every((row) => row.ok)) onAccepted(results.at(-1)?.petition);
+      setDrafts(nextDrafts);
+      if (!nextDrafts.length) onAccepted(pairs.at(-1)?.result.petition);
     } catch (err) {
       setErrorMsg(apiErrorMessage(err, 'ยืนยันรายการไม่สำเร็จ กรุณาลองใหม่'));
     } finally { setBatchBusy(false); }

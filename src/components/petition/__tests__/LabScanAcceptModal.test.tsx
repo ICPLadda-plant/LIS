@@ -92,6 +92,24 @@ describe('LabScanAcceptModal batch queue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (1)' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
   });
+
+  it('receive สำเร็จแต่ claim ล้ม แล้ว retry เฉพาะ claim ไม่ receive ซ้ำ', async () => {
+    const unassigned = { ...reviewed, assignedTo: undefined };
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => Promise.resolve({ data: { data: url.includes('/lab-requests') ? [] : unassigned } }));
+    (api.post as ReturnType<typeof vi.fn>)
+      .mockResolvedValueOnce({ data: { data: { results: [{ petitionId: 'pet1', ok: true, petition: { ...unassigned, labReceivedAt: 'now' } }] } } })
+      .mockRejectedValueOnce(new Error('claim failed'))
+      .mockResolvedValueOnce({ data: { data: { ...unassigned, assignedTo: { employeeId: 'E1' } } } });
+    render(<MemoryRouter><LabScanAcceptModal open manualOnly batchQueue claimOnReceive onClose={() => {}} onAccepted={() => {}} /></MemoryRouter>);
+    await add('P-2506-0001');
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (1)' }));
+    expect(await screen.findByText('รับตัวอย่างแล้ว แต่รับงานไม่สำเร็จ')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (1)' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(3));
+    expect((api.post as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => url === '/petitions/receive-batch')).toHaveLength(1);
+    expect((api.post as ReturnType<typeof vi.fn>).mock.calls.filter(([url]) => url === '/petitions/pet1/claim')).toHaveLength(2);
+    await waitFor(() => expect(screen.queryByText('รายการรอยืนยัน')).not.toBeInTheDocument());
+  });
 });
 
 describe('LabScanAcceptModal manual entry', () => {
