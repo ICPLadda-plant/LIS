@@ -35,6 +35,16 @@ describe("buildCoaReportPages", () => {
 
     expect(page.issueDate).toBe("November 07, 2026");
   });
+
+  it("prints the COA creation date below the number before approval", () => {
+    const [page] = buildCoaReportPages({
+      coaNo: "13942026",
+      createdAt: "2026-12-10T09:00:00.000+07:00",
+      sampleSnapshots: [{ itemSeq: 1, commonName: "Product SP" }],
+    } as CoaDocument);
+
+    expect(page.issueDate).toBe("December 10, 2026");
+  });
   it.each(["%AI", "% AI", "AI content", "active ingredient"])("reads the configured %s result", (testItem) => {
     const doc = {
       sampleSnapshots: [{ itemSeq: 1, commonName: "Glyphosate 48% SL" }],

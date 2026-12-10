@@ -192,11 +192,12 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
       : [samples];
   return sampleGroups.map((group) => {
     const template = templateKindFor(group);
+    const issueDate = doc.approval?.approvedAt || doc.createdAt;
     return {
       template,
       coaNo: doc.coaNo || "-",
       revision: doc.revision || 0,
-      issueDate: template === "standard" || template === "labTestReport" ? formatDate(doc.approval?.approvedAt) : formatEnglishIssueDate(doc.approval?.approvedAt),
+      issueDate: template === "standard" || template === "labTestReport" ? formatDate(issueDate) : formatEnglishIssueDate(issueDate),
       petitionNo: doc.petitionNoSnapshot || "-",
       customer: doc.customerSnapshot || {},
       samples: group,
