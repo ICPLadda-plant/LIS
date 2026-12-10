@@ -841,21 +841,25 @@ const scanPetitionHandler = async (req, res) => {
       const side = label[1].toUpperCase() === 'P' ? 'qc' : 'lab';
       const num = Number(label[2]);
       const thisYear = new Date().getFullYear() + 543;
-      const year = label[3] ? Math.floor(thisYear / 100) * 100 + Number(label[3]) : thisYear;
+      const year = label[3] ? Math.floor(thisYear / 100) * 100 + Number(label[3]) : null;
       const letter = label[1].toUpperCase();
       const variants = [...new Set([letter + num, letter + String(num).padStart(2, '0'), letter + String(num).padStart(3, '0')])];
-      const found = await Petition.find({
-        'sampleLabelNumbers.year': year,
+      const filter = {
         status: { $ne: 'deleted' },
         $or: [
           { ['sampleLabelNumbers.' + side]: { $in: variants } },
           { ['sampleLabelNumbers.groups.' + side]: { $in: variants } },
         ],
-      }).sort({ createdAt: -1 }).limit(5).lean();
+      };
+      if (year) filter['sampleLabelNumbers.year'] = year;
+      const found = await Petition.find(filter).sort({ createdAt: -1 }).limit(6).lean();
+      const visible = [];
       for (const candidate of found) {
         if (await hiddenFromViewer(req, candidate)) continue;
-        return res.json(await latestDeliverableRevision(candidate));
+        visible.push(candidate);
       }
+      if (visible.length > 1) return res.status(409).json({ error: { message: 'พบเลขนำส่ง ' + code + ' มากกว่า 1 รายการ กรุณาระบุปี เช่น ' + letter + num + '/' + String(thisYear).slice(-2) } });
+      if (visible.length === 1) return res.json(await latestDeliverableRevision(visible[0]));
       return res.status(404).json({ error: { message: 'ไม่พบคำร้องจากเลขนำส่ง ' + code } });
     }
 

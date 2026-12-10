@@ -131,6 +131,38 @@ test('batch QR lookup rejects ambiguous batch instead of choosing another sample
   assert.match(res.body.error.message, /Batch No\. ซ้ำ/);
 });
 
+test('delivery label lookup supports exact year and unique shorthand without guessing ambiguous years', async context => {
+  fixture(context);
+  const current = { ...base, sampleLabelNumbers: { year: 2569, qc: 'P469' } };
+  const old = { ...base, _id: '507f1f77bcf86cd799439099', petitionNo: 'P-2568-0099', sampleLabelNumbers: { year: 2568, qc: 'P469' } };
+  let rows = [current];
+  context.mock.method(Petition, 'find', filter => ({
+    sort: () => ({ limit: () => ({ lean: async () => {
+      assert.equal(filter['sampleLabelNumbers.year'], undefined);
+      return rows;
+    } }) }),
+  }));
+  const unique = await invoke(petitions, '/scan/:code', 'get', {}, { code: 'P469' });
+  assert.equal(unique.statusCode, 200);
+  assert.equal(unique.body.petitionNo, base.petitionNo);
+  rows = [current, old];
+  const ambiguous = await invoke(petitions, '/scan/:code', 'get', {}, { code: 'P469' });
+  assert.equal(ambiguous.statusCode, 409);
+  assert.match(ambiguous.body.error.message, /ระบุปี/);
+});
+
+test('exact delivery label scopes lookup to its Buddhist year', async context => {
+  fixture(context);
+  context.mock.method(Petition, 'find', filter => ({
+    sort: () => ({ limit: () => ({ lean: async () => {
+      assert.equal(filter['sampleLabelNumbers.year'], 2569);
+      return [{ ...base, sampleLabelNumbers: { year: 2569, qc: 'P469' } }];
+    } }) }),
+  }));
+  const res = await invoke(petitions, '/scan', 'get', {}, { code: 'P469/69' });
+  assert.equal(res.statusCode, 200);
+});
+
 test('original QR can deliver pending additional round while receive remains authenticated', async context => {
   const { writes } = fixture(context);
   const deliver = await invoke(petitions, '/:id/deliver', 'patch', { side: 'qc', additionalSampleId: roundId, additionalSampleCode: code });
