@@ -16,6 +16,7 @@ import { additionalSamplePayload, extractScannedCode, fetchPetitionByScannedCode
 import { labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
 import PendingPetitionSelect from '@/components/petition/PendingPetitionSelect';
 import LabelReceiptPicker from '@/components/petition/LabelReceiptPicker';
+import { ReceiveBatchQueue, type ReceiveBatchDraft } from '@/components/petition/ReceiveBatchQueue';
 
 const READER_ID = 'qc-receive-qr-reader';
 type Phase = 'scanning' | 'confirming' | 'loading' | 'success' | 'error' | 'no-camera';
@@ -59,9 +60,10 @@ interface Props {
   manualOnly?: boolean;
   /** คำร้องที่รอรับ — ถ้าส่งมาจะแสดง Dropdown ให้เลือกแทนการพิมพ์/สแกน */
   pendingPetitions?: Petition[];
+  batchQueue?: boolean;
 }
 
-export default function QrReceiveModal({ open, onClose, onReceived, manualOnly = false, pendingPetitions }: Props) {
+export default function QrReceiveModal({ open, onClose, onReceived, manualOnly = false, pendingPetitions, batchQueue = false }: Props) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>('scanning');
@@ -80,6 +82,8 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
   const scannerRef = useRef<Html5Qrcode | null>(null);
   const flashTimer = useRef<number | null>(null);
   const [manualCode, setManualCode] = useState('');
+  const [drafts, setDrafts] = useState<ReceiveBatchDraft[]>([]);
+  const [batchBusy, setBatchBusy] = useState(false);
 
   // Reset state when modal opens
   useEffect(() => {
@@ -97,6 +101,7 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
       setReceivedList([]);
       setFlashMsg(null);
       setManualCode('');
+      setDrafts([]);
     }
   }, [open]);
 
@@ -173,6 +178,11 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
   }, [open, phase, manualOnly]);
 
   async function fetchAndConfirm(rawCode: string) {
+    if (batchQueue && !/^[\x20-\x7E]+$/.test(rawCode)) {
+      setErrorMsg('QR ต้องมีเฉพาะอักขระ ASCII');
+      setPhase('error');
+      return;
+    }
     const code = extractScannedCode(rawCode);
     if (!code || scanBusy.current) return;
     scanBusy.current = true;
@@ -281,6 +291,40 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
       setErrorMsg(apiErrorMessage(err, 'เกิดข้อผิดพลาด กรุณาลองใหม่'));
       setPhase('error');
     }
+  }
+
+  function enqueueReceive() {
+    if (!petition || (labelChoices && !labelKeys.length)) return;
+    const request = additionalSamplePayload(additionalRequest);
+    const key = JSON.stringify([petition._id, request.additionalSampleCode || '', request.itemSeq || null, [...labelKeys].sort()]);
+    if (drafts.some((draft) => draft.key === key)) {
+      setErrorMsg(`คำร้อง ${petition.petitionNo} อยู่ในรายการรอยืนยันแล้ว`);
+      setPhase('error');
+      return;
+    }
+    setDrafts((current) => [...current, {
+      key, petitionId: petition._id, petitionNo: petition.petitionNo,
+      label: labelChoices?.filter((label) => labelKeys.includes(label.key)).map((label) => label.label).join(', '),
+      ...(labelChoices ? { labelKeys: [...labelKeys] } : {}), ...request,
+    }]);
+    rescan();
+  }
+
+  async function submitBatch() {
+    setBatchBusy(true);
+    try {
+      const response = await api.post<{ results: Array<{ petitionId: string; ok: boolean; error?: string }> }>('/petitions/receive-batch', {
+        side: 'qc', entries: drafts.map(({ key: _key, petitionNo: _petitionNo, label: _label, error: _error, ...entry }) => entry),
+      });
+      const results = response.data.data.results;
+      setDrafts((current) => current.flatMap((draft) => {
+        const result = results.find((row) => row.petitionId === draft.petitionId);
+        return result?.ok ? [] : [{ ...draft, error: result?.error || 'รับตัวอย่างไม่สำเร็จ' }];
+      }));
+      if (results.some((row) => row.ok)) onReceived();
+    } catch (err) {
+      setErrorMsg(apiErrorMessage(err, 'ยืนยันรายการไม่สำเร็จ กรุณาลองใหม่'));
+    } finally { setBatchBusy(false); }
   }
 
   function rescan() {
@@ -417,8 +461,8 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
                 <Button variant="ghost" className="flex-1" onClick={rescan}>
                   {manualOnly ? 'กรอกใหม่' : 'สแกนใหม่'}
                 </Button>
-                <Button variant="primary" className="flex-1" onClick={confirmReceive} disabled={!!labelChoices && !labelKeys.length}>
-                  ยืนยันรับตัวอย่าง
+                <Button variant="primary" className="flex-1" onClick={batchQueue ? enqueueReceive : confirmReceive} disabled={!!labelChoices && !labelKeys.length}>
+                  {batchQueue ? 'เพิ่มเข้ารายการรอยืนยัน' : 'ยืนยันรับตัวอย่าง'}
                 </Button>
               </div>
             </div>
@@ -483,6 +527,7 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
               </Button>
             </div>
           )}
+          {batchQueue && <ReceiveBatchQueue drafts={drafts} busy={batchBusy} onRemove={(key) => setDrafts((current) => current.filter((draft) => draft.key !== key))} onSubmit={() => void submitBatch()} />}
         </div>
       </div>
     </div>

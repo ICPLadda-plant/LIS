@@ -428,6 +428,7 @@ export default function QCTestingPage() {
     </div>
     <QrReceiveModal
       open={scanOpen}
+      batchQueue
       pendingPetitions={pendingQcReceive}
       onClose={() => setScanOpen(false)}
       onReceived={() => {

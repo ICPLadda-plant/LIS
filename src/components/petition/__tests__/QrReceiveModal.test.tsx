@@ -18,7 +18,7 @@ vi.mock('@/hooks/useAuth', () => ({
 }));
 
 vi.mock('@/lib/api', () => ({
-  api: { get: vi.fn(), patch: vi.fn() },
+  api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() },
 }));
 
 import { api } from '@/lib/api';
@@ -43,6 +43,44 @@ function renderModal() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+});
+
+describe('QrReceiveModal batch queue', () => {
+  function renderBatch() {
+    return render(<MemoryRouter><QrReceiveModal open manualOnly batchQueue onClose={() => {}} onReceived={() => {}} /></MemoryRouter>);
+  }
+
+  async function add(code = 'P-2506-0002') {
+    fireEvent.change(screen.getByPlaceholderText(/พิมพ์เลขนำส่ง/), { target: { value: code } });
+    fireEvent.click(screen.getByRole('button', { name: 'รับตัวอย่าง' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'เพิ่มเข้ารายการรอยืนยัน' }));
+  }
+
+  it('rejects non-ASCII scanner input before lookup', async () => {
+    renderBatch();
+    fireEvent.change(screen.getByPlaceholderText(/พิมพ์เลขนำส่ง/), { target: { value: 'คำร้อง' } });
+    fireEvent.click(screen.getByRole('button', { name: 'รับตัวอย่าง' }));
+    expect(await screen.findByText('QR ต้องมีเฉพาะอักขระ ASCII')).toBeInTheDocument();
+    expect(api.get).not.toHaveBeenCalled();
+  });
+
+  it('queues multiple drafts and removes one', async () => {
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => Promise.resolve({ data: { data: { ...qcPetition, _id: url.includes('0003') ? 'pet2' : 'pet1', petitionNo: url.includes('0003') ? 'P-2506-0003' : 'P-2506-0002' } } }));
+    renderBatch(); await add(); await add('P-2506-0003');
+    expect(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (2)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'นำ P-2506-0002 ออกจากรายการ' }));
+    expect(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (1)' })).toBeInTheDocument();
+  });
+
+  it('keeps failed drafts after partial batch and retries them', async () => {
+    (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => Promise.resolve({ data: { data: { ...qcPetition, _id: url.includes('0003') ? 'pet2' : 'pet1', petitionNo: url.includes('0003') ? 'P-2506-0003' : 'P-2506-0002' } } }));
+    (api.post as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ data: { data: { results: [{ petitionId: 'pet1', ok: true }, { petitionId: 'pet2', ok: false, error: 'ลองใหม่' }] } } }).mockResolvedValueOnce({ data: { data: { results: [{ petitionId: 'pet2', ok: true }] } } });
+    renderBatch(); await add(); await add('P-2506-0003');
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (2)' }));
+    expect(await screen.findByText('ลองใหม่')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (1)' }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+  });
 });
 
 describe('QrReceiveModal manual entry', () => {
