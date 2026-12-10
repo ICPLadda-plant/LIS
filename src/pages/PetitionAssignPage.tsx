@@ -69,6 +69,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { type MethodDoc } from '@/lib/methodRegistry';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
+import { petitionDeliveryLabelNumbers } from '@/lib/petitionLabelSearch';
 import { requestPetitionNotificationsRefresh } from '@/lib/petitionFlowWatcher';
 import { cn } from '@/lib/utils';
 import {
@@ -306,6 +307,7 @@ export default function PetitionAssignPage() {
         petition.submittedBy?.name,
         petitionDepartmentLabel(petition),
         petition.assignedTo?.name,
+        ...petitionDeliveryLabelNumbers(petition),
       ]
         .filter(Boolean)
         .some((value) => String(value).toLowerCase().includes(query)),
@@ -584,7 +586,7 @@ export default function PetitionAssignPage() {
                 <Input
                   value={search}
                   onChange={(event) => setSearch(event.target.value)}
-                  placeholder="ค้นหาเลขที่คำร้อง / ผู้ยื่น / แผนก / เจ้าหน้าที่..."
+                  placeholder="ค้นหาเลขที่คำร้อง / เลขใบนำส่ง / ผู้ยื่น / แผนก / เจ้าหน้าที่..."
                   className="pl-9"
                 />
               </div>

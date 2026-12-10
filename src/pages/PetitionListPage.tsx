@@ -1164,7 +1164,7 @@ export default function PetitionListPage({
             search={{
               value: searchInput,
               onChange: handleSearchChange,
-              placeholder: 'ค้นหาเลขคำร้อง, ผู้ยื่น, ชื่อตัวอย่าง',
+              placeholder: 'ค้นหาเลขคำร้อง, เลขใบนำส่ง, ผู้ยื่น, ชื่อตัวอย่าง',
             }}
             filters={
               <>

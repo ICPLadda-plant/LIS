@@ -37,6 +37,7 @@ import { requiresQcTrack } from '@/lib/petitionRouting';
 import { formatSendDayKey, isVisibleInQcTestingQueue, splitPetitionByQcSlip, type SendDayPetition } from '@/lib/petitionQueueVisibility';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
 import { rankSearchResults } from '@/lib/searchRanking';
+import { petitionDeliveryLabelNumbers } from '@/lib/petitionLabelSearch';
 import { prioritizeUrgentPetitions } from '@/lib/urgentPetition';
 import UrgentBadge from '@/components/lis/UrgentBadge';
 import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
@@ -126,6 +127,7 @@ export default function QCTestingPage() {
       primary: itemNos.length ? itemNos : [petition.petitionNo],
       secondary: [
         petition.petitionNo,
+        ...petitionDeliveryLabelNumbers(petition),
         ...(petition.prodOrderNos ?? []),
         petition.productionWorkflow?.requestNo,
         petition.productionWorkflow?.lisPetitionNo,
@@ -343,7 +345,7 @@ export default function QCTestingPage() {
         search={{
           value: search,
           onChange: setSearch,
-          placeholder: 'ค้นหาเลขที่คำร้อง / ชื่อตัวอย่าง...',
+          placeholder: 'ค้นหาเลขที่คำร้อง / เลขใบนำส่ง / ชื่อตัวอย่าง...',
         }}
         filters={
           <>
