@@ -194,6 +194,35 @@ describe('usePetitionList auto-refetch', () => {
     expect(result.current.data).toBeNull();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it('clears partial and stale full-queue data when a middle page fails, then recovers on retry', async () => {
+    const records = Array.from({ length: 205 }, (_, index) => ({ _id: `p-${index + 1}` }));
+    let failPage2 = false;
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      const page = Number(url.searchParams.get('page') || 1);
+      if (failPage2 && page === 2) return { ok: false, json: async () => ({ error: { message: 'โหลดหน้าที่ 2 ไม่สำเร็จ' } }) };
+      return {
+        ok: true,
+        json: async () => ({ items: records.slice((page - 1) * 100, page * 100), total: records.length, page, limit: 100 }),
+      };
+    });
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, limit: 100 },
+      { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 },
+    ));
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(205));
+
+    failPage2 = true;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.error).toBe('โหลดหน้าที่ 2 ไม่สำเร็จ'));
+    expect(result.current.data).toBeNull();
+
+    failPage2 = false;
+    act(() => result.current.refresh());
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(205));
+    expect(result.current.error).toBeNull();
+  });
 });
 
 describe('usePetition auto-refetch', () => {

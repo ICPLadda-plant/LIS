@@ -243,6 +243,8 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
       })
       .catch((e: Error) => {
         if (!alive) return;
+        // full queue ต้อง all-or-nothing: ห้ามคงรายการเก่าหรือบางหน้าให้ผู้ใช้กดรับผิด
+        if (options.fetchAllPages) setData(null);
         setError(e.message);
       })
       .finally(() => alive && setLoading(false));
