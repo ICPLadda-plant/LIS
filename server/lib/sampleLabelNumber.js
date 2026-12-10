@@ -303,6 +303,7 @@ function planLabelDelivery(petition, body = {}) {
   for (const key of keys) {
     const group = groups.find((entry) => entry.key === key);
     if (!group) return { error: 'ไม่พบใบนำส่งนี้ในคำร้อง' };
+    if ((petition?.labelReceipts ?? []).some((receipt) => receipt.key === key)) return { error: 'ใบนำส่งนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' };
     if (isLabelDelivered(petition, key)) return { error: `ใบนำส่ง ${group.labels.join(', ')} ส่งแล้ว`, code: 'ALREADY_SENT' };
     picked.push(group);
   }

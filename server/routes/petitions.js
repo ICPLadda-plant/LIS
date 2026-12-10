@@ -1812,8 +1812,6 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
     const deliveryPlan = planLabelDelivery(before, req.body || {});
     if (deliveryPlan?.error) return res.status(409).json({ error: { message: deliveryPlan.error, code: deliveryPlan.code } });
     if (deliveryPlan) {
-      const received = deliveryPlan.keys.some((key) => (before.labelReceipts ?? []).some((receipt) => receipt.key === key));
-      if (received) return res.status(409).json({ error: { message: 'ใบนำส่งนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' } });
       const now = new Date();
       const push = { $push: { labelDeliveries: { $each: deliveryPlan.keys.map((key) => ({ key, sentAt: now, sentBy: actor, deliveredBy: deliveredBy?.name })) } } };
       const set = {};
