@@ -430,6 +430,17 @@ router.get('/', async (req, res) => {
       if (andConditions.length === 1) Object.assign(q, andConditions[0]);
       else if (andConditions.length > 1) q.$and = andConditions;
     }
+    // ตารางทดสอบ QC: รับเฉพาะงานที่ QC รับแล้วก่อนแบ่งหน้า เพื่อไม่ให้งานหายหลัง 50 คำร้องทั่วไป
+    if (req.query.qcTestingReceived === 'true') {
+      q.status = { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress', 'success'] };
+      andConditions.push({ $or: [
+        { qcReceivedAt: { $ne: null } },
+        { labelReceipts: { $elemMatch: { side: 'qc' } } },
+        { qcReceivedAt: null, labReceivedAt: null, receivedAt: { $ne: null } },
+      ] });
+      if (andConditions.length === 1) Object.assign(q, andConditions[0]);
+      else if (andConditions.length > 1) q.$and = andConditions;
+    }
     // ?labPending=true → ซ่อนคำร้องที่ Lab อนุมัติผลแล้ว (งานฝั่ง Lab จบ ย้ายไปหน้าผลวิเคราะห์ Lab)
     if (req.query.labPending === 'true') q.labApprovedAt = null;
     // ?urgent=true → เฉพาะงานด่วนที่ยังเปิดอยู่ (ใช้โดยตัวเตือนงานด่วนทุกชั่วโมง)

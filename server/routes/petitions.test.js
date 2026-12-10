@@ -128,6 +128,28 @@ test('GET / qcPendingReceive filters sent, unreceived QC work before pagination'
   }
 });
 
+test('GET / qcTestingReceived filters received QC work before pagination', async () => {
+  const originals = { petitionFind: Petition.find, petitionCountDocuments: Petition.countDocuments, petitionAggregate: Petition.aggregate };
+  let findQuery;
+  try {
+    Petition.find = (query) => { findQuery = query; return { sort: () => ({ skip: () => ({ limit: async () => [] }) }) }; };
+    Petition.countDocuments = async () => 0;
+    Petition.aggregate = async () => [];
+    const res = await invoke('/', 'get', { query: { qcTestingReceived: 'true', limit: '100' } });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(findQuery.status, { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress', 'success'] });
+    assert.deepEqual(findQuery.$or, [
+      { qcReceivedAt: { $ne: null } },
+      { labelReceipts: { $elemMatch: { side: 'qc' } } },
+      { qcReceivedAt: null, labReceivedAt: null, receivedAt: { $ne: null } },
+    ]);
+  } finally {
+    Petition.find = originals.petitionFind;
+    Petition.countDocuments = originals.petitionCountDocuments;
+    Petition.aggregate = originals.petitionAggregate;
+  }
+});
+
 test('GET / qcPendingReceive keeps list, total, summary and status counts on the same sent-unreceived filter', async () => {
   const originals = { petitionFind: Petition.find, petitionCountDocuments: Petition.countDocuments, petitionAggregate: Petition.aggregate };
   const counts = [];

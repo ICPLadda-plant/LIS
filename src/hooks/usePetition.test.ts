@@ -132,6 +132,13 @@ describe('usePetitionList auto-refetch', () => {
     expect(requestedUrl.searchParams.get('qcPendingReceive')).toBe('true');
   });
 
+  it('requests the server-filtered QC testing queue', async () => {
+    const { result } = renderHook(() => usePetitionList({ qcTestingReceived: true, limit: 100 }));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const requestedUrl = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
+    expect(requestedUrl.searchParams.get('qcTestingReceived')).toBe('true');
+  });
+
   it('loads every QC receive page past the server cap and aggregates 101+ records', async () => {
     const records = Array.from({ length: 205 }, (_, index) => ({ _id: `p-${index + 1}` }));
     fetchMock.mockImplementation(async (input) => {

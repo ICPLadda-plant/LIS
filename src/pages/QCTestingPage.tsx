@@ -86,10 +86,10 @@ export default function QCTestingPage() {
   const selectedCalendarDate = selectedDate ? dateFromKey(selectedDate) : undefined;
 
   const { data, loading, refresh } = usePetitionList({
-    status: 'sampleSent,pendingReview,inProgress,success',
     search,
     dept: dept || undefined,
-    limit: 50,
+    limit: 100,
+    qcTestingReceived: true,
   });
   // คำร้องเฉพาะ Admin ถูกซ่อนจากรายการปกติ จึงดึงแยกมารวมให้ Admin ทดสอบ QC ได้
   const { user } = useAuth();
@@ -101,16 +101,6 @@ export default function QCTestingPage() {
     limit: 50,
     adminOnly: true,
   }, { enabled: isAdmin });
-  const {
-    data: staleReceivedData,
-    loading: staleReceivedLoading,
-    refresh: refreshStaleReceived,
-  } = usePetitionList({
-    status: 'deliveringQC',
-    search,
-    dept: dept || undefined,
-    limit: 50,
-  });
   const { data: pendingReceiveData, error: pendingReceiveError, refresh: refreshPendingReceive } = usePetitionList({
     limit: 100,
     search,
@@ -122,7 +112,6 @@ export default function QCTestingPage() {
   const visiblePetitions: SendDayPetition[] = [
     ...(isAdmin ? adminOnlyData?.items ?? [] : []),
     ...(data?.items ?? []),
-    ...(staleReceivedData?.items ?? []),
   ].filter(isVisibleInQcTestingQueue).flatMap((petition) => splitPetitionByQcSlip(petition)
     // รับทีละป้าย: card แสดงเฉพาะตัวอย่างที่ QC รับแล้ว ป้ายที่ยังไม่ส่ง/ยังไม่รับไม่ขึ้นเป็นงาน
     // ต้องเช็กกับคำร้องเต็ม: card ที่แยกแล้วเหลือป้ายเดียว labelReceiptChoices จึงคืน null และไม่กรอง
@@ -426,7 +415,7 @@ export default function QCTestingPage() {
         columns={columns}
         data={tabPetitions}
         rowKey={(p) => `${p._id}:${p.qcSlipKey ?? p.sendDayKey ?? ''}`}
-        isLoading={loading || staleReceivedLoading}
+        isLoading={loading}
         rowClassName={(p) => (p._id === flashId ? 'animate-flash-bg' : undefined)}
         onRowClick={(p) => {
           if (qcWorkReceived(p)) navigate(`/qc-testing/${p._id}`, { state: { qcSlip: p.qcSlipKey } });
@@ -443,7 +432,6 @@ export default function QCTestingPage() {
       onClose={() => setScanOpen(false)}
       onReceived={() => {
         refresh();
-        refreshStaleReceived();
         refreshPendingReceive();
         if (isAdmin) refreshAdminOnly();
       }}

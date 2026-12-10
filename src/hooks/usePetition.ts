@@ -148,6 +148,8 @@ interface PetitionListParams {
   labPending?: boolean;
   /** งาน QC ที่สแกนส่งแล้วและยังรอรับ กรองฝั่ง server ก่อนแบ่งหน้า */
   qcPendingReceive?: boolean;
+  /** งานที่ QC รับแล้วสำหรับตารางทดสอบ กรองฝั่ง server ก่อนแบ่งหน้า */
+  qcTestingReceived?: boolean;
   /** เฉพาะงานด่วน (priority = 1) ที่ยังไม่อนุมัติ/ปฏิเสธ */
   urgent?: boolean;
   /** เฉพาะคำร้องที่ผู้ยื่นอยู่แผนกผลิต */
@@ -201,6 +203,7 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     if (params.labRecheckPending) sp.set('labRecheckPending', 'true');
     if (params.labPending) sp.set('labPending', 'true');
     if (params.qcPendingReceive) sp.set('qcPendingReceive', 'true');
+    if (params.qcTestingReceived) sp.set('qcTestingReceived', 'true');
     if (params.urgent) sp.set('urgent', 'true');
     if (params.submitterGroup) sp.set('submitterGroup', params.submitterGroup);
     if (params.submitterDepartment) sp.set('submitterDepartment', params.submitterDepartment);
