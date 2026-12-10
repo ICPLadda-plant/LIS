@@ -1867,8 +1867,8 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
   }
 }));
 
-// PATCH /api/petitions/:id/receive  → QC/Lab รับตัวอย่าง (scan รับ)
-router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
+// ใช้ร่วมกันทั้งรับทีละใบและ batch เพื่อไม่ให้ validation/status/audit drift
+async function receivePetition(req, res) {
   try {
     const id = req.params.id;
     const q = mongoose.Types.ObjectId.isValid(id) ? { _id: id } : { petitionNo: id };
@@ -1881,6 +1881,10 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
     }
     const actor = req.body?.actor || 'system';
     const side = req.body?.side === 'lab' ? 'lab' : 'qc';
+    const batchUser = req.receiveBatchUser;
+    if (batchUser && !canTestSide(batchUser, before, side)) return res.status(403).json({ error: { message: `คุณไม่มีสิทธิ์รับตัวอย่างฝั่ง ${side.toUpperCase()}` } });
+    // retry batch เดิมหลังรับครบแล้วต้องปลอดภัยและไม่สร้าง audit/receipt ซ้ำ
+    if (before[`${side}ReceivedAt`]) return res.json(before);
     // รับตัวอย่าง Lab (รอบปกติ): ต้อง login; คนที่ไม่ใช่หัวหน้ารับได้เฉพาะช่วงมอบหมายอิสระ
     if (side === 'lab') {
       const user = await currentUser(req);
@@ -1978,7 +1982,76 @@ router.patch('/:id/receive', serializePetitionWrite(async (req, res) => {
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
   }
-}));
+}
+
+const queuedReceivePetition = serializePetitionWrite(receivePetition);
+
+// PATCH /api/petitions/:id/receive  → QC/Lab รับตัวอย่าง (scan รับ)
+router.patch('/:id/receive', queuedReceivePetition);
+
+const RECEIVE_BATCH_MAX = 50;
+
+function receiveBatchEntryKey(entry) {
+  return JSON.stringify([
+    String(entry.petitionId || '').trim(),
+    String(entry.additionalSampleCode || '').trim(),
+    Number(entry.itemSeq) || null,
+    [...(entry.labelKeys || [])].map(String).sort(),
+  ]);
+}
+
+function validateReceiveBatch(body) {
+  if (!body || !['qc', 'lab'].includes(body.side)) return 'side ต้องเป็น qc หรือ lab';
+  if (!Array.isArray(body.entries) || body.entries.length === 0) return 'entries ต้องมีอย่างน้อย 1 รายการ';
+  if (body.entries.length > RECEIVE_BATCH_MAX) return `entries ต้องไม่เกิน ${RECEIVE_BATCH_MAX} รายการ`;
+  const seen = new Set();
+  for (const entry of body.entries) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return 'entry ไม่ถูกต้อง';
+    if (!String(entry.petitionId || '').trim()) return 'ทุก entry ต้องมี petitionId';
+    if (entry.labelKeys !== undefined && (!Array.isArray(entry.labelKeys) || entry.labelKeys.some((key) => typeof key !== 'string' || !key.trim()))) return 'labelKeys ไม่ถูกต้อง';
+    if (entry.sampleNumbers !== undefined && (!Array.isArray(entry.sampleNumbers) || entry.sampleNumbers.some((row) => !row || !Number.isInteger(Number(row.itemSeq)) || !String(row.sampleId || '').trim()))) return 'sampleNumbers ไม่ถูกต้อง';
+    const key = receiveBatchEntryKey(entry);
+    if (seen.has(key)) return 'พบ entry ซ้ำใน batch เดียวกัน';
+    seen.add(key);
+  }
+  return '';
+}
+
+function invokeQueuedReceive(req, entry, actor, user) {
+  return new Promise((resolve) => {
+    const result = { statusCode: 200, body: undefined };
+    const res = {
+      status(code) { result.statusCode = code; return this; },
+      json(body) { result.body = body; resolve(result); return this; },
+    };
+    const body = { ...entry, side: req.body.side, actor };
+    delete body.petitionId;
+    queuedReceivePetition({ ...req, params: { ...req.params, id: entry.petitionId }, body, receiveBatchUser: user }, res, (err) => {
+      if (err) resolve({ statusCode: 500, body: { error: { message: err.message } } });
+    });
+  });
+}
+
+// POST /api/petitions/receive-batch → แต่ละใบ atomic แยกกัน; ใบล้มไม่ rollback ใบสำเร็จ
+router.post('/receive-batch', async (req, res) => {
+  const error = validateReceiveBatch(req.body);
+  if (error) return res.status(400).json({ error: { message: error } });
+  // actor จาก body ไม่ได้รับความเชื่อถือ; ใช้ session/header ที่ currentUser ตรวจแล้วเท่านั้น
+  const user = await currentUser(req).catch(() => null);
+  if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+  const actor = user.name || user.email;
+  const results = await Promise.all(req.body.entries.map(async (entry) => {
+    const outcome = await invokeQueuedReceive(req, entry, actor, user);
+    if (outcome.statusCode >= 200 && outcome.statusCode < 300) return { petitionId: entry.petitionId, ok: true, petition: outcome.body };
+    return {
+      petitionId: entry.petitionId,
+      ok: false,
+      ...(outcome.body?.error?.code ? { code: outcome.body.error.code } : {}),
+      error: outcome.body?.error?.message || 'รับตัวอย่างไม่สำเร็จ',
+    };
+  }));
+  return res.json({ results });
+});
 
 // ===== มอบหมายงาน Lab =====
 // หัวหน้า Lab (หรือ admin) เท่านั้นที่มอบหมาย/เปลี่ยนผู้รับงานได้ ส่วนเจ้าหน้าที่ Lab (lab-analyze)

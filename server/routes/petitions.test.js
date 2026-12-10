@@ -1457,6 +1457,81 @@ test('PATCH /:id/receive รับป้ายที่ยังไม่ได�
   });
 });
 
+test('POST /receive-batch รับหลายคำร้องแบบ partial success, trusted actor, retry idempotent และเรียงตาม input', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findOne: Petition.findOne, findOneAndUpdate: Petition.findOneAndUpdate, userFindOne: User.findOne, audit: PetitionAuditLog.create };
+  const rows = new Map([
+    ['P-B1', slipPetition({ _id: 'b1', petitionNo: 'P-B1', status: 'sampleSent', routeTargets: ['qc'], sampleLabelNumbers: undefined, sampleSentAt: new Date(), items: [{ seq: 1, sendToQc: true }] })],
+    ['P-B2', slipPetition({ _id: 'b2', petitionNo: 'P-B2', status: 'success', routeTargets: ['qc'], sampleLabelNumbers: undefined, items: [{ seq: 1, sendToQc: true }] })],
+  ]);
+  const audits = [];
+  try {
+    User.findOne = () => ({ lean: async () => ({ email: 'qc@test', name: 'Trusted QC', roles: ['qc-staff'], status: 'active' }) });
+    Petition.findOne = (query) => ({ lean: async () => rows.get(query.petitionNo) });
+    Petition.findOneAndUpdate = async (query, change) => {
+      const before = rows.get(query.petitionNo);
+      if (!before || before.__v !== query.__v) return null;
+      const doc = { ...before, ...change.$set, __v: before.__v + 1 };
+      rows.set(query.petitionNo, doc);
+      return doc;
+    };
+    PetitionAuditLog.create = async (entry) => { audits.push(entry); return entry; };
+    const request = { body: { side: 'qc', actor: 'Forged', entries: [{ petitionId: 'P-B1' }, { petitionId: 'P-B2' }] }, headers: { 'X-LIS-User': 'qc@test' } };
+    const first = await invoke('/receive-batch', 'post', request);
+    assert.equal(first.statusCode, 200);
+    assert.deepEqual(first.body.results.map((r) => [r.petitionId, r.ok]), [['P-B1', true], ['P-B2', false]]);
+    assert.equal(first.body.results[1].error, 'ไม่สามารถรับได้: สถานะปัจจุบันคือ success');
+    assert.equal(rows.get('P-B1').qcReceivedBy, 'Trusted QC');
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0].actor, 'Trusted QC');
+
+    const retry = await invoke('/receive-batch', 'post', { ...request, body: { side: 'qc', entries: [{ petitionId: 'P-B1' }] } });
+    assert.equal(retry.body.results[0].ok, true);
+    assert.equal(audits.length, 1, 'retry must not duplicate audit');
+  } finally {
+    Petition.findOne = originals.findOne;
+    Petition.findOneAndUpdate = originals.findOneAndUpdate;
+    User.findOne = originals.userFindOne;
+    PetitionAuditLog.create = originals.audit;
+  }
+});
+
+test('POST /receive-batch validates auth, cap, malformed and duplicate group entries', async () => {
+  const original = User.findOne;
+  try {
+    User.findOne = () => ({ lean: async () => null });
+    assert.equal((await invoke('/receive-batch', 'post', { body: { side: 'qc', entries: [{ petitionId: 'P1' }] } })).statusCode, 401);
+    assert.equal((await invoke('/receive-batch', 'post', { body: { side: 'qc', entries: [] } })).statusCode, 400);
+    assert.equal((await invoke('/receive-batch', 'post', { body: { side: 'qc', entries: Array.from({ length: 51 }, (_, i) => ({ petitionId: `P${i}` })) } })).statusCode, 400);
+    assert.equal((await invoke('/receive-batch', 'post', { body: { side: 'qc', entries: [{ petitionId: 'P1', labelKeys: ['B1|'] }, { petitionId: 'P1', labelKeys: ['B1|'] }] } })).statusCode, 400);
+    assert.equal((await invoke('/receive-batch', 'post', { body: { side: 'wrong', entries: [{ petitionId: 'P1' }] } })).statusCode, 400);
+    assert.equal((await invoke('/receive-batch', 'post', { body: { side: 'lab', entries: [{ petitionId: 'P1', sampleNumbers: [{ itemSeq: 'x', sampleId: '' }] }] } })).statusCode, 400);
+  } finally { User.findOne = original; }
+});
+
+test('POST /receive-batch enforces side role and keeps per-petition version race as an entry failure', async () => {
+  const originals = { findOne: Petition.findOne, findOneAndUpdate: Petition.findOneAndUpdate, userFindOne: User.findOne };
+  const before = slipPetition({ petitionNo: 'P-RACE', status: 'sampleSent', routeTargets: ['qc'], sampleLabelNumbers: undefined, sampleSentAt: new Date(), items: [{ seq: 1, sendToQc: true }] });
+  try {
+    Petition.findOne = () => ({ lean: async () => before });
+    Petition.findOneAndUpdate = async () => null;
+    User.findOne = () => ({ lean: async () => ({ email: 'lab@test', name: 'Lab only', roles: ['lab-analyze'], status: 'active' }) });
+    const denied = await invoke('/receive-batch', 'post', { headers: { 'X-LIS-User': 'lab@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
+    assert.equal(denied.statusCode, 200);
+    assert.equal(denied.body.results[0].ok, false);
+    assert.match(denied.body.results[0].error, /ไม่มีสิทธิ์/);
+
+    User.findOne = () => ({ lean: async () => ({ email: 'qc@test', name: 'QC', roles: ['qc-staff'], status: 'active' }) });
+    const raced = await invoke('/receive-batch', 'post', { headers: { 'X-LIS-User': 'qc@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
+    assert.equal(raced.body.results[0].ok, false);
+    assert.match(raced.body.results[0].error, /เปลี่ยนแปลงแล้ว/);
+  } finally {
+    Petition.findOne = originals.findOne;
+    Petition.findOneAndUpdate = originals.findOneAndUpdate;
+    User.findOne = originals.userFindOne;
+  }
+});
+
 
 // ===== QC ยังไม่ยืนยันค่า ถพ. → Lab ส่งบันทึกผลไม่ได้ =====
 function sgDoc(extra = {}) {
