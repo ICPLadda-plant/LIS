@@ -233,7 +233,7 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
           </p>
           {qcLow != null && (
             <p className="text-sm text-muted-foreground">
-              เกณฑ์ QC ≥ {formatCalculatedAi(qcLow)}%
+              เกณฑ์ QC &gt; {formatCalculatedAi(qcLow)}%
               {qcPass === false ? <span className="ml-1 font-semibold text-orange-600 dark:text-orange-400">ต่ำกว่าเกณฑ์ QC</span> : passText(qcPass, '')}
             </p>
           )}

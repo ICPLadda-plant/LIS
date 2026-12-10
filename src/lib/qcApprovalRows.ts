@@ -261,7 +261,7 @@ export function buildApprovalGroups(
                   rowAiCriteria = {
                     dept: fmtRange(full.headRange),
                     deptPass: judged ? full.status !== "fail" : undefined,
-                    qc: qcLow == null ? undefined : `≥ ${formatLabelToleranceNumber(qcLow, full.center)}`,
+                    qc: qcLow == null ? undefined : `> ${formatLabelToleranceNumber(qcLow, full.center)}`,
                     qcPass: judged && qcLow != null ? num >= qcLow : undefined,
                   };
                   if (!isLabSide && rv.status === "review" && rv.autoRange && Number.isFinite(num) && num < rv.autoRange[0]) {
