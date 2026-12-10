@@ -1805,11 +1805,6 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
     if (req.body?.additionalSampleId || req.body?.additionalSampleCode) return await changeAdditionalSampleState(req, res, before, 'deliver');
     if (pendingAdditionalSamples(before).length) return res.status(409).json({ error: { message: 'กรุณาสแกน QR ใบนำส่งตัวอย่างเพิ่มของรอบนี้' } });
     if (before.additionalSampleRequests?.length) return res.status(409).json({ error: { message: 'คำขอนี้นำส่งแล้ว กรุณาใช้ QR รอบตัวอย่างเพิ่ม' } });
-    // สแกนส่งซ้ำหลัง QC/Lab รับตัวอย่างแล้ว ต้องไม่ถอยสถานะกลับเป็น sampleSent
-    // (เคยทำให้ใบที่กำลังทดสอบหลุดจากคิว Lab/อนุมัติผล เช่น P-2611-0027)
-    if (!['deliveringQC', 'sampleSent'].includes(before.status)) {
-      return res.status(409).json({ error: { message: 'คำขอนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' } });
-    }
     const actor = req.body?.actor || 'system';
     const deliveredBy = req.body?.deliveredBy?.name ? await resolveEmployeeActor(req.body.deliveredBy) : undefined;
     const versionGuard = { ...q, status: before.status, __v: before.__v == null ? { $exists: false } : before.__v };
@@ -1817,11 +1812,13 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
     const deliveryPlan = planLabelDelivery(before, req.body || {});
     if (deliveryPlan?.error) return res.status(409).json({ error: { message: deliveryPlan.error, code: deliveryPlan.code } });
     if (deliveryPlan) {
+      const received = deliveryPlan.keys.some((key) => (before.labelReceipts ?? []).some((receipt) => receipt.key === key));
+      if (received) return res.status(409).json({ error: { message: 'ใบนำส่งนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' } });
       const now = new Date();
       const push = { $push: { labelDeliveries: { $each: deliveryPlan.keys.map((key) => ({ key, sentAt: now, sentBy: actor, deliveredBy: deliveredBy?.name })) } } };
       const set = {};
       if (deliveredBy) set.deliveredBy = deliveredBy;
-      if (deliveryPlan.complete) { set.status = 'sampleSent'; if (!before.sampleSentAt) set.sampleSentAt = now; }
+      if (deliveryPlan.complete && ['deliveringQC', 'sampleSent'].includes(before.status)) { set.status = 'sampleSent'; if (!before.sampleSentAt) set.sampleSentAt = now; }
       const doc = await Petition.findOneAndUpdate(versionGuard, { ...(Object.keys(set).length ? { $set: set } : {}), ...push, $inc: { __v: 1 } }, { new: true });
       if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
       logAudit(doc, {
@@ -1833,6 +1830,10 @@ router.patch('/:id/deliver', serializePetitionWrite(async (req, res) => {
         metadata: { labelKeys: deliveryPlan.keys, labels: deliveryPlan.labels, partial: !deliveryPlan.complete },
       });
       return res.json(doc);
+    }
+    // คำขอเก่า/ป้ายเดียวไม่มี identity รายป้าย: ห้ามสแกนส่งซ้ำหลังรับแล้ว เพราะจะถอยสถานะงาน
+    if (!['deliveringQC', 'sampleSent'].includes(before.status)) {
+      return res.status(409).json({ error: { message: 'คำขอนี้รับตัวอย่างแล้ว ไม่ต้องสแกนส่งซ้ำ', code: 'ALREADY_RECEIVED' } });
     }
     if (before.sampleSentAt && before.status === 'sampleSent' && (before.labelDeliveries ?? []).length) {
       return res.status(409).json({ error: { message: 'ส่งตัวอย่างครบทุกใบนำส่งแล้ว', code: 'ALREADY_SENT' } });

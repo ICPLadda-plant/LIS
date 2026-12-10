@@ -1368,6 +1368,33 @@ test('PATCH /:id/deliver ส่งใบสุดท้ายแล้วคำ�
   });
 });
 
+test('PATCH /:id/deliver ส่งป้ายใหม่ได้แม้ป้ายก่อนหน้ารับแล้ว โดยไม่ถอยสถานะงาน', async () => {
+  const before = slipPetition({
+    status: 'inProgress',
+    labelDeliveries: [{ key: 'B1|', sentAt: new Date() }],
+    labelReceipts: [{ key: 'B1|', side: 'lab', receivedAt: new Date() }],
+  });
+  await withDeliverStubs(before, async (calls) => {
+    const res = await invoke('/:id/deliver', 'patch', { params: { id: 'ps1' }, body: { labelKeys: ['B2|'] } });
+    assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+    assert.deepEqual(calls.updates[0].change.$push.labelDeliveries.$each.map((e) => e.key), ['B2|']);
+    assert.equal(calls.updates[0].change.$set?.status, undefined);
+    assert.equal(res.body.status, 'inProgress');
+  });
+});
+
+test('PATCH /:id/deliver ป้ายที่รับแล้วตอบ ALREADY_RECEIVED แต่ไม่ปนป้ายอื่น', async () => {
+  const before = slipPetition({ status: 'inProgress', labelReceipts: [{ key: 'B1|', side: 'lab', receivedAt: new Date() }] });
+  await withDeliverStubs(before, async (calls) => {
+    const received = await invoke('/:id/deliver', 'patch', { params: { id: 'ps1' }, body: { labelKeys: ['B1|'] } });
+    assert.equal(received.statusCode, 409);
+    assert.equal(received.body.error.code, 'ALREADY_RECEIVED');
+    const other = await invoke('/:id/deliver', 'patch', { params: { id: 'ps1' }, body: { labelKeys: ['B2|'] } });
+    assert.equal(other.statusCode, 200, JSON.stringify(other.body));
+    assert.equal(calls.updates.length, 1);
+  });
+});
+
 test('PATCH /:id/deliver ส่งใบนำส่งเดิมซ้ำ → 409 ไม่บันทึกซ้ำ', async () => {
   const before = slipPetition({ labelDeliveries: [{ key: 'B1|', sentAt: new Date() }] });
   await withDeliverStubs(before, async (calls) => {
