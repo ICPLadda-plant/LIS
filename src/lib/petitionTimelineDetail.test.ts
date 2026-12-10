@@ -520,6 +520,26 @@ describe("buildTimelineDetailModel", () => {
     });
   });
 
+  it("timeline ใบนำส่ง QC ไม่ยืมสถานะส่งและรับจาก sibling group", () => {
+    const data = petition({
+      items: [
+        { seq: 1, sampleName: "A", batchNo: "B-001", sampleId: "s1" },
+        { seq: 2, sampleName: "B", batchNo: "B-002", sampleId: "s2" },
+      ],
+      sampleSentAt: at(13, 8),
+      qcReceivedAt: at(13, 9),
+      sampleLabelNumbers: { year: 2026, groups: [{ key: "B-001|", qc: "P1" }, { key: "B-002|", qc: "P2" }] },
+      labelDeliveries: [{ key: "B-001|", sentAt: at(13, 8) }],
+      labelReceipts: [{ key: "B-001|", side: "qc", receivedAt: at(13, 9) }],
+    });
+
+    const result = buildTimelineDetailModel({ petition: data, parameters: [], progressEntries: [], auditLogs: [], itemSeqs: [2], track: "qc" }, new Date(2026, 6, 13, 12));
+
+    expect(result.timeline.rows.find((row) => row.key === "sample-sent")?.startAt).toBeNull();
+    expect(result.timeline.rows.find((row) => row.key === "qc-analyzing")?.startAt).toBeNull();
+    expect(result.header.startKind).toBe("submitted");
+  });
+
   it("แท่ง QC กำลังวิเคราะห์ จบที่ QC บันทึกครบ", () => {
     const result = model(petition({ qcReceivedAt: at(13, 9), qcCompletedAt: at(13, 11) }), [], [], [], new Date(2026, 6, 13, 12));
 

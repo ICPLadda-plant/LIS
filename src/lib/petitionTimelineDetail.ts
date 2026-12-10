@@ -4,6 +4,7 @@ import { estimatePetitionEnd, WORK_END_HOUR, WORK_START_HOUR } from "@/lib/petit
 import { isResearchAndDevelopmentPetition } from "@/lib/petitionRouting";
 import { getPetitionCategory, itemGroupKey, matchParametersForItem } from "@/lib/petitionTestItems";
 import { hasLabTrack } from "@/lib/statusBadge";
+import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 import { PETITION_STATUS_CONFIG, type Petition, type PetitionAuditLogEntry, type PetitionStatus } from "@/types/petition.types";
 
 export type TimelineDetailTaskState = "pending" | "inProgress" | "recorded" | "approved";
@@ -473,20 +474,20 @@ function makeBarRow(input: {
 
 // ทุกสถานะเป็นช่วงเวลาที่ลากไปจนสถานะถัดไปเริ่ม — end ของแถวหนึ่งคือ start ของแถวถัดไป
 // ปิดท้ายด้วยจุดเดียว (Final Result) ที่หัวหน้า QC อนุมัติ
-function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string): TimelineDetailRow[] {
+function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string, scoped?: { sentAt: string | null; receivedAt: string | null }): TimelineDetailRow[] {
   const hasLab = hasLabTrack(petition);
   const nowAt = now.toISOString();
 
   const submittedAt = firstValidDate(petition.submittedBy?.submittedAt, petition.createdAt);
   // คำร้องเก่า/เคสที่ข้ามการสแกนส่ง ยังต้องเห็นช่วงส่งตัวอย่าง — ถอยไปใช้เวลารับตัวอย่างที่เร็วสุดแทน
-  const sampleSentAt = petition.sampleSentAt
+  const sampleSentAt = scoped ? scoped.sentAt : petition.sampleSentAt
     ?? firstValidDate(petition.qcReceivedAt, petition.receivedAt, petition.labReceivedAt);
   // ต้องคง guard hasLab ไว้: assignedAt ถูกใช้ต่อใน endAt ของแถว sample-sent ด้วย (นอกบล็อก hasLab-only)
   // ถ้าตัด guard ออก คำร้องไม่มี Lab ที่บังเอิญมี assignedTo ค้างอยู่ (stray) จะทำให้แถว sample-sent จบผิดเวลา
   const assignedAt = hasLab ? petition.assignedTo?.assignedAt ?? null : null;
   // ข้อมูลเก่าบางเคสมีรู timestamp: บันทึกผลแล้วแต่ไม่มีเวลารับตัวอย่าง — ถอยไปใช้จุดเริ่มกราฟ/เวลามอบหมาย
   // ไม่งั้นแท่งวิเคราะห์หายไปทั้งที่ทำจริง (ถ้ายังไม่บันทึกผลและยังไม่รับตัวอย่าง = ยังไม่เริ่มจริง ต้องไม่ fallback)
-  const qcReceivedRealAt = petition.qcReceivedAt ?? petition.receivedAt ?? null;
+  const qcReceivedRealAt = scoped ? scoped.receivedAt : petition.qcReceivedAt ?? petition.receivedAt ?? null;
   const qcStartAt = qcReceivedRealAt ?? (petition.qcCompletedAt ? fallbackStartAt : null);
   const labStartAt = petition.labReceivedAt ?? (petition.labCompletedAt ? (assignedAt ?? fallbackStartAt) : null);
   const qcCompletedAt = petition.qcCompletedAt ?? null;
@@ -529,8 +530,19 @@ function buildStageRows(petition: Petition, now: Date, fallbackStartAt: string):
 }
 
 export function buildTimelineDetailModel(input: TimelineDetailInput, now = new Date()): TimelineDetailModel {
+  const selectedGroupKeys = new Set((input.petition.items ?? [])
+    .filter((item) => input.itemSeqs?.includes(item.seq))
+    .map(sampleLabelGroupKey));
+  const hasGroupedLabels = selectedGroupKeys.size > 0 && (input.petition.sampleLabelNumbers?.groups ?? [])
+    .some((group) => selectedGroupKeys.has(group.key));
+  const scoped = input.track && hasGroupedLabels ? {
+    sentAt: firstValidDate(...(input.petition.labelDeliveries ?? [])
+      .filter((entry) => selectedGroupKeys.has(entry.key)).map((entry) => entry.sentAt)),
+    receivedAt: firstValidDate(...(input.petition.labelReceipts ?? [])
+      .filter((entry) => entry.side === input.track && selectedGroupKeys.has(entry.key)).map((entry) => entry.receivedAt)),
+  } : undefined;
   const submittedAt = firstValidDate(input.petition.submittedBy?.submittedAt, input.petition.createdAt) ?? now.toISOString();
-  const receivedAt = firstValidDate(input.petition.qcReceivedAt, input.petition.labReceivedAt, input.petition.receivedAt);
+  const receivedAt = scoped ? scoped.receivedAt : firstValidDate(input.petition.qcReceivedAt, input.petition.labReceivedAt, input.petition.receivedAt);
   const startAt = receivedAt ?? submittedAt;
   // กราฟเริ่มที่จุดยื่นคำขอ (เก่าสุด) ส่วน header ยังนับจากเวลารับตัวอย่างเหมือนเดิม
   const timelineStartAt = firstValidDate(submittedAt, startAt);
@@ -562,7 +574,7 @@ export function buildTimelineDetailModel(input: TimelineDetailInput, now = new D
     && allFields.filled >= allFields.total
     && (input.petition.status === "success" || finalResultDone || !!validDate(input.petition.qcCompletedAt));
   const progressOptions = { received: !!receivedAt, preResultDone, finalResultDone };
-  const rows = buildStageRows(input.petition, now, timelineStartAt)
+  const rows = buildStageRows(input.petition, now, timelineStartAt, scoped)
     .filter((row) => !input.track || row.track === "stage" || row.track === input.track);
 
   return {
