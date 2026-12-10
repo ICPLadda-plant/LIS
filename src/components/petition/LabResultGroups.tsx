@@ -69,9 +69,7 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
           {([["เกณฑ์กรม", row.aiCriteria.dept, row.aiCriteria.deptPass, "text-destructive"], ["เกณฑ์ QC", row.aiCriteria.qc, row.aiCriteria.qcPass, "text-orange-600 dark:text-orange-400"]] as const).map(([name, range, ok, failCls]) => range && (
             <p key={name} className="flex flex-wrap justify-between gap-x-2">
               <span className="text-muted-foreground">{name} {range}{row.unit ? ` ${row.unit}` : ""}</span>
-              {ok !== undefined && (name === "เกณฑ์ QC" && row.aiCriteria?.qcOver
-                ? <span className="font-medium text-green-700 dark:text-green-300">เกินเกณฑ์ QC</span>
-                : <span className={cn("font-medium", ok ? "text-green-700 dark:text-green-300" : failCls)}>{ok ? "ผ่าน" : "ไม่ผ่าน"}</span>)}
+              {ok !== undefined && <span className={cn("font-medium", ok ? "text-green-700 dark:text-green-300" : failCls)}>{ok ? "ผ่าน" : name === "เกณฑ์ QC" ? "ต่ำกว่าเกณฑ์ QC" : "ไม่ผ่าน"}</span>}
             </p>
           ))}
           {row.statusText && <p className="font-medium text-orange-600 dark:text-orange-400">{row.statusText}</p>}

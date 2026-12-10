@@ -35,7 +35,7 @@ export interface ApprovalFieldRow {
   /** %AI ไม่ผ่านเกณฑ์ 25%: ค่าสูง (over) หรือต่ำ (under) กว่าช่วง */
   toleranceDirection?: "over" | "under";
   /** %AI: ช่วงเกณฑ์กรม/เกณฑ์ QC พร้อมผลผ่าน (undefined = ยังไม่มีค่า) ให้หน้าอนุมัติแสดงแยกสองบรรทัด */
-  aiCriteria?: { dept?: string; deptPass?: boolean; qc?: string; qcPass?: boolean; qcOver?: boolean };
+  aiCriteria?: { dept?: string; deptPass?: boolean; qc?: string; qcPass?: boolean };
   abnormal: boolean;
   note: string;
   phase: 1 | 2;
@@ -256,21 +256,20 @@ export function buildApprovalGroups(
                   const full = isLabSide ? resolveLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, raw) : rv;
                   const fmtRange = (r?: [number, number] | null) => r ? `${formatLabelToleranceNumber(r[0], full.center)}–${formatLabelToleranceNumber(r[1], full.center)}` : undefined;
                   const judged = full.status !== "none";
+                  // เกณฑ์ QC แสดงเฉพาะค่าต่ำของช่วงผ่าน 25%; สูงกว่าช่วงแต่ไม่เกินกรม = ผ่าน
+                  const qcLow = full.autoRange?.[0];
                   rowAiCriteria = {
                     dept: fmtRange(full.headRange),
                     deptPass: judged ? full.status !== "fail" : undefined,
-                    qc: fmtRange(full.autoRange),
-                    qcPass: judged ? full.status === "pass" : undefined,
-                    qcOver: judged && !!full.autoRange && num > full.autoRange[1],
+                    qc: qcLow == null ? undefined : `≥ ${formatLabelToleranceNumber(qcLow, full.center)}`,
+                    qcPass: judged && qcLow != null ? num >= qcLow : undefined,
                   };
-                  if (!isLabSide && rv.status === "review" && rv.autoRange && Number.isFinite(num)) {
-                    const [lo, hi] = rv.autoRange;
-                    const bound = Math.abs(num - lo) <= Math.abs(num - hi) ? lo : hi;
-                    const diff = num - bound;
-                    const sign = diff > 0 ? "+" : "";
-                    const pct = bound !== 0 ? ` (${sign}${((diff / bound) * 100).toFixed(2)}%)` : "";
-                    rowToleranceDirection = diff > 0 ? "over" : "under";
-                    rowStatusText = `ไม่ผ่านเกณฑ์ 25% ต่าง ${sign}${formatLabelToleranceNumber(diff, rv.center)}${pct}`;
+                  if (!isLabSide && rv.status === "review" && rv.autoRange && Number.isFinite(num) && num < rv.autoRange[0]) {
+                    const lo = rv.autoRange[0];
+                    const diff = num - lo;
+                    const pct = lo !== 0 ? ` (${((diff / lo) * 100).toFixed(2)}%)` : "";
+                    rowToleranceDirection = "under";
+                    rowStatusText = `ต่ำกว่าเกณฑ์ QC ต่าง ${formatLabelToleranceNumber(diff, rv.center)}${pct}`;
                   }
                 } else {
                   rowStandardText = hiddenStandard ? "" : (isOutputMode ? (outputRes?.text || (outputRes?.kind === "abnormal" ? "ตกเกณฑ์" : "")) : standardText);
