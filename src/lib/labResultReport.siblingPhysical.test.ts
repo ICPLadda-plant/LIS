@@ -41,6 +41,28 @@ describe('lab report สภาพตัวอย่าง ยืมกายภ�
     expect(labPage(items, qcPhysical).sample.condition).toBe('เม็ดทราย ฟ้า');
   });
 
+  it('รายการ Lab อย่างเดียวได้กายภาพจากคำร้องอื่นที่ batch+ชื่อยาตรงกัน', () => {
+    const labOnly = [items[2]];
+    const siblingItem = { ...items[0], seq: 9 };
+    const siblingResults = [{ ...qcPhysical[0], petitionId: 'sibling', itemSeq: 9 }] as QCTestResult[];
+    const page = buildLabResultReportPages({
+      petition: petitionOf(labOnly), labRequests: [], parameters, qcResults: [qcPhysical[2]], groupMembership: new Map(),
+      siblingSources: [{ item: siblingItem, results: siblingResults }],
+    })[0];
+    expect(page.sample.condition).toBe('เม็ดทราย ฟ้า');
+  });
+
+  it('ไม่ยืมกายภาพจากคำร้องอื่นเมื่อ batch ไม่ตรง', () => {
+    const labOnly = [items[2]];
+    const siblingItem = { ...items[0], seq: 9, batchNo: 'OTHER' };
+    const siblingResults = [{ ...qcPhysical[0], petitionId: 'sibling', itemSeq: 9 }] as QCTestResult[];
+    const page = buildLabResultReportPages({
+      petition: petitionOf(labOnly), labRequests: [], parameters, qcResults: [qcPhysical[2]], groupMembership: new Map(),
+      siblingSources: [{ item: siblingItem, results: siblingResults }],
+    })[0];
+    expect(page.sample.condition).toBe('-');
+  });
+
   it('มีกายภาพของตัวเอง ใช้ของตัวเองก่อน', () => {
     // รายการ Lab อย่างเดียวได้ parameter scope lab เท่านั้น → กายภาพของตัวเองมาจาก param กายภาพฝั่ง Lab
     const withLabPhysical = [...parameters, { _id: 'phyLab', name: 'กายภาพ', scope: 'lab', applyAll: true, valueFields: [{ label: 'สี', type: 'text' }, { label: 'ลักษณะ', type: 'text' }] }] as unknown as ParameterItem[];

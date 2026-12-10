@@ -7,6 +7,7 @@ import { shouldSendItemToQc } from '@/lib/petitionRouting';
 import { preferSameLabelGroup } from '@/lib/densitySibling';
 
 const PHYSICAL_PARAMETER_NAME = 'กายภาพ';
+export type LabReportSiblingSource = { item: PetitionItem; results: QCTestResult[] };
 // ค่า ถพ. (QC ที่แชร์ให้ Lab) ต้องเข้ารายงานเพื่อแสดง Density
 const isDensityParam = (p: ParameterItem) => p.scope === 'qc' && p.shareWithLab === true && /ถ\.?\s*พ|density/i.test(p.name ?? '');
 
@@ -18,7 +19,7 @@ const sameSampleKey = (item: PetitionItem) => {
 // batch เดียวที่ฝ่ายผลิตแยกเป็นรายการส่ง QC (QC กรอกค่า ถพ.) กับรายการส่ง Lab อย่างเดียว:
 // รายการ Lab ไม่มีพารามิเตอร์/ผล ถพ. ของตัวเอง → ยืมกลุ่ม ถพ. จากรายการส่ง QC ที่ batch + ชื่อยาเดียวกัน
 // (หน้ากรอกผล Lab ยืมแบบเดียวกันใน LabTestingDetailPage.withSiblingDensityResults)
-function withSiblingDensity(petition: Petition, groups: ApprovalItemGroup[]): ApprovalItemGroup[] {
+function withSiblingDensity(petition: Petition, parameters: ParameterItem[], groups: ApprovalItemGroup[], siblingSources: LabReportSiblingSource[] = []): ApprovalItemGroup[] {
   const items = petition.items ?? [];
   const isDensityGroup = (name: string) => /ถ\.?\s*พ|density/i.test(name);
   // กายภาพ (สี/ลักษณะ) ก็ QC บันทึกเหมือนกัน → ยืมไปแสดง "สภาพตัวอย่าง"; ไม่เข้าตารางผล (rowsForItem กรองเฉพาะ scope lab / ถพ.)
@@ -29,8 +30,12 @@ function withSiblingDensity(petition: Petition, groups: ApprovalItemGroup[]): Ap
     const needs = [isDensityGroup, isPhysicalGroup].filter((is) => !group.params.some((p) => is(p.parameterName)));
     if (!needs.length) return group;
     const key = sameSampleKey(item);
-    const source = key ? preferSameLabelGroup(item, items.filter((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key), (other) => other)[0] : undefined;
-    const borrowed = source && groups.find((g) => g.seq === source.seq)?.params.filter((p) => needs.some((is) => is(p.parameterName)));
+    const local = key ? items.filter((other) => other.seq !== item.seq && shouldSendItemToQc(other) && sameSampleKey(other) === key)
+      .map((other) => ({ item: other, params: groups.find((g) => g.seq === other.seq)?.params ?? [] })) : [];
+    const external = key ? siblingSources.filter((source) => sameSampleKey(source.item) === key)
+      .map((source) => ({ item: source.item, params: buildApprovalGroups({ ...petition, items: [source.item] }, parameters, source.results, new Map())[0]?.params ?? [] })) : [];
+    const source = preferSameLabelGroup(item, [...local, ...external], (candidate) => candidate.item)[0];
+    const borrowed = source?.params.filter((p) => needs.some((is) => is(p.parameterName)));
     return borrowed?.length ? { ...group, params: [...group.params, ...borrowed] } : group;
   });
 }
@@ -45,13 +50,14 @@ export function buildLabResultReportPages(input: {
   parameters: ParameterItem[];
   qcResults: QCTestResult[];
   groupMembership: Map<string, string[]>;
+  siblingSources?: LabReportSiblingSource[];
 }): LabReportPage[] {
-  const { petition, labRequests, parameters, qcResults, groupMembership } = input;
+  const { petition, labRequests, parameters, qcResults, groupMembership, siblingSources } = input;
   const labParams = parameters.filter((parameter) => (
     (parameter.scope ?? 'qc') === 'lab'
     || parameter.name?.trim() === PHYSICAL_PARAMETER_NAME
     || isDensityParam(parameter)
   ));
-  const groups = withSiblingDensity(petition, buildApprovalGroups(petition, labParams, qcResults, groupMembership));
+  const groups = withSiblingDensity(petition, labParams, buildApprovalGroups(petition, labParams, qcResults, groupMembership), siblingSources);
   return buildLabReportPages(petition, labRequests, groups);
 }

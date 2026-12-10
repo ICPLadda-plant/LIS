@@ -11,7 +11,7 @@ import { api, type ParameterItem } from "@/lib/api";
 import { usePetition, useLabRequestsByPetition } from "@/hooks/usePetition";
 import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
 import { buildApprovalGroups } from "@/lib/qcApprovalRows";
-import { buildLabResultReportPages } from "@/lib/labResultReport";
+import { buildLabResultReportPages, type LabReportSiblingSource } from "@/lib/labResultReport";
 import { buildLabCalculationPages } from "@/lib/labCalculation";
 import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecificGravity";
 import { labReportPagesWithResults } from "@/lib/labReport";
@@ -58,6 +58,7 @@ export default function LabResultDetailPage() {
   const groupMembership = useItemGroupMembership();
   const [parameters, setParameters] = useState<ParameterItem[]>([]);
   const [results, setResults] = useState<QCTestResult[]>([]);
+  const [siblingSources, setSiblingSources] = useState<LabReportSiblingSource[]>([]);
   // ขวด standard ที่กำลังใช้งาน — เติมเลขที่ Standard ในใบคำนวณเมื่อยังไม่ได้บันทึก
   const [standardsInUse, setStandardsInUse] = useState<StandardInUseItem[]>([]);
   useEffect(() => {
@@ -83,6 +84,25 @@ export default function LabResultDetailPage() {
     api.getQCResults(id).then(setResults).catch(() => setResults([]));
   }, [id, realtimeTick]);
 
+  useEffect(() => {
+    const batches = [...new Set((petition?.items ?? []).filter((item) => item.sendToLab && !item.sendToQc && item.batchNo).map((item) => item.batchNo!))];
+    if (!id || !batches.length) { setSiblingSources([]); return; }
+    let alive = true;
+    void (async () => {
+      const petitions = (await Promise.all(batches.map((batch) => api.getPetitionsByBatch(batch, id)))).flat()
+        .filter((other, index, list) => other._id !== id && list.findIndex((candidate) => candidate._id === other._id) === index);
+      const physicalIds = parameters.filter((parameter) => parameter.name?.trim() === PHYSICAL_PARAMETER_NAME).map((parameter) => String(parameter._id));
+      const siblingResults = petitions.length && physicalIds.length
+        ? await api.getQCResultsByPetitions(petitions.map((other) => other._id), physicalIds).catch(() => [])
+        : [];
+      if (alive) setSiblingSources(petitions.flatMap((other) => (other.items ?? []).filter((item) => item.sendToQc).map((item) => ({
+        item,
+        results: siblingResults.filter((result) => result.petitionId === other._id && result.itemSeq === item.seq),
+      }))));
+    })().catch(() => { if (alive) setSiblingSources([]); });
+    return () => { alive = false; };
+  }, [id, petition, parameters, realtimeTick]);
+
   const groups = useMemo(() => {
     if (!petition) return [];
     return buildApprovalGroups(petition, parameters.filter((parameter) => parameter.scope === "lab"), results, groupMembership, {
@@ -99,8 +119,8 @@ export default function LabResultDetailPage() {
   }, [petition, parameters, results, groupMembership, canSeeRestrictedStandards]);
 
   const pages = useMemo(
-    () => (petition ? buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership }) : []),
-    [petition, labRequests, parameters, results, groupMembership],
+    () => (petition ? buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership, siblingSources }) : []),
+    [petition, labRequests, parameters, results, groupMembership, siblingSources],
   );
 
   const reportPages = useMemo(() => labReportPagesWithResults(pages), [pages]);
