@@ -41,6 +41,8 @@ interface PetitionRefreshOptions {
   pollMs?: number;
   /** false = ไม่ยิง request (เช่น ผู้ใช้ไม่มีสิทธิ์ที่ต้องใช้ข้อมูลนี้) */
   enabled?: boolean;
+  /** โหลดทุกหน้าตาม total โดยยังคงเพดานต่อ request ของ server */
+  fetchAllPages?: boolean;
 }
 
 function usePetitionAutoRefresh(
@@ -217,7 +219,19 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     if (!data) setLoading(true);
     setError(null);
     apiFetch<PetitionListResponse>(`/petitions?${queryString}`)
-      .then((res) => {
+      .then(async (res) => {
+        if (options.fetchAllPages && res.items.length < res.total) {
+          const pages = Math.ceil(res.total / res.limit);
+          const allItems = [...res.items];
+          // โหลดต่อทีละหน้า ไม่ยิงพร้อมกันทั้งหมดเมื่อคิวมีขนาดใหญ่
+          for (let page = res.page + 1; page <= pages; page += 1) {
+            const sp = new URLSearchParams(queryString);
+            sp.set('page', String(page));
+            const next = await apiFetch<PetitionListResponse>(`/petitions?${sp.toString()}`);
+            allItems.push(...next.items);
+          }
+          res = { ...res, items: allItems };
+        }
         if (!alive) return;
         setData(res);
       })
@@ -229,7 +243,7 @@ export function usePetitionList(params: PetitionListParams, options: PetitionRef
     return () => {
       alive = false;
     };
-  }, [enabled, queryString, reloadKey]);
+  }, [enabled, queryString, reloadKey, options.fetchAllPages]);
 
   return { data, loading, error, refresh };
 }

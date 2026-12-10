@@ -128,6 +128,36 @@ test('GET / qcPendingReceive filters sent, unreceived QC work before pagination'
   }
 });
 
+test('GET / qcPendingReceive keeps list, total, summary and status counts on the same sent-unreceived filter', async () => {
+  const originals = { petitionFind: Petition.find, petitionCountDocuments: Petition.countDocuments, petitionAggregate: Petition.aggregate };
+  const counts = [];
+  const matches = [];
+  try {
+    Petition.find = () => ({ sort: () => ({ skip: () => ({ limit: async () => [] }) }) });
+    Petition.countDocuments = async (query) => { counts.push(query); return 101; };
+    Petition.aggregate = async (pipeline) => { matches.push(pipeline[0].$match); return [{ _id: 'sampleSent', count: 101 }]; };
+
+    const res = await invoke('/', 'get', { query: { qcPendingReceive: 'true', search: 'CY', dept: 'fg', page: '2', limit: '100' } });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.total, 101);
+    assert.equal(res.body.summaryTotal, 101);
+    assert.deepEqual(res.body.statusCounts, { sampleSent: 101 });
+    assert.equal(res.body.page, 2);
+    assert.equal(res.body.limit, 100);
+    for (const query of [...counts, ...matches]) {
+      assert.equal(query.qcReceivedAt, null, 'received work excluded');
+      assert.deepEqual(query.status, { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress'] });
+      assert.ok(query.$and.some((condition) => condition.$or?.some((part) => part.sampleSentAt)), 'unsent deliveringQC excluded');
+      assert.ok(query.$and.some((condition) => condition.$or?.some((part) => part.routeTargets === 'qc')), 'non-QC work excluded');
+    }
+  } finally {
+    Petition.find = originals.petitionFind;
+    Petition.countDocuments = originals.petitionCountDocuments;
+    Petition.aggregate = originals.petitionAggregate;
+  }
+});
+
 test('GET / awaitingQcApproval returns petitions after QC confirms or Lab head issues results', async () => {
   const originals = {
     petitionFind: Petition.find,

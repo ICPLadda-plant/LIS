@@ -410,8 +410,6 @@ router.get('/', async (req, res) => {
     Object.assign(q, req.query.adminOnly === 'true' && viewerAdmin ? { adminOnly: true } : NOT_ADMIN_ONLY);
     if (andConditions.length === 1) Object.assign(q, andConditions[0]);
     else if (andConditions.length > 1) q.$and = andConditions;
-    const summaryQ = { ...q };
-
     if (status) {
       const list = String(status).split(',').map((s) => s.trim()).filter(Boolean);
       q.status = list.length > 1 ? { $in: list } : list[0];
@@ -499,6 +497,8 @@ router.get('/', async (req, res) => {
     // ?assignee=<ชื่อ> | __none__ → ตัวกรอง "คน" (ผู้รับผิดชอบ assignedTo.name) ทั้งชุดข้อมูล ไม่ใช่แค่หน้าที่โหลด
     // เป็นเงื่อนไข AND เพิ่ม — แคบลงจากสิทธิ์/ตัวกรองเดิมเท่านั้น ผู้ใช้ทั่วไปใส่ชื่อคนอื่นก็ไม่เห็นงานเพิ่ม
     // ซ่อนผลใบนำส่งตามช่วงวันสร้าง (petitionResultVisibility) — จุดกรองร่วมจุดเดียว ทุกสถานะ ทุกตัวกรองด้านบน
+    // summary/count/list ใช้ query สุดท้ายชุดเดียวกัน รวม qcPendingReceive และ filter พิเศษทั้งหมด
+    const summaryQ = { ...q };
     const listQ = withHiddenPetitionsExcluded(withAssigneeFilter(q, req.query.assignee));
     // ?includeAssignees=true → รายชื่อผู้รับผิดชอบจากทั้งชุดที่ผู้ใช้เห็นได้ (ก่อนกรองคน) สำหรับ dropdown
     const assigneesPromise = req.query.includeAssignees === 'true' ? assigneeOptions(q) : Promise.resolve(undefined);

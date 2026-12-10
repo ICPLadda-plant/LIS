@@ -116,7 +116,7 @@ export default function QCTestingPage() {
     search,
     dept: dept || undefined,
     qcPendingReceive: true,
-  });
+  }, { fetchAllPages: true });
 
   // 1 card = 1 ใบนำส่ง P (batch + ส่วน); คำร้องเก่าที่ไม่มีเลขกลุ่มแยกตามวันที่ส่งแบบเดิม
   const visiblePetitions: SendDayPetition[] = [

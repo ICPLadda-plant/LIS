@@ -130,6 +130,35 @@ describe('usePetitionList auto-refetch', () => {
     const requestedUrl = new URL(String(fetchMock.mock.calls[0][0]), 'http://localhost');
     expect(requestedUrl.searchParams.get('qcPendingReceive')).toBe('true');
   });
+
+  it('loads every QC receive page past the server cap and aggregates 101+ records', async () => {
+    const records = Array.from({ length: 205 }, (_, index) => ({ _id: `p-${index + 1}` }));
+    fetchMock.mockImplementation(async (input) => {
+      const url = new URL(String(input), 'http://localhost');
+      const page = Number(url.searchParams.get('page') || 1);
+      const limit = Number(url.searchParams.get('limit') || 100);
+      return {
+        ok: true,
+        json: async () => ({ items: records.slice((page - 1) * limit, page * limit), total: records.length, page, limit }),
+      };
+    });
+
+    const { result } = renderHook(() => usePetitionList(
+      { qcPendingReceive: true, search: 'CY', dept: 'fg', limit: 100 },
+      { fetchAllPages: true, refetchOnFocus: false, pollMs: 0 },
+    ));
+    await waitFor(() => expect(result.current.data?.items).toHaveLength(205));
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls.map(([input]) => new URL(String(input), 'http://localhost').searchParams.get('page')))
+      .toEqual([null, '2', '3']);
+    for (const [input] of fetchMock.mock.calls) {
+      const params = new URL(String(input), 'http://localhost').searchParams;
+      expect(params.get('qcPendingReceive')).toBe('true');
+      expect(params.get('search')).toBe('CY');
+      expect(params.get('dept')).toBe('fg');
+    }
+  });
 });
 
 describe('usePetition auto-refetch', () => {
