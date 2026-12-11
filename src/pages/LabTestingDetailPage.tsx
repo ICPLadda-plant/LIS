@@ -616,6 +616,10 @@ function TestField({
         <p className="text-[11px] text-muted-foreground">ℹ️ {customText}</p>
       )}
 
+      {/^%?\s*sample\s*[1-3]\b/i.test(field.label) && strVal.trim() !== '' && Number(strVal) === 0 && (
+        <p role="alert" className="text-[11px] text-amber-700 dark:text-amber-300">ค่า 0 ไม่นำมาคำนวณ — ถือว่ายังกรอกไม่ครบ</p>
+      )}
+
       {outputResult && outputResult.text && (
         <p className={cn('text-[11px]', outputResult.kind === 'abnormal' ? 'text-destructive' : 'text-emerald-700 dark:text-emerald-300')}>
           ผลลัพธ์: {outputResult.text}
