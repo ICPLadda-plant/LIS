@@ -81,6 +81,26 @@ export default function QCTestingPage() {
   // ตัวกรอง "คน" = ผู้รับงาน QC (qcReceivedBy)
   const [person, setPerson] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
+  const [scanCode, setScanCode] = useState<string>();
+  // ponytail: USB scanner = คีย์บอร์ดพิมพ์เร็ว + Enter; จับเฉพาะตอนไม่ได้โฟกัสช่องกรอก
+  useEffect(() => {
+    if (scanOpen) return;
+    let buf = '', last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.altKey || e.metaKey || t?.closest('input,textarea,select,[contenteditable="true"]')) return;
+      const now = Date.now();
+      if (now - last > 80) buf = '';
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 4) { e.preventDefault(); refreshPendingReceive(); setScanCode(buf); setScanOpen(true); }
+        buf = '';
+      } else if (typeof e.key === 'string' && e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanOpen]);
   const [tab, setTab] = useState<QcTab>('pending');
   const [selectedDate, setSelectedDate] = useState('');
   const [dateOpen, setDateOpen] = useState(false);
@@ -338,6 +358,7 @@ export default function QCTestingPage() {
             // ponytail: คิวรอรับไม่ poll (กันช้า) จึงโหลดใหม่ตอนเปิด popup ให้เห็นงานที่เพิ่งสแกนส่งจาก scanner
             refreshPendingReceive();
             if (isAdmin) refreshAdminOnly();
+            setScanCode(undefined);
             setScanOpen(true);
           }}>
             <QrCode className="h-4 w-4" />
@@ -435,6 +456,7 @@ export default function QCTestingPage() {
     </div>
     <QrReceiveModal
       open={scanOpen}
+      initialCode={scanCode}
       batchQueue
       pendingPetitions={pendingQcReceive}
       onClose={() => setScanOpen(false)}

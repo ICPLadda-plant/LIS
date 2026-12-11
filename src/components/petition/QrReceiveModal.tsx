@@ -61,9 +61,11 @@ interface Props {
   /** คำร้องที่รอรับ — ถ้าส่งมาจะแสดง Dropdown ให้เลือกแทนการพิมพ์/สแกน */
   pendingPetitions?: Petition[];
   batchQueue?: boolean;
+  /** โค้ดจาก USB scanner — เปิด popup แล้วโหลดใบนำส่งทันที */
+  initialCode?: string;
 }
 
-export default function QrReceiveModal({ open, onClose, onReceived, manualOnly = false, pendingPetitions, batchQueue = false }: Props) {
+export default function QrReceiveModal({ open, onClose, onReceived, manualOnly = false, pendingPetitions, batchQueue = false, initialCode }: Props) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>('scanning');
@@ -102,8 +104,10 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
       setFlashMsg(null);
       setManualCode('');
       setDrafts([]);
+      if (initialCode) void fetchAndConfirm(initialCode);
     }
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialCode]);
 
   // Clear pending flash timer on unmount / close
   useEffect(() => {
