@@ -849,6 +849,13 @@ const ctx = (sameParam: Record<string, unknown>, otherParams: Record<string, Rec
   ({ sameParam, otherParams });
 
 describe("evalCondition", () => {
+  it("averages multiple values (rodent block weighed 3 times)", () => {
+    expect(evalCondition(
+      { sourceParameterId: null, sourceFieldLabel: "w", op: "between", value: "5.5", value2: 6.5 } as never,
+      { sameParam: { w: ["5", "6", "7.5"] }, otherParams: {} },
+    )).toBe(true);
+  });
+
   it("eq matches enum string from sibling field", () => {
     expect(evalCondition(
       { sourceFieldLabel: "ลักษณะ", op: "eq", value: "ก้อนใหญ่" },
