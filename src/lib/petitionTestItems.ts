@@ -306,20 +306,23 @@ export function matchParametersForItem(
       ((p.scope ?? 'qc') === 'lab' ? itemIsLab : itemIsQc),
   );
 
-  if (!item.testItems) {
-    return active.filter((p) => parameterAppliesToItem(p, item, itemGroupIds, petitionCategory));
-  }
-
-  const names = item.testItems
+  const names = (item.testItems ?? '')
     .split(',')
     .map((s) => s.trim().toLowerCase())
     .filter(Boolean);
 
-  return active.filter(
+  const matched = active.filter(
     (p) =>
-      names.includes((p.name ?? '').toLowerCase()) &&
+      (!names.length || names.includes((p.name ?? '').toLowerCase())) &&
       parameterAppliesToItem(p, item, itemGroupIds, petitionCategory),
   );
+  // batch ที่มี CODEA และมีค่า ถพ. ต้องทดสอบการละลายคู่กันเสมอ
+  const isCodeA = /CODEA/i.test(`${item.batchNo ?? ''} ${item.lotNo ?? ''}`);
+  if (isCodeA && matched.some((p) => p.name?.trim() === 'ค่า ถพ.')) {
+    const solubility = active.find((p) => p.name?.trim() === 'การละลาย');
+    if (solubility && !matched.includes(solubility)) matched.push(solubility);
+  }
+  return matched;
 }
 
 export function hasAssignableLabParameter(
