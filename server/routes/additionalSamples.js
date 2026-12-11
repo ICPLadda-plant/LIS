@@ -30,6 +30,13 @@ async function currentUser(req) {
   return user && user.status !== 'inactive' ? user : null;
 }
 
+async function authenticatedSessionUser(req) {
+  const sessionId = getLisSessionUserId(req);
+  if (!sessionId) return null;
+  const user = await User.findById(sessionId).lean();
+  return user && user.status !== 'inactive' ? user : null;
+}
+
 function actorOf(user) {
   return { name: user.name || user.email, email: user.email, employeeId: user.employeeId };
 }
@@ -168,4 +175,4 @@ async function changeAdditionalSampleState(req, res, petition, action) {
   return res.json(updated);
 }
 
-module.exports = { router, changeAdditionalSampleState, currentUser, canTestSide, canDeliver };
+module.exports = { router, changeAdditionalSampleState, currentUser, authenticatedSessionUser, canTestSide, canDeliver };

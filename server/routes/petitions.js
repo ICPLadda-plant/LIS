@@ -20,7 +20,7 @@ const { buildStatusLog, hasLabTrack, shouldSendItemToLab, isPetitionComplete } =
 const { labSgPendingItems, labSgPendingMessage, withServerSgConfirmation } = require('../lib/sgConfirmation');
 const { refreshLabExpected, isLabRecheckPending, isLabRecheckOpenForReassign } = require('../lib/petitionEstimate');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
-const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, canTestSide } = require('./additionalSamples');
+const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUser, authenticatedSessionUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
 const { isLabHeadTester, annotateLabHeadTesters, labApproverGateError, LAB_APPROVER_ROLE } = require('../lib/labApprover');
 const { serializePetitionWrite } = require('../lib/petitionWriteQueue');
@@ -2043,7 +2043,7 @@ router.post('/receive-batch', async (req, res) => {
   const error = validateReceiveBatch(req.body);
   if (error) return res.status(400).json({ error: { message: error } });
   // actor จาก body ไม่ได้รับความเชื่อถือ; ใช้ session/header ที่ currentUser ตรวจแล้วเท่านั้น
-  const user = await currentUser(req).catch(() => null);
+  const user = await authenticatedSessionUser(req).catch(() => null);
   if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
   const actor = user.name || user.email;
   const results = await Promise.all(req.body.entries.map(async (entry) => {

@@ -5,6 +5,7 @@ const Petition = require('../models/Petition');
 const DocumentNumberConfig = require('../models/DocumentNumberConfig');
 const User = require('../models/User');
 const LabFreeAssign = require('../models/LabFreeAssign');
+const { createLisSessionCookieValue } = require('../lib/lisSessionCookie');
 
 function handler(path, method) {
   const layer = router.stack.find((entry) => entry.route
@@ -31,7 +32,7 @@ function response() {
 async function invoke(path, method, { body = {}, params = {}, query = {}, headers = {} } = {}) {
   const res = response();
   const get = (name) => headers[Object.keys(headers).find((key) => key.toLowerCase() === String(name).toLowerCase())];
-  await handler(path, method)({ body, params, query, headers: {}, get }, res);
+  await handler(path, method)({ body, params, query, headers, get }, res);
   return res;
 }
 
@@ -1489,14 +1490,15 @@ test('PATCH /:id/receive รับป้ายที่ยังไม่ได�
 
 test('POST /receive-batch รับหลายคำร้องแบบ partial success, trusted actor, retry idempotent และเรียงตาม input', async () => {
   const PetitionAuditLog = require('../models/PetitionAuditLog');
-  const originals = { findOne: Petition.findOne, findOneAndUpdate: Petition.findOneAndUpdate, userFindOne: User.findOne, audit: PetitionAuditLog.create };
+  const originals = { findOne: Petition.findOne, findOneAndUpdate: Petition.findOneAndUpdate, userFindById: User.findById, audit: PetitionAuditLog.create, secret: process.env.LIS_SESSION_SECRET };
   const rows = new Map([
     ['P-B1', slipPetition({ _id: 'b1', petitionNo: 'P-B1', status: 'sampleSent', routeTargets: ['qc'], sampleLabelNumbers: undefined, sampleSentAt: new Date(), items: [{ seq: 1, sendToQc: true }] })],
     ['P-B2', slipPetition({ _id: 'b2', petitionNo: 'P-B2', status: 'success', routeTargets: ['qc'], sampleLabelNumbers: undefined, items: [{ seq: 1, sendToQc: true }] })],
   ]);
   const audits = [];
   try {
-    User.findOne = () => ({ lean: async () => ({ email: 'qc@test', name: 'Trusted QC', roles: ['qc-staff'], status: 'active' }) });
+    process.env.LIS_SESSION_SECRET = 'receive-batch-test-secret';
+    User.findById = () => ({ lean: async () => ({ email: 'qc@test', name: 'Trusted QC', roles: ['qc-staff'], status: 'active' }) });
     Petition.findOne = (query) => ({ lean: async () => rows.get(query.petitionNo) });
     Petition.findOneAndUpdate = async (query, change) => {
       const before = rows.get(query.petitionNo);
@@ -1506,7 +1508,7 @@ test('POST /receive-batch รับหลายคำร้องแบบ parti
       return doc;
     };
     PetitionAuditLog.create = async (entry) => { audits.push(entry); return entry; };
-    const request = { body: { side: 'qc', actor: 'Forged', entries: [{ petitionId: 'P-B1' }, { petitionId: 'P-B2' }] }, headers: { 'X-LIS-User': 'qc@test' } };
+    const request = { body: { side: 'qc', actor: 'Forged', entries: [{ petitionId: 'P-B1' }, { petitionId: 'P-B2' }] }, headers: { cookie: `lis_session=${createLisSessionCookieValue('507f1f77bcf86cd799439014')}` } };
     const first = await invoke('/receive-batch', 'post', request);
     assert.equal(first.statusCode, 200);
     assert.deepEqual(first.body.results.map((r) => [r.petitionId, r.ok]), [['P-B1', true], ['P-B2', false]]);
@@ -1521,7 +1523,8 @@ test('POST /receive-batch รับหลายคำร้องแบบ parti
   } finally {
     Petition.findOne = originals.findOne;
     Petition.findOneAndUpdate = originals.findOneAndUpdate;
-    User.findOne = originals.userFindOne;
+    User.findById = originals.userFindById;
+    if (originals.secret === undefined) delete process.env.LIS_SESSION_SECRET; else process.env.LIS_SESSION_SECRET = originals.secret;
     PetitionAuditLog.create = originals.audit;
   }
 });
