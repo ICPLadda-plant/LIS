@@ -206,7 +206,7 @@ export default function QCTestingPage() {
               )}
             </div>
             <div className="text-xs text-grey-500 mt-0.5">
-              โดย {qcReceivedBy(p) ?? '-'}
+              โดย {p.labelReceipts?.find((r) => r.side === 'qc' && r.key === p.qcSlipKey)?.receivedBy ?? qcReceivedBy(p) ?? '-'}
             </div>
             {p.sendDayKey && (
               <div className="text-xs text-grey-500 mt-0.5">วันที่ส่ง {formatSendDayKey(p.sendDayKey)}</div>
