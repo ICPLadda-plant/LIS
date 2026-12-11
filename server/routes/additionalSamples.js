@@ -17,6 +17,7 @@ const { resolveEmployeeActor } = require('../lib/employeeResolver');
 
 const router = express.Router();
 const fail = (res, status, message) => res.status(status).json({ error: { message } });
+const exactEmail = (email) => new RegExp(`^${email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i');
 
 async function currentUser(req) {
   const sessionId = getLisSessionUserId(req);
@@ -25,7 +26,7 @@ async function currentUser(req) {
     const roles = syntheticDevRolesFromEmail(email);
     if (roles.length) return { email, name: email, roles, status: 'active' };
   }
-  const user = sessionId ? await User.findById(sessionId).lean() : email ? await User.findOne({ email }).lean() : null;
+  const user = req.currentUser || (sessionId ? await User.findById(sessionId).lean() : email ? await User.findOne({ email: exactEmail(email) }).lean() : null);
   return user && user.status !== 'inactive' ? user : null;
 }
 

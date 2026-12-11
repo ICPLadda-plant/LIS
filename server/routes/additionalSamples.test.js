@@ -12,7 +12,7 @@ const notifications = [];
 lineNotify.notifyPetitionEvent = async (petition, payload) => notifications.push(payload);
 const petitions = require('./petitions');
 const results = require('./qcResults');
-const { router: additional } = require('./additionalSamples');
+const { router: additional, currentUser } = require('./additionalSamples');
 const { isPetitionComplete } = require('../lib/petitionStatusLog');
 
 const petitionId = '507f1f77bcf86cd799439011';
@@ -63,6 +63,21 @@ function fixture(context, overrides = {}) {
   context.mock.method(QCTestResult, 'find', () => ({ lean: async () => [] }));
   return { state, writes };
 }
+
+test('currentUser reuses authenticated middleware user without a second lookup', async context => {
+  context.mock.method(User, 'findOne', () => { throw new Error('must not query again'); });
+  const authenticated = { name: 'Tester', email: 'tester@example.test', roles: ['qc-staff'], status: 'active' };
+  assert.equal(await currentUser({ currentUser: authenticated, headers: {}, get: () => undefined }), authenticated);
+});
+
+test('currentUser matches a legacy mixed-case email exactly', async context => {
+  let query;
+  context.mock.method(User, 'findOne', value => { query = value; return { lean: async () => ({ email: 'QC@Example.test', status: 'active' }) }; });
+  const user = await currentUser({ headers: {}, get: () => 'qc@example.test' });
+  assert.equal(user.email, 'QC@Example.test');
+  assert.equal(query.email.test('QC@Example.test'), true);
+  assert.equal(query.email.test('other-qc@example.test'), false);
+});
 
 test('request creates a unique round with archived failed results and leaves LAB completion intact', async context => {
   const labCompletedAt = new Date('2026-09-19T01:00:00Z');

@@ -428,7 +428,7 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
                   value={manualCode}
                   onChange={(e) => setManualCode(e.target.value)}
                   placeholder="พิมพ์เลขนำส่ง เช่น P01/69 หรือเลขคำร้อง"
-                  autoFocus={manualOnly}
+                  autoFocus={manualOnly || batchQueue}
                   className="flex-1 rounded-lg border border-grey-200 px-3 py-2 text-sm outline-none focus:border-primary-400"
                 />
                 <Button type="submit" variant="primary" disabled={!manualCode.trim()}>
