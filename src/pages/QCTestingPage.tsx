@@ -28,7 +28,7 @@ import {
 } from '@/components/ui/select';
 import PageHeader from '@/components/lis/PageHeader';
 import PageToolbar from '@/components/lis/PageToolbar';
-import { ResponsiveDataTable, type ResponsiveDataTableColumn } from '@/components/lis/ResponsiveDataTable';
+import { ResponsiveDataTable, useViewportBand, type ResponsiveDataTableColumn } from '@/components/lis/ResponsiveDataTable';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { isQcCardSaved, qcReceivedAt, qcReceivedBy, qcTrackStatusBadge, qcWorkReceived } from '@/lib/receiveStatus';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
@@ -202,6 +202,8 @@ export default function QCTestingPage() {
     return () => { alive = false; };
   }, [flaggableKey, realtimeTick]);
 
+  // iPad แนวตั้งใช้การ์ดแบบมือถือ ปุ่มเข้าตรวจเต็มความกว้าง
+  const viewportBand = useViewportBand();
   const columns: ResponsiveDataTableColumn<SendDayPetition>[] = [
     {
       key: 'petition',
@@ -441,6 +443,7 @@ export default function QCTestingPage() {
 
       <ResponsiveDataTable
         columns={columns}
+        band={viewportBand === 'tablet' ? 'mobile' : viewportBand}
         data={tabPetitions}
         rowKey={(p) => `${p._id}:${p.qcSlipKey ?? p.sendDayKey ?? ''}`}
         isLoading={loading}
