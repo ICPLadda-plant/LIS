@@ -417,6 +417,8 @@ export interface SaveQCResultPayload {
   parameterName?: string;
   fieldLabel: string;
   value: unknown;
+  /** ค่าที่ผู้ใช้เห็นก่อนแก้ ใช้กันการบันทึกทับค่าใหม่จากผู้ใช้อื่น */
+  expectedValue?: unknown;
   // For multiEntry parameters — which entry row this field write targets.
   entryIndex?: number;
   enteredBy: { name: string; email: string };
