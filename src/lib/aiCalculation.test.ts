@@ -23,6 +23,8 @@ describe('calculateAi', () => {
   });
 
   it('divides the sample average by the number of filled samples', () => {
+    const zero = calculateAi({ '% Sample 1': '0.304644', '% Sample 2': '0.300615', '% Sample 3': '0' });
+    expect(zero.sampleAverage).toBeCloseTo(0.30263, 5);
     const result = calculateAi({ '% Sample 1': '45.998766', '% Sample 2': '46.659601', '% Sample 3': '' });
     expect(result.sampleAverage).toBeCloseTo((45.998766 + 46.659601) / 2);
   });

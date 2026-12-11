@@ -115,7 +115,8 @@ export function calculateAi(values: Record<string, unknown>, density: number | n
   }
   const own = valuesForSubstance(values, substance);
   const areas = numberValues(own, /area\s*inj\.?\s*[1-3]/i);
-  const samples = numberValues(own, /%?\s*sample\s*[1-3]/i);
+  // % Sample = 0 ถือว่ายังไม่ได้กรอก (ค่าจริงของตัวอย่างไม่เป็น 0) จึงไม่นับเป็นตัวหาร
+  const samples = numberValues(own, /%?\s*sample\s*[1-3]/i).filter((value) => value !== 0);
   const areaAverage = average(areas);
   const sampleAverage = average(samples);
   const safeDensity = density != null && Number.isFinite(Number(density)) && Number(density) > 0 ? Number(density) : null;
