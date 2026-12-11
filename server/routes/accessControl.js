@@ -3,6 +3,7 @@ const mongoose = require('mongoose');
 const router = express.Router();
 const { requireAdminUser, requireAuthenticatedUser } = require('../lib/adminGate');
 const { approvalStatusOf, isApproved, isOrgEmail, DEFAULT_APPROVED_ROLE } = require('../lib/userApproval');
+const { setLisSessionCookie } = require('../lib/lisSessionCookie');
 
 // ผู้ใช้ Microsoft ที่ล็อกอินครั้งแรกยังไม่มีในฐานข้อมูล จึงผ่าน requireAuthenticatedUser
 // ไม่ได้ (เดิมได้ 401 แล้วหน้าเว็บค้างเป็นหน้าขาว) — route sync จึงตรวจแค่ว่า header
@@ -487,6 +488,7 @@ router.post('/users/microsoft', async (req, res) => {
           throw e;
         }
       }
+      setLisSessionCookie(res, user._id, req);
       return res.json(formatUser(user, await permissionsForUser(user)));
     }
 
@@ -531,6 +533,7 @@ router.post('/users/microsoft', async (req, res) => {
       }
     }
 
+    setLisSessionCookie(res, user._id, req);
     res.status(201).json(formatUser(user, await permissionsForUser(user)));
   } catch (err) {
     if (err.code === 11000) return res.status(409).json({ error: 'Email already exists' });

@@ -28,7 +28,7 @@ import {
 } from '@/components/ui/select';
 import PageHeader from '@/components/lis/PageHeader';
 import PageToolbar from '@/components/lis/PageToolbar';
-import { ResponsiveDataTable, type ResponsiveDataTableColumn } from '@/components/lis/ResponsiveDataTable';
+import { ResponsiveDataTable, useViewportBand, type ResponsiveDataTableColumn } from '@/components/lis/ResponsiveDataTable';
 import PetitionStatusTimeline from '@/components/lis/PetitionStatusTimeline';
 import { isQcCardSaved, qcReceivedAt, qcReceivedBy, qcTrackStatusBadge, qcWorkReceived } from '@/lib/receiveStatus';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
@@ -81,6 +81,26 @@ export default function QCTestingPage() {
   // ตัวกรอง "คน" = ผู้รับงาน QC (qcReceivedBy)
   const [person, setPerson] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
+  const [scanCode, setScanCode] = useState<string>();
+  // ponytail: USB scanner = คีย์บอร์ดพิมพ์เร็ว + Enter; จับเฉพาะตอนไม่ได้โฟกัสช่องกรอก
+  useEffect(() => {
+    if (scanOpen) return;
+    let buf = '', last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (e.ctrlKey || e.altKey || e.metaKey || t?.closest('input,textarea,select,[contenteditable="true"]')) return;
+      const now = Date.now();
+      if (now - last > 80) buf = '';
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 4) { e.preventDefault(); refreshPendingReceive(); setScanCode(buf); setScanOpen(true); }
+        buf = '';
+      } else if (typeof e.key === 'string' && e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanOpen]);
   const [tab, setTab] = useState<QcTab>('pending');
   const [selectedDate, setSelectedDate] = useState('');
   const [dateOpen, setDateOpen] = useState(false);
@@ -182,6 +202,8 @@ export default function QCTestingPage() {
     return () => { alive = false; };
   }, [flaggableKey, realtimeTick]);
 
+  // iPad แนวตั้งใช้การ์ดแบบมือถือ ปุ่มเข้าตรวจเต็มความกว้าง
+  const viewportBand = useViewportBand();
   const columns: ResponsiveDataTableColumn<SendDayPetition>[] = [
     {
       key: 'petition',
@@ -338,6 +360,7 @@ export default function QCTestingPage() {
             // ponytail: คิวรอรับไม่ poll (กันช้า) จึงโหลดใหม่ตอนเปิด popup ให้เห็นงานที่เพิ่งสแกนส่งจาก scanner
             refreshPendingReceive();
             if (isAdmin) refreshAdminOnly();
+            setScanCode(undefined);
             setScanOpen(true);
           }}>
             <QrCode className="h-4 w-4" />
@@ -420,6 +443,7 @@ export default function QCTestingPage() {
 
       <ResponsiveDataTable
         columns={columns}
+        band={viewportBand === 'tablet' ? 'mobile' : viewportBand}
         data={tabPetitions}
         rowKey={(p) => `${p._id}:${p.qcSlipKey ?? p.sendDayKey ?? ''}`}
         isLoading={loading}
@@ -435,6 +459,7 @@ export default function QCTestingPage() {
     </div>
     <QrReceiveModal
       open={scanOpen}
+      initialCode={scanCode}
       batchQueue
       pendingPetitions={pendingQcReceive}
       onClose={() => setScanOpen(false)}

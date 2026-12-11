@@ -162,14 +162,16 @@ test('GET / searches QC/Lab delivery labels while keeping the received-QC filter
       return [];
     };
 
-    for (const search of ['P480', 'P480/69', 'L249/69']) {
+    for (const search of ['P5', 'P52', 'P480', 'P480/69', 'L249/69']) {
       const res = await invoke('/', 'get', { query: { search, qcTestingReceived: 'true', limit: '100' } });
       assert.equal(res.statusCode, 200);
     }
 
-    assert.match('P480', queries[0].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc']);
-    assert.match('P480', queries[1].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc']);
-    assert.match('L249', queries[2].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.lab'])['sampleLabelNumbers.groups.lab']);
+    assert.ok(queries[0].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc'].test('P525'));
+    assert.ok(queries[1].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc'].test('P525'));
+    assert.match('P480', queries[2].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc']);
+    assert.match('P480', queries[3].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.qc'])['sampleLabelNumbers.groups.qc']);
+    assert.match('L249', queries[4].$and[0].$or.find((part) => part['sampleLabelNumbers.groups.lab'])['sampleLabelNumbers.groups.lab']);
     for (const query of queries) {
       assert.ok(query.$and.some((condition) => condition.$or?.some((part) => part.labelReceipts?.$elemMatch?.side === 'qc')),
         'search must not bypass the received-QC filter');

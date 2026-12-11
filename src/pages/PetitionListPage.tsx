@@ -64,6 +64,7 @@ import PetitionBatchStatus from '@/components/lis/PetitionBatchStatus';
 import { findSgParameter, resolveSpecificGravity } from '@/lib/formSpecificGravity';
 
 import { displayDrugName } from '@/lib/drugDisplayName';
+import { itemSubmissionNoText } from '@/lib/petitionSampler';
 const PAGE_SIZE = 20;
 const NEW_PETITION_PATH = '/petitions/new';
 const FG_WAREHOUSE_DEPARTMENT = 'คลังสินค้า FG';
@@ -1011,6 +1012,11 @@ export default function PetitionListPage({
     const sampleNames = petition.items.map((item) => item.commonName?.trim() || '-');
     const primarySample = sampleNames[0] ?? '-';
     const extraSamples = Math.max(0, petition.items.length - 1);
+    const submissionNumbers = [...new Set(
+      petition.items
+        .map((item) => itemSubmissionNoText(petition, item))
+        .filter(Boolean),
+    )];
     const testItems = canSeeTestItems
       ? parameterNamesForPetition(petition, displayParameters)
       : [];
@@ -1048,6 +1054,11 @@ export default function PetitionListPage({
                 </p>
               )}
               <p className="text-xs text-muted-foreground">{petitionMetaLine(petition)}</p>
+              {submissionNumbers.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  เลขใบนำส่ง: <span className="font-medium text-foreground">{submissionNumbers.join(', ')}</span>
+                </p>
+              )}
             </div>
 
             <PetitionStatusTimeline petition={petition} compact />
