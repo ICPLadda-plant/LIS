@@ -221,7 +221,7 @@ function withChecks(rows: ApprovalFieldRow[], single = false): ApprovalFieldRow[
     }
     const max = MAX_CHECKS.find(([re]) => re.test(r.label));
     if (max && r.value && Number.isFinite(n) && !r.standardText) {
-      const value = /^Area %RSD/i.test(r.label) ? fx(r.value, 2) : r.value;
+      const value = /%RSD/i.test(r.label) ? fx(r.value, 2) : r.value;
       return { ...r, value, standardText: `≤ ${max[1]}`, abnormal: r.abnormal || (max[2] ? Math.abs(n) : n) > max[1] };
     }
     return r;
