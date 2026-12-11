@@ -524,11 +524,19 @@ export type ConditionContext = {
   otherParams: Record<string, Record<string, unknown>>;
 };
 
+// field แบบ multiple เก็บเป็น array → ใช้ค่าเฉลี่ยของค่าที่กรอกแล้ว (เช่น ชั่ง 3 ครั้งแล้วหาร 3)
+export function averageIfMultiple(raw: unknown): unknown {
+  if (!Array.isArray(raw)) return raw;
+  const nums = raw.filter((v) => v !== null && v !== undefined && v !== "").map(Number).filter((n) => !Number.isNaN(n));
+  // ponytail: ปัด 4 ตำแหน่งเพื่อแสดงผล/รายงาน; ถ้าต้องการทศนิยมตามแต่ละ field ค่อยเพิ่ม config
+  return nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(4)) : "";
+}
+
 function conditionSourceValue(cond: StandardCondition, ctx: ConditionContext): unknown {
   if (cond.sourceParameterId) {
-    return ctx.otherParams[cond.sourceParameterId]?.[cond.sourceFieldLabel];
+    return averageIfMultiple(ctx.otherParams[cond.sourceParameterId]?.[cond.sourceFieldLabel]);
   }
-  return ctx.sameParam[cond.sourceFieldLabel];
+  return averageIfMultiple(ctx.sameParam[cond.sourceFieldLabel]);
 }
 
 export type ResolvedStandard = {
@@ -594,7 +602,7 @@ export function resolveConditionalOutput(
   ctx: ConditionContext,
 ): ResolvedOutput | null {
   if (!field.conditionalMode || field.conditionalResult !== "output") return null;
-  const selfVal = ctx.sameParam[field.label];
+  const selfVal = averageIfMultiple(ctx.sameParam[field.label]);
   if (selfVal === null || selfVal === undefined || selfVal === "") return null;
   for (const rule of field.conditionalStandards ?? []) {
     if ((rule.conditions ?? []).every((c) => evalCondition(c, ctx))) {

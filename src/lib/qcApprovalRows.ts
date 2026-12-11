@@ -2,6 +2,7 @@ import type { ParameterItem } from "@/lib/api";
 import type { Petition, PetitionItem, QCTestResult } from "@/types/petition.types";
 import { getPetitionCategory, itemGroupKey, matchParametersForItem } from "@/lib/petitionTestItems";
 import {
+  averageIfMultiple,
   fieldValueList,
   getEntryValues,
   isFieldAbnormal,
@@ -215,9 +216,13 @@ export function buildApprovalGroups(
               const note = asStr(entryValues[noteLabelFor(unit.key)]);
               // Substance units store a per-substance scalar under unit.key; plain
               // units (incl. `multiple`) read their value list via fieldValueList.
+              // field multiple ที่เป็นตัวเลข: รายงาน/อนุมัติใช้ค่าเฉลี่ยแถวเดียว
+              const useAverage = unit.substanceName === undefined && unit.field.multiple && (unit.field.type === "float" || unit.field.type === "number");
               const valueList = unit.substanceName !== undefined
                 ? [entryValues[unit.key]]
-                : fieldValueList(entryValues, unit.field);
+                : useAverage
+                  ? [averageIfMultiple(fieldValueList(entryValues, unit.field))]
+                  : fieldValueList(entryValues, unit.field);
               valueList.forEach((storedRaw, vi) => {
                 // %AI บันทึกว่าง (ถพ. มาทีหลัง/ช่องล็อก) → คำนวณแบบเดียวกับหน้ากรอกผล ให้ทุกหน้าที่อ่านค่านี้ตรงกัน
                 const raw = isAiParameter && asStr(storedRaw).trim() === "" && calculatedAiFieldKind(unit.field.label) === "ai"
@@ -226,7 +231,7 @@ export function buildApprovalGroups(
                     { twoDecimals: aiReportsTwoDecimals(item.commonName) },
                   )
                   : storedRaw;
-                const valueLabel = unit.field.multiple ? `ค่าที่ ${vi + 1}` : "";
+                const valueLabel = useAverage ? "ค่าเฉลี่ย" : unit.field.multiple ? `ค่าที่ ${vi + 1}` : "";
                 const labelParts = [unit.field.label, valueLabel, entryLabel].filter(Boolean);
                 const hiddenStandard = (unit as { hiddenStandard?: boolean }).hiddenStandard === true;
                 // label-% tolerance unit: 3-zone verdict. Only "fail" (outside เกณฑ์กรม) marks
