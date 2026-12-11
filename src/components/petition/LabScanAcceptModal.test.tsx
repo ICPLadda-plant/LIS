@@ -55,6 +55,9 @@ describe('LabScanAcceptModal sample numbers', () => {
     const [url, body] = mocks.patch.mock.calls[0];
     expect(url).toBe('/petitions/p1/receive');
     expect(body.sampleNumbers).toEqual([{ itemSeq: 1, sampleId: '3450' }]);
+    expect(screen.queryByText('รายการรอยืนยัน')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ยืนยันรับทั้งหมด/ })).not.toBeInTheDocument();
+    expect(mocks.post.mock.calls.some(([url]) => url === '/petitions/receive-batch')).toBe(false);
   });
 
   it('fills the next sample number for the next item before receiving', async () => {
