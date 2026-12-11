@@ -64,6 +64,11 @@ describe('QrReceiveModal batch queue', () => {
     expect(api.get).not.toHaveBeenCalled();
   });
 
+  it('focuses scanner input so keyboard scanner + Enter submits immediately', () => {
+    renderBatch();
+    expect(screen.getByPlaceholderText(/พิมพ์เลขนำส่ง/)).toHaveFocus();
+  });
+
   it('queues multiple drafts and removes one', async () => {
     (api.get as ReturnType<typeof vi.fn>).mockImplementation((url: string) => Promise.resolve({ data: { data: { ...qcPetition, _id: url.includes('0003') ? 'pet2' : 'pet1', petitionNo: url.includes('0003') ? 'P-2506-0003' : 'P-2506-0002' } } }));
     renderBatch(); await add(); await add('P-2506-0003');
