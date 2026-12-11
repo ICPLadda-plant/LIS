@@ -380,6 +380,7 @@ export default function QCTestingDetailPage() {
   // นับทุกครั้งที่ผู้ใช้แก้ค่าในหน้า — ผลที่โหลดหลัง autosave ใช้เช็กว่ามีค่าที่พิมพ์ใหม่กว่าหรือไม่
   const localEditVersion = useRef(0);
   const pendingLocalEdits = useRef(new Set<string>());
+  const confirmedValues = useRef<Record<string, unknown>>({});
   const currentPetitionPhase = petition?.currentPhase ?? 1;
   const [selectedRoundPhases, setSelectedRoundPhases] = useState<Record<string, PetitionPhase>>({});
   // ใบนำส่ง P ที่เปิดอยู่ (เปิดจากการ์ดใบไหนแสดงใบนั้น) — '' = ใบแรกที่รับแล้ว
@@ -568,6 +569,7 @@ export default function QCTestingDetailPage() {
       });
       setValues(v);
       setValuesPhase2(v2);
+      for (const key of Object.keys(confirmedValues.current)) if (!pendingLocalEdits.current.has(key)) delete confirmedValues.current[key];
       setEntriesByKey(en);
       setSaveStates(s);
       setSaveStatesPhase2(s2);
@@ -601,7 +603,9 @@ export default function QCTestingDetailPage() {
       if (pendingAdditionalSample(petition, 'qc') || additionalSampleOpen || submitting) return;
       if (phase === 2 && ((sampleRoundFor(petition, 'qc', item.seq) ?? petition).currentPhase ?? 1) === 1) return;
       const k = resultKey(item.seq, param._id!);
-      const expectedValue = (phase === 2 ? valuesPhase2 : values)[k]?.[fieldLabel] ?? null;
+      const debounceKey = `${k}__${fieldLabel}__p${phase}`;
+      // expectedValue ต้องเป็นค่าที่ server ยืนยันล่าสุด ไม่ใช่ค่าที่พิมพ์ค้างใน debounce (ไม่งั้น 409 ตอนพิมพ์เร็ว)
+      if (!(debounceKey in confirmedValues.current)) confirmedValues.current[debounceKey] = (phase === 2 ? valuesPhase2 : values)[k]?.[fieldLabel] ?? null;
       localEditVersion.current += 1;
       advanceToInProgress();
 
@@ -618,7 +622,6 @@ export default function QCTestingDetailPage() {
         [k]: { ...(prev[k] ?? {}), [fieldLabel]: { state: 'saving' } },
       }));
 
-      const debounceKey = `${k}__${fieldLabel}__p${phase}`;
       pendingLocalEdits.current.add(debounceKey);
       autosaves.schedule(debounceKey, async () => {
         try {
@@ -634,7 +637,7 @@ export default function QCTestingDetailPage() {
             parameterName: param.name,
             fieldLabel,
             value: newVal,
-            expectedValue,
+            expectedValue: confirmedValues.current[debounceKey],
             enteredBy: {
               name: user?.name ?? 'Unknown',
               email: user?.email ?? '',
@@ -642,6 +645,7 @@ export default function QCTestingDetailPage() {
             overrideReason: overrideReason || undefined,
             phase,
           });
+          confirmedValues.current[debounceKey] = newVal;
           const now = new Date();
           setStatesFn((prev) => ({
             ...prev,

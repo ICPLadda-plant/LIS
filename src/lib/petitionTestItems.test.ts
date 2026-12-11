@@ -465,5 +465,8 @@ describe('density-name formulation fallback (P-2612-0057)', () => {
   it('sends water-only params to the item', () => {
     const params = ['ค่า ถพ.', 'การละลาย'].map((name) => makeParam({ name, applyAll: false, scope: 'qc', applyRules: [{ productTypes: ['water'] }] }));
     expect(matchParametersForItem(cyp, params).map((p) => p.name)).toEqual(['ค่า ถพ.', 'การละลาย']);
+    const codeA = { ...cyp, batchNo: '26S-CODEA41(BINGO)-007', productType: 'powder' } as typeof cyp;
+    const codeParams = ['ค่า ถพ.', 'การละลาย'].map((name) => makeParam({ name, applyAll: false, scope: 'qc', applyRules: [{ productTypes: ['water'] }] }));
+    expect(matchParametersForItem(codeA, codeParams).map((p) => p.name)).toEqual(['ค่า ถพ.', 'การละลาย']);
   });
 });

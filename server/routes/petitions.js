@@ -1887,7 +1887,8 @@ async function receivePetition(req, res) {
     if (['success', 'approved', 'rejected'].includes(before.status)) {
       return badRequest(res, `ไม่สามารถรับได้: สถานะปัจจุบันคือ ${before.status}`);
     }
-    const actor = req.body?.actor || 'system';
+    const loggedIn = batchUser || await currentUser(req).catch(() => null);
+    const actor = loggedIn?.name || loggedIn?.email || req.body?.actor || 'system';
     const side = requestedSide;
     // retry batch เดิมหลังรับครบแล้วต้องปลอดภัยและไม่สร้าง audit/receipt ซ้ำ
     if (before[`${side}ReceivedAt`]) return res.json(before);
