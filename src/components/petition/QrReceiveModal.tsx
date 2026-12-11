@@ -86,6 +86,7 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
   const [manualCode, setManualCode] = useState('');
   const [drafts, setDrafts] = useState<ReceiveBatchDraft[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
+  const autoQueue = useRef(false);
 
   // Reset state when modal opens
   useEffect(() => {
@@ -104,10 +105,37 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
       setFlashMsg(null);
       setManualCode('');
       setDrafts([]);
-      if (initialCode) void fetchAndConfirm(initialCode);
+      if (initialCode) { autoQueue.current = batchQueue; void fetchAndConfirm(initialCode); }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialCode]);
+
+  // ยิงจาก USB scanner → ข้ามหน้าติ๊กเลือก ใส่รายการรอยืนยันเลย (ป้ายที่สแกนถูกติ๊กไว้แล้ว)
+  useEffect(() => {
+    if (phase !== 'confirming' || !autoQueue.current) return;
+    autoQueue.current = false;
+    enqueueReceive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  // ponytail: USB scanner = คีย์เร็ว <80ms + Enter; ฟังตอน popup เปิดเพื่อยิงต่อเนื่องได้
+  useEffect(() => {
+    if (!open || !batchQueue) return;
+    let buf = '', last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || (e.target as HTMLElement | null)?.closest('input,textarea,select')) return;
+      const now = Date.now();
+      if (now - last > 80) buf = '';
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 4) { e.preventDefault(); rescan(); autoQueue.current = true; void fetchAndConfirm(buf); }
+        buf = '';
+      } else if (typeof e.key === 'string' && e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
 
   // Clear pending flash timer on unmount / close
   useEffect(() => {
