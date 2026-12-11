@@ -193,7 +193,7 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
   const aiPass = ai == null || !range ? undefined : ai >= range.low && ai <= range.high;
   // เกณฑ์ QC = ค่าต่ำของช่วงผ่าน 25% (autoRange) เท่านั้น; ค่าสูงตัดสินด้วยเกณฑ์กรม; ต่ำกว่า = ส้ม
   const qcLow = tolerance ? resolveLabelTolerance(tolerance.std, tolerance.rawSpec, ai).autoRange?.[0] ?? null : null;
-  const qcPass = ai == null || qcLow == null ? undefined : ai >= qcLow;
+  const qcPass = ai == null || qcLow == null ? undefined : ai >= qcLow && ai <= (range?.high ?? Infinity);
   const tone = aiPass === false ? 'fail' : aiPass === true && qcPass === false ? 'warn' : aiPass === true ? 'pass' : 'none';
   const passText = (pass: boolean | undefined, failClass: string) => pass == null ? null : (
     <span className={cn('ml-1 font-semibold', pass ? 'text-emerald-700 dark:text-emerald-300' : failClass)}>{pass ? 'ผ่าน' : 'ไม่ผ่าน'}</span>
@@ -234,7 +234,7 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
           {qcLow != null && (
             <p className="text-sm text-muted-foreground">
               เกณฑ์ QC &gt; {formatCalculatedAi(qcLow)}%
-              {qcPass === false ? <span className="ml-1 font-semibold text-orange-600 dark:text-orange-400">ต่ำกว่าเกณฑ์ QC</span> : passText(qcPass, '')}
+              {qcPass === false && ai! < qcLow ? <span className="ml-1 font-semibold text-orange-600 dark:text-orange-400">ต่ำกว่าเกณฑ์ QC</span> : passText(qcPass, 'text-destructive')}
             </p>
           )}
         </div>

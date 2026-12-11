@@ -261,13 +261,14 @@ export function buildApprovalGroups(
                   const full = isLabSide ? resolveLabelTolerance(unit.labelTolerance.std, unit.labelTolerance.rawSpec, raw) : rv;
                   const fmtRange = (r?: [number, number] | null) => r ? `${formatLabelToleranceNumber(r[0], full.center)}–${formatLabelToleranceNumber(r[1], full.center)}` : undefined;
                   const judged = full.status !== "none";
-                  // เกณฑ์ QC แสดงเฉพาะค่าต่ำของช่วงผ่าน 25%; สูงกว่าช่วงแต่ไม่เกินกรม = ผ่าน
+                  // เกณฑ์ QC แสดงเฉพาะค่าต่ำของช่วงผ่าน 25%; ผ่านเมื่อ >= ค่าต่ำ และไม่เกินค่าสูงของเกณฑ์กรม
                   const qcLow = full.autoRange?.[0];
+                  const deptHigh = full.headRange?.[1] ?? Infinity;
                   rowAiCriteria = {
                     dept: fmtRange(full.headRange),
                     deptPass: judged ? full.status !== "fail" : undefined,
                     qc: qcLow == null ? undefined : `> ${formatLabelToleranceNumber(qcLow, full.center)}`,
-                    qcPass: judged && qcLow != null ? num >= qcLow : undefined,
+                    qcPass: judged && qcLow != null ? num >= qcLow && num <= deptHigh : undefined,
                   };
                   if (!isLabSide && rv.status === "review" && rv.autoRange && Number.isFinite(num) && num < rv.autoRange[0]) {
                     const lo = rv.autoRange[0];
