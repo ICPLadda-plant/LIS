@@ -13,7 +13,7 @@ import { api, type ParameterItem, type ParameterValueField } from '@/lib/api';
 import { useAuth } from '@/hooks/useAuth';
 import { useArrivalFlash } from '@/hooks/useArrivalFlash';
 import { useConfirm } from '@/context/ConfirmDialog';
-import { isFieldAbnormal, expandFieldForItem, resolveFieldStandard, resolveStandard, getEntryValues, optionOutputText, enumNormalValues, resolveConditionalOutput, isConditionalOutputAbnormal, resolveLabelTolerance, isLabelToleranceAbnormal } from '@/lib/parameterValidation';
+import { averageIfMultiple, isFieldAbnormal, expandFieldForItem, resolveFieldStandard, resolveStandard, getEntryValues, optionOutputText, enumNormalValues, resolveConditionalOutput, isConditionalOutputAbnormal, resolveLabelTolerance, isLabelToleranceAbnormal } from '@/lib/parameterValidation';
 import type { ConditionContext, ResolvedOutput, RenderFieldUnit } from '@/lib/parameterValidation';
 import { describeResolvedStandard, describeStandard, formatLabelToleranceRange, labelToleranceBadge } from '@/lib/standardOperators';
 import { cn } from '@/lib/utils';
@@ -1763,6 +1763,18 @@ export default function QCTestingDetailPage() {
                               </div>
                             );
                           })}
+                          {(unit.field.type === 'float' || unit.field.type === 'number') && arr.length > 0 && (
+                            <p className="text-sm text-muted-foreground">
+                              ค่าเฉลี่ย ({arr.filter((v) => v !== '' && v != null).length} ค่า):{' '}
+                              <span className="font-semibold text-foreground">{String(averageIfMultiple(arr))}</span>
+                              {unit.field.unit && ` ${unit.field.unit}`}
+                              {outputResult && (
+                                <span className={outputResult.kind === 'abnormal' ? 'ml-2 font-semibold text-destructive' : 'ml-2 font-semibold text-foreground'}>
+                                  {outputResult.text || 'ไม่อยู่ในเกณฑ์'}
+                                </span>
+                              )}
+                            </p>
+                          )}
                         </div>
                       );
                     }

@@ -528,7 +528,8 @@ export type ConditionContext = {
 export function averageIfMultiple(raw: unknown): unknown {
   if (!Array.isArray(raw)) return raw;
   const nums = raw.filter((v) => v !== null && v !== undefined && v !== "").map(Number).filter((n) => !Number.isNaN(n));
-  return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : "";
+  // ponytail: ปัด 4 ตำแหน่งเพื่อแสดงผล/รายงาน; ถ้าต้องการทศนิยมตามแต่ละ field ค่อยเพิ่ม config
+  return nums.length ? Number((nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(4)) : "";
 }
 
 function conditionSourceValue(cond: StandardCondition, ctx: ConditionContext): unknown {
