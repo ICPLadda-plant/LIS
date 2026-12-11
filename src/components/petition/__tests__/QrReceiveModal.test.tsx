@@ -86,6 +86,17 @@ describe('QrReceiveModal batch queue', () => {
     fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (1)' }));
     await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
   });
+
+  it('batch ได้ 401 (ไม่มี session cookie) → รับทีละใบแทน', async () => {
+    (api.get as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { data: qcPetition } });
+    (api.post as ReturnType<typeof vi.fn>).mockRejectedValueOnce(Object.assign(new Error('กรุณาเข้าสู่ระบบ'), { status: 401 }));
+    (api.patch as ReturnType<typeof vi.fn>).mockResolvedValue({ data: { data: qcPetition } });
+    renderBatch(); await add();
+    fireEvent.click(screen.getByRole('button', { name: 'ยืนยันรับทั้งหมด (1)' }));
+    await waitFor(() => expect(api.patch).toHaveBeenCalledWith('/petitions/pet1/receive', expect.objectContaining({ side: 'qc' })));
+    await waitFor(() => expect(screen.queryByRole('button', { name: /ยืนยันรับทั้งหมด/ })).not.toBeInTheDocument());
+    expect(screen.queryByText('กรุณาเข้าสู่ระบบ')).not.toBeInTheDocument();
+  });
 });
 
 describe('QrReceiveModal manual entry', () => {
