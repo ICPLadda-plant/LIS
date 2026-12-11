@@ -375,7 +375,7 @@ router.get('/', async (req, res) => {
     if (search) {
       const rx = new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       const labelCode = /^([PL]\d{1,4})(?:\/\d{2})?$/i.exec(search.replace(/\s+/g, ''))?.[1];
-      const labelRx = labelCode ? new RegExp(`^${labelCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') : rx;
+      const labelRx = labelCode ? new RegExp(`^${labelCode.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i') : rx;
       andConditions.push({
         $or: [
           { petitionNo: rx },
