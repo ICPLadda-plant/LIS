@@ -35,6 +35,29 @@ describe("buildCoaReportPages", () => {
 
     expect(page.issueDate).toBe("November 07, 2026");
   });
+
+  it("prints the COA creation date below the number before approval", () => {
+    const [page] = buildCoaReportPages({
+      coaNo: "13942026",
+      createdAt: "2026-12-10T09:00:00.000+07:00",
+      sampleSnapshots: [{ itemSeq: 1, commonName: "Product SP" }],
+    } as CoaDocument);
+
+    expect(page.issueDate).toBe("December 10, 2026");
+  });
+
+  it("removes the production prefix and trailing lot code from the displayed batch", () => {
+    const [page] = buildCoaReportPages({
+      sampleSnapshots: [{
+        itemSeq: 1,
+        commonName: "FIPRONIL 0.3% GR",
+        lotNo: "26S-FPN0.3-206-071269",
+        batchNo: "26S-FPN0.3-206",
+      }],
+    } as CoaDocument);
+
+    expect(page.samples[0].batchLabel).toBe("FPN0.3-206");
+  });
   it.each(["%AI", "% AI", "AI content", "active ingredient"])("reads the configured %s result", (testItem) => {
     const doc = {
       sampleSnapshots: [{ itemSeq: 1, commonName: "Glyphosate 48% SL" }],

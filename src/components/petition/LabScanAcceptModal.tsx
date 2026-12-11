@@ -15,7 +15,7 @@ import { isAssignedTo } from '@/lib/assignment';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 import { isLabAwaitingSgConfirmation, SG_PENDING_LABEL } from '@/lib/sgConfirmation';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
-import { additionalSamplePayload, extractScannedCode, fetchPetitionByScannedCode, getScannedAdditionalSample, resolvedScannedItemSeq, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
+import { additionalSamplePayload, extractScannedCode, extractScannedItemSeq, fetchPetitionByScannedCode, getScannedAdditionalSample, resolvedScannedItemSeq, type AdditionalSampleRequest } from '@/lib/additionalSampleQr';
 import { earliestDayPendingKeys, labelReceiptStatus, pickScannedLabels, sideLabelText, type SideLabel } from '@/lib/labelReceipt';
 import { sampleLabelGroupKey } from '@/lib/petitionSampler';
 import PendingPetitionSelect from '@/components/petition/PendingPetitionSelect';

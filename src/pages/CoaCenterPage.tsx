@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { AlertTriangle, BellRing, CheckCircle2, ChevronDown, Copy, FileCheck2, FileDown, FilePlus2, Folder, Layers3, Mail, Pencil, Printer, Tags, Trash2, TrendingUp, Wrench, XCircle } from "lucide-react";
+import { AlertTriangle, BellRing, CheckCircle2, ChevronDown, Copy, FileCheck2, FileDown, FilePlus2, Layers3, Mail, Pencil, Printer, Tags, Trash2, TrendingUp, Wrench, XCircle } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -27,8 +27,6 @@ import { rankSearchResults } from "@/lib/searchRanking";
 import type { CoaDocument, CoaErpAutofill, CoaSampleSnapshot } from "@/types/coa.types";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
-type CoaTab = "today" | "all";
-type CoaTabTone = "primary" | "secondary";
 type CoaDocumentStage = "requested" | "inProgress" | "pendingApproval" | "approved";
 type CoaWorkflowStage = "all" | CoaDocumentStage;
 
@@ -48,13 +46,6 @@ type DemoCoaEditForm = {
   dateOfAnalysis: string;
   remark: string;
 };
-
-function isToday(value?: string | null) {
-  if (!value) return false;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return false;
-  return date.toDateString() === new Date().toDateString();
-}
 
 function joinValues(values: Array<string | undefined | null>) {
   const cleaned = values.map((value) => value?.trim()).filter(Boolean) as string[];
@@ -94,10 +85,6 @@ function documentYear(doc: CoaDocument) {
   const date = new Date(doc.createdAt || "");
   if (!Number.isNaN(date.getTime())) return date.getFullYear();
   return new Date().getFullYear();
-}
-
-function buddhistYear(year: number) {
-  return year + 543;
 }
 
 function coaDisplayNo(doc: CoaDocument) {
@@ -207,22 +194,8 @@ function needsCoaCorrection(doc: CoaDocument) {
   );
 }
 
-function coaCorrectionReason(doc: CoaDocument) {
-  return doc.approval?.rejectReason?.trim() || "กรุณาตรวจสอบและแก้ไขข้อมูล COA ใหม่";
-}
-
 function coaNotificationLabel(doc: CoaDocument) {
   return [coaDisplayNo(doc), doc.petitionNoSnapshot].filter(Boolean).join(" · ");
-}
-
-function coaNotificationTime(doc: CoaDocument) {
-  const value = doc.approval?.rejectedAt || doc.approval?.approvedAt || doc.approval?.submittedAt || doc.updatedAt || doc.createdAt;
-  const time = value ? new Date(value).getTime() : 0;
-  return Number.isNaN(time) ? 0 : time;
-}
-
-function latestCoaDocuments(docs: CoaDocument[], limit = 3) {
-  return [...docs].sort((a, b) => coaNotificationTime(b) - coaNotificationTime(a)).slice(0, limit);
 }
 
 type CoaDuplicateGroup = {
@@ -408,11 +381,8 @@ function duplicateBatchProductionDateGroups(docs: CoaDocument[]) {
 
 type CoaNotificationAlertProps = {
   pendingApprovalDocs: CoaDocument[];
-  pendingApprovalPreviewDocs: CoaDocument[];
   correctionDocs: CoaDocument[];
-  correctionPreviewDocs: CoaDocument[];
   duplicateRequestDocs: CoaDocument[];
-  duplicateRequestPreviewDocs: CoaDocument[];
   duplicateCommonNameGroups: CoaDuplicateGroup[];
   duplicateBatchProductionDateGroups: CoaDuplicateGroup[];
   approvedDocs: CoaDocument[];
@@ -421,11 +391,8 @@ type CoaNotificationAlertProps = {
 
 function CoaNotificationAlert({
   pendingApprovalDocs,
-  pendingApprovalPreviewDocs,
   correctionDocs,
-  correctionPreviewDocs,
   duplicateRequestDocs,
-  duplicateRequestPreviewDocs,
   duplicateCommonNameGroups,
   duplicateBatchProductionDateGroups,
   approvedDocs,
@@ -540,23 +507,11 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     รออนุมัติจาก QC Head
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">มีเอกสารที่ส่งขออนุมัติแล้วแต่ยังไม่ได้รับการอนุมัติ</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenStage("pendingApproval")}>
                   ดูรายการรออนุมัติ
                 </Button>
               </div>
-              <ul className="mt-4 space-y-2 text-xs text-foreground">
-                {pendingApprovalPreviewDocs.map((doc) => (
-                  <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
-                    <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div className="text-muted-foreground">{customerName(doc)} · {displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName)))}</div>
-                  </li>
-                ))}
-                {pendingApprovalDocs.length > pendingApprovalPreviewDocs.length && (
-                  <li className="text-muted-foreground">และอีก {pendingApprovalDocs.length - pendingApprovalPreviewDocs.length} รายการ</li>
-                )}
-              </ul>
             </div>
           )}
           {correctionDocs.length > 0 && (
@@ -567,21 +522,11 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     ต้องแก้ไขข้อมูลใหม่
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">เอกสารถูกส่งกลับจากการอนุมัติ โปรดแก้ไขข้อมูลแล้วส่งอนุมัติอีกครั้ง</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenStage("inProgress")}>
                   ดูรายการต้องแก้ไข
                 </Button>
               </div>
-              <ul className="mt-4 space-y-2 text-xs text-foreground">
-                {correctionPreviewDocs.map((doc) => (
-                  <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
-                    <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div>{coaCorrectionReason(doc)}</div>
-                  </li>
-                ))}
-                {correctionDocs.length > correctionPreviewDocs.length && <li>และอีก {correctionDocs.length - correctionPreviewDocs.length} รายการ</li>}
-              </ul>
             </div>
           )}
           {duplicateRequestDocs.length > 0 && (
@@ -592,21 +537,11 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     เอกสารที่ขอใบซ้ำ
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">พบ COA ที่เป็นใบแก้ไข/ออกซ้ำจากใบเดิม ควรตรวจสอบก่อนอนุมัติหรือพิมพ์</p>
                 </div>
                 <Button type="button" variant="outline" size="sm" onClick={() => onOpenStage(duplicateRequestStage)}>
                   ดูรายการใบซ้ำ
                 </Button>
               </div>
-              <ul className="mt-4 space-y-2 text-xs text-foreground">
-                {duplicateRequestPreviewDocs.map((doc) => (
-                  <li key={doc._id} className="rounded border bg-muted/50 px-2 py-1.5">
-                    <div className="font-semibold">{coaNotificationLabel(doc)}</div>
-                    <div>Rev.{doc.revision || 0} · {customerName(doc)} · {displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName || sample.sampleName)))}</div>
-                  </li>
-                ))}
-                {duplicateRequestDocs.length > duplicateRequestPreviewDocs.length && <li>และอีก {duplicateRequestDocs.length - duplicateRequestPreviewDocs.length} รายการ</li>}
-              </ul>
             </div>
           )}
             </div>
@@ -630,7 +565,6 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     ชื่อสามัญซ้ำ
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">พบ {duplicateCommonNameGroups.length} กลุ่มที่ควรตรวจสอบ</p>
                 </div>
                 <Badge variant="yellow-soft">{duplicateCommonNameGroups.reduce((sum, group) => sum + group.documents.length, 0)} ใบ</Badge>
               </div>
@@ -661,7 +595,6 @@ function CoaNotificationAlert({
                     <AlertTriangle className="h-4 w-4" />
                     Batch และวันที่ผลิตซ้ำ
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">พบ {duplicateBatchProductionDateGroups.length} กลุ่มที่ควรตรวจสอบ</p>
                 </div>
                 <Badge variant="yellow-soft">{duplicateBatchProductionDateGroups.reduce((sum, group) => sum + group.documents.length, 0)} ใบ</Badge>
               </div>
@@ -702,10 +635,8 @@ export default function CoaCenterPage() {
   const [manualRequestOpen, setManualRequestOpen] = useState(false);
   const [createRequest, setCreateRequest] = useState<CoaDocument | null>(null);
   const [search, setSearch] = useState("");
-  const [activeTab, setActiveTab] = useState<CoaTab>("today");
   const [activeWorkflowStage, setActiveWorkflowStage] = useState<CoaWorkflowStage>(() => (demoCoaEnabled ? "requested" : "all"));
   const [activeYear, setActiveYear] = useState<number | null>(null);
-  const [openAllYear, setOpenAllYear] = useState<number | null>(null);
   const [previewDoc, setPreviewDoc] = useState<CoaDocument | null>(null);
   const [rejectDoc, setRejectDoc] = useState<CoaDocument | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -754,9 +685,7 @@ export default function CoaCenterPage() {
     onSuccess: (updated) => {
       syncCoaDocument(updated);
       void invalidateCoaDocuments();
-      setActiveTab("today");
       setActiveWorkflowStage("pendingApproval");
-      setOpenAllYear(null);
       setSearch("");
       toast.success("ส่ง COA ไปรออนุมัติแล้ว");
     },
@@ -835,10 +764,8 @@ export default function CoaCenterPage() {
 
   function handleCreated(doc: CoaDocument) {
     syncCoaDocument(doc);
-    setActiveTab("today");
     setActiveYear(documentYear(doc));
     setActiveWorkflowStage(workflowStageFor(doc) === "pendingApproval" ? "pendingApproval" : "inProgress");
-    setOpenAllYear(null);
     setSearch("");
     setCreateRequest(null);
   }
@@ -949,16 +876,10 @@ export default function CoaCenterPage() {
   const years = useMemo(() => {
     return Array.from(new Set(items.map(documentYear))).sort((a, b) => b - a);
   }, [items]);
-  const allFolderYears = useMemo(() => {
-    const folders = Array.from(new Set(items.map(documentYear).filter((year) => year >= 2026))).sort((a, b) => b - a);
-    return folders.length ? folders : [2026];
-  }, [items]);
   const selectedYear = activeYear && years.includes(activeYear) ? activeYear : years[0] ?? new Date().getFullYear();
-  const yearItems = useMemo(() => items.filter((doc) => documentYear(doc) === selectedYear), [items, selectedYear]);
-  const openedAllYearItems = useMemo(() => (
-    openAllYear ? items.filter((doc) => documentYear(doc) === openAllYear) : []
-  ), [items, openAllYear]);
-  const todayCount = useMemo(() => yearItems.filter((doc) => isToday(doc.createdAt)).length, [yearItems]);
+  const yearItems = useMemo(() => items
+    .filter((doc) => documentYear(doc) === selectedYear)
+    .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()), [items, selectedYear]);
   const workflowCounts = useMemo(() => ({
     requested: yearItems.filter((doc) => workflowStageFor(doc) === "requested").length,
     inProgress: yearItems.filter((doc) => workflowStageFor(doc) === "inProgress").length,
@@ -967,13 +888,9 @@ export default function CoaCenterPage() {
   }), [yearItems]);
   const rows = useMemo(() => {
     const query = search.trim().toLowerCase();
-    const visibleItems = activeTab === "all"
-      ? openedAllYearItems
-      : (activeWorkflowStage === "all" ? yearItems.filter((doc) => isToday(doc.createdAt)) : yearItems);
-    const scopedItems = activeTab === "all" || activeWorkflowStage === "all"
-      ? visibleItems
-      : visibleItems.filter((doc) => workflowStageFor(doc) === activeWorkflowStage);
-    if (activeTab === "all" && !openAllYear) return [];
+    const scopedItems = activeWorkflowStage === "all"
+      ? yearItems
+      : yearItems.filter((doc) => workflowStageFor(doc) === activeWorkflowStage);
     if (!query) return scopedItems;
     return rankSearchResults(scopedItems.filter((doc) => [
       doc.petitionNoSnapshot,
@@ -997,20 +914,14 @@ export default function CoaCenterPage() {
         ],
       };
     });
-  }, [activeTab, activeWorkflowStage, openAllYear, openedAllYearItems, search, yearItems]);
-  const alertScopeItems = useMemo(() => {
-    if (activeTab === "all") return openAllYear ? openedAllYearItems : items;
-    return yearItems;
-  }, [activeTab, items, openAllYear, openedAllYearItems, yearItems]);
+  }, [activeWorkflowStage, search, yearItems]);
+  const alertScopeItems = yearItems;
   const pendingApprovalDocs = useMemo(() => alertScopeItems.filter(isCoaPendingApproval), [alertScopeItems]);
   const correctionDocs = useMemo(() => alertScopeItems.filter(needsCoaCorrection), [alertScopeItems]);
   const duplicateRequestDocs = useMemo(() => alertScopeItems.filter((doc) => isNotificationActiveCoa(doc) && isCoaReissueRequest(doc)), [alertScopeItems]);
   const duplicateCommonNameAlertGroups = useMemo(() => duplicateCommonNameGroups(alertScopeItems), [alertScopeItems]);
   const duplicateBatchProductionAlertGroups = useMemo(() => duplicateBatchProductionDateGroups(alertScopeItems), [alertScopeItems]);
   const approvedDocs = useMemo(() => alertScopeItems.filter(isCoaApprovedDocument), [alertScopeItems]);
-  const pendingApprovalPreviewDocs = useMemo(() => latestCoaDocuments(pendingApprovalDocs), [pendingApprovalDocs]);
-  const correctionPreviewDocs = useMemo(() => latestCoaDocuments(correctionDocs), [correctionDocs]);
-  const duplicateRequestPreviewDocs = useMemo(() => latestCoaDocuments(duplicateRequestDocs), [duplicateRequestDocs]);
   const notificationButtonCount = pendingApprovalDocs.length
     + correctionDocs.length
     + duplicateRequestDocs.length
@@ -1023,27 +934,8 @@ export default function CoaCenterPage() {
   }
 
   function showWorkflowStage(stage: CoaWorkflowStage) {
-    setActiveTab("today");
     setActiveWorkflowStage(stage);
-    setOpenAllYear(null);
   }
-
-  const tabs: Array<{ key: CoaTab; label: string; count: number; tone: CoaTabTone }> = [
-    { key: "today", label: "คำขอ COA วันนี้", count: todayCount, tone: "primary" },
-    { key: "all", label: "คำขอ COA ทั้งหมด", count: yearItems.length, tone: "secondary" },
-  ];
-  const tabToneClasses: Record<CoaTabTone, { button: string; selected: string; count: string }> = {
-    primary: {
-      button: "border border-transparent bg-primary-50 text-primary-600 hover:bg-primary-100",
-      selected: "border-primary-200 ring-2 ring-primary-300 shadow-sm",
-      count: "bg-card text-primary-600",
-    },
-    secondary: {
-      button: "border border-transparent bg-secondary text-secondary-foreground hover:bg-accent",
-      selected: "border-primary-200 ring-2 ring-primary-200 shadow-sm",
-      count: "bg-card text-primary-600",
-    },
-  };
   const workflowTabs: Array<{ key: CoaWorkflowStage; label: string; count: number; className: string; activeClassName: string; countClassName: string }> = [
     { key: "all", label: "ทุกสถานะ", count: yearItems.length, className: "border border-transparent bg-secondary text-secondary-foreground hover:bg-accent", activeClassName: "border-primary-200 ring-2 ring-primary-200 shadow-sm", countClassName: "bg-card text-primary-600" },
     { key: "requested", label: workflowStageLabels.requested, count: workflowCounts.requested, className: "border border-transparent bg-primary-50 text-primary-600 hover:bg-primary-100", activeClassName: "border-primary-200 ring-2 ring-primary-300 shadow-sm", countClassName: "bg-card text-primary-600" },
@@ -1052,12 +944,11 @@ export default function CoaCenterPage() {
     { key: "approved", label: workflowStageLabels.approved, count: workflowCounts.approved, className: "border border-transparent bg-primary-50 text-primary-600 hover:bg-primary-100", activeClassName: "border-primary-200 ring-2 ring-primary-300 shadow-sm", countClassName: "bg-card text-primary-600" },
   ];
 
-  const showPrintActions = activeTab !== "all" && activeWorkflowStage === "approved";
-  const showCreateActions = (activeTab !== "all" && activeWorkflowStage === "requested") || (activeTab === "all" && Boolean(openAllYear));
-  const showEditActions = activeTab !== "all" && activeWorkflowStage === "inProgress";
-  const showApprovalActions = activeTab !== "all" && activeWorkflowStage === "pendingApproval";
+  const showPrintActions = activeWorkflowStage === "approved";
+  const showCreateActions = activeWorkflowStage === "requested";
+  const showEditActions = activeWorkflowStage === "inProgress";
+  const showApprovalActions = activeWorkflowStage === "pendingApproval";
   const showInProgressReviewColumns = showEditActions;
-  const showWorkflowTabs = activeTab !== "all";
   const showApprovedCommandColumns = showPrintActions;
   const showPendingApprovalColumns = showApprovalActions;
   const showDocumentColumn = !showInProgressReviewColumns && !showApprovedCommandColumns && !showPendingApprovalColumns;
@@ -1066,7 +957,7 @@ export default function CoaCenterPage() {
   const showCommonNameColumn = !showApprovedCommandColumns;
   const showLotColumn = !showApprovedCommandColumns;
   const showQuantityColumn = showCreateActions;
-  const showStatusColumn = activeTab !== "all" && !showInProgressReviewColumns && !showCreateActions && !showApprovedCommandColumns;
+  const showStatusColumn = !showInProgressReviewColumns && !showCreateActions && !showApprovedCommandColumns;
   const showCommandColumn = showPrintActions || showCreateActions || showEditActions || showApprovalActions;
   const tableColumnCount = [
     showDocumentColumn,
@@ -1081,7 +972,6 @@ export default function CoaCenterPage() {
     showStatusColumn,
     showCommandColumn,
   ].filter(Boolean).length;
-  const showAllYearFolders = activeTab === "all" && !openAllYear;
 
   return (
     <AppLayout>
@@ -1140,11 +1030,8 @@ export default function CoaCenterPage() {
             <div ref={notificationPanelRef} id="coa-notification-panel">
               <CoaNotificationAlert
                 pendingApprovalDocs={pendingApprovalDocs}
-                pendingApprovalPreviewDocs={pendingApprovalPreviewDocs}
                 correctionDocs={correctionDocs}
-                correctionPreviewDocs={correctionPreviewDocs}
                 duplicateRequestDocs={duplicateRequestDocs}
-                duplicateRequestPreviewDocs={duplicateRequestPreviewDocs}
                 duplicateCommonNameGroups={duplicateCommonNameAlertGroups}
                 duplicateBatchProductionDateGroups={duplicateBatchProductionAlertGroups}
                 approvedDocs={approvedDocs}
@@ -1154,8 +1041,7 @@ export default function CoaCenterPage() {
           )}
 
           <div className="rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
-            {activeTab !== "all" && (
-              <div className="mb-4 flex flex-wrap gap-2">
+            <div className="mb-4 flex flex-wrap gap-2">
               {years.map((year) => {
                 const selected = selectedYear === year;
                 return (
@@ -1178,34 +1064,8 @@ export default function CoaCenterPage() {
                   </button>
                 );
               })}
-              </div>
-            )}
-            <div className="mb-4 flex flex-wrap gap-2">
-              {tabs.map((tab) => {
-                const selected = activeTab === tab.key;
-                const tone = tabToneClasses[tab.tone];
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    aria-pressed={selected}
-                    className={`inline-flex min-h-10 items-center gap-2 rounded-md px-4 text-sm font-semibold transition-colors ${tone.button} ${selected ? tone.selected : "opacity-80"}`}
-                    onClick={() => {
-                      setActiveTab(tab.key);
-                      setOpenAllYear(null);
-                      if (tab.key === "all") setActiveWorkflowStage("all");
-                    }}
-                  >
-                    {tab.label}
-                    <span className={`rounded-full px-2 py-0.5 text-xs ${tone.count}`}>
-                      {tab.count}
-                    </span>
-                  </button>
-                );
-              })}
             </div>
-            {showWorkflowTabs && (
-              <div className="mb-4 flex flex-wrap items-center gap-2">
+            <div className="mb-4 flex flex-wrap items-center gap-2">
               {workflowTabs.map((tab) => {
                 const selected = activeWorkflowStage === tab.key;
                 return (
@@ -1224,8 +1084,7 @@ export default function CoaCenterPage() {
                   </button>
                 );
               })}
-              </div>
-            )}
+            </div>
             <Input
               className="max-w-sm"
               value={search}
@@ -1234,42 +1093,7 @@ export default function CoaCenterPage() {
             />
           </div>
 
-          {showAllYearFolders && (
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {allFolderYears.map((year) => {
-                const count = items.filter((doc) => documentYear(doc) === year).length;
-                const beYear = buddhistYear(year);
-                return (
-                  <button
-                    key={year}
-                    type="button"
-                    aria-label={`แฟ้มปี ${beYear}`}
-                    className="flex min-h-28 items-center gap-4 rounded-lg border bg-card p-4 text-left shadow-sm transition-colors hover:bg-accent"
-                    onClick={() => setOpenAllYear(year)}
-                  >
-                    <span className="inline-flex h-12 w-12 items-center justify-center rounded-md bg-primary-50 text-primary-500">
-                      <Folder className="h-6 w-6" />
-                    </span>
-                    <span>
-                      <span className="block text-base font-semibold text-foreground">แฟ้มปี {beYear}</span>
-                      <span className="mt-1 block text-sm text-muted-foreground">{count} รายการ</span>
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {!showAllYearFolders && (
-            <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
-              {activeTab === "all" && openAllYear && (
-                <div className="flex items-center justify-between border-b px-4 py-3">
-                  <div className="font-semibold text-foreground">แฟ้มปี {buddhistYear(openAllYear)}</div>
-                  <Button type="button" variant="outline" size="sm" onClick={() => setOpenAllYear(null)}>
-                    กลับไปแฟ้มปี
-                  </Button>
-                </div>
-              )}
+          <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
             <table className="w-full text-sm">
               <thead className="bg-muted text-left text-xs font-semibold text-muted-foreground">
                 <tr>
@@ -1593,8 +1417,7 @@ export default function CoaCenterPage() {
                 })}
               </tbody>
             </table>
-            </div>
-          )}
+          </div>
         </div>
       </div>
       <Dialog open={Boolean(demoEditDoc)} onOpenChange={(open) => {

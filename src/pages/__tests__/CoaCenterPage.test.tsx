@@ -300,9 +300,9 @@ describe("CoaCenterPage", () => {
     expect(screen.getByTestId("coa-action-required-section")).toBeInTheDocument();
     expect(screen.getByTestId("coa-duplicate-check-section")).toBeInTheDocument();
     expect(screen.queryByTestId("coa-overview-section")).not.toBeInTheDocument();
-    expect(screen.getAllByText("00022026 · P-2608-0002").length).toBeGreaterThan(0);
-    expect(screen.getByText("00062026 · P-2608-0005")).toBeInTheDocument();
-    expect(screen.getByText("แก้ไข Lot ใหม่")).toBeInTheDocument();
+    expect(screen.queryByText("00022026 · P-2608-0002")).not.toBeInTheDocument();
+    expect(screen.queryByText("00062026 · P-2608-0005")).not.toBeInTheDocument();
+    expect(screen.queryByText("แก้ไข Lot ใหม่")).not.toBeInTheDocument();
     expect(screen.getAllByText("Common A").length).toBeGreaterThan(0);
     expect(screen.getByText("Batch B-001 · ผลิต 01/08/2026")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "ดูรายการรออนุมัติ" }));
@@ -314,39 +314,13 @@ describe("CoaCenterPage", () => {
     expect(within(correctionRow).getByRole("button", { name: "แก้ไข COA 00062026" })).toBeInTheDocument();
   });
 
-  it("defaults to today's COA requests and can switch to all requests", async () => {
-    const { container } = renderPage();
-
-    expect(await screen.findByText("00012026")).toBeInTheDocument();
-    expect(screen.queryByRole("row", { name: /00022026/ })).not.toBeInTheDocument();
-    const tabButtons = Array.from(container.querySelectorAll("button[aria-pressed]:not([aria-label])"));
-    expect(tabButtons).toHaveLength(2);
-    expect(tabButtons[0]).toHaveAttribute("aria-pressed", "true");
-    expect(tabButtons[1]).toHaveAttribute("aria-pressed", "false");
-
-    fireEvent.click(screen.getByRole("button", { name: /คำขอ COA ทั้งหมด/ }));
-
-    expect(await screen.findByRole("button", { name: /แฟ้มปี 2569/ })).toBeInTheDocument();
-    expect(screen.queryByRole("row", { name: /00022026/ })).not.toBeInTheDocument();
-    expect(tabButtons[0]).toHaveAttribute("aria-pressed", "false");
-    expect(tabButtons[1]).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("shows Buddhist-year folders in all requests before opening a COA list", async () => {
+  it("shows all requests for the selected year without a separate all-requests tab", async () => {
     renderPage();
 
-    fireEvent.click(await screen.findByRole("button", { name: /คำขอ COA ทั้งหมด/ }));
-
-    expect(screen.getByRole("button", { name: /แฟ้มปี 2569/ })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /แฟ้มปี 2568/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("row", { name: /00022026/ })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("button", { name: /แฟ้มปี 2569/ }));
-
+    expect(screen.queryByRole("button", { name: /คำขอ COA วันนี้/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /คำขอ COA ทั้งหมด/ })).not.toBeInTheDocument();
     expect(await screen.findByText("00022026")).toBeInTheDocument();
-    const requestedRow = await screen.findByRole("row", { name: /P-2608-0004/ });
-    expect(within(requestedRow).getByRole("button", { name: /สร้าง COA/ })).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "สถานะ" })).not.toBeInTheDocument();
+    expect(screen.getByText("00012026")).toBeInTheDocument();
     expect(screen.queryByText("00012025")).not.toBeInTheDocument();
   });
 

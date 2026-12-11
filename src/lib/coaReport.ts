@@ -89,6 +89,10 @@ function productLabel(sample: CoaSampleSnapshot): string {
   return tradeName || commonName || "-";
 }
 
+function displayBatchCode(value?: string): string {
+  return value?.trim().replace(/^\d{2}S-/i, "").replace(/-\d{6}$/, "") || "";
+}
+
 function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): string {
   if (isBromadiolone0005CommonName(sample.commonName)) {
     const batchNo = sample.batchNo?.trim();
@@ -103,7 +107,7 @@ function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): st
       .filter(Boolean))];
     return analysisBatchNo + " ครอบคลุม\nแบช " + covered.join(", ");
   }
-  return [sample.lotNo?.trim(), sample.batchNo?.trim()].filter(Boolean).join(" / ") || "-";
+  return [...new Set([displayBatchCode(sample.lotNo), displayBatchCode(sample.batchNo)].filter(Boolean))].join(" / ") || "-";
 }
 
 function aiContentResult(rows: CoaResultSnapshot[]): string {
@@ -192,11 +196,12 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
       : [samples];
   return sampleGroups.map((group) => {
     const template = templateKindFor(group);
+    const issueDate = doc.approval?.approvedAt || doc.createdAt;
     return {
       template,
       coaNo: doc.coaNo || "-",
       revision: doc.revision || 0,
-      issueDate: template === "standard" || template === "labTestReport" ? formatDate(doc.approval?.approvedAt) : formatEnglishIssueDate(doc.approval?.approvedAt),
+      issueDate: template === "standard" || template === "labTestReport" ? formatDate(issueDate) : formatEnglishIssueDate(issueDate),
       petitionNo: doc.petitionNoSnapshot || "-",
       customer: doc.customerSnapshot || {},
       samples: group,
