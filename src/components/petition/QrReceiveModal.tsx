@@ -314,10 +314,20 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
     setBatchBusy(true);
     const submittedDrafts = drafts;
     try {
-      const response = await api.post<{ results: Array<{ petitionId: string; ok: boolean; error?: string }> }>('/petitions/receive-batch', {
-        side: 'qc', entries: drafts.map(({ key: _key, petitionNo: _petitionNo, label: _label, error: _error, ...entry }) => entry),
-      });
-      const results = response.data.data.results;
+      const entries = drafts.map(({ key: _key, petitionNo: _petitionNo, label: _label, error: _error, ...entry }) => entry);
+      let results: Array<{ petitionId: string; ok: boolean; error?: string }>;
+      try {
+        const response = await api.post<{ results: typeof results }>('/petitions/receive-batch', { side: 'qc', entries });
+        results = response.data.data.results;
+      } catch (err) {
+        // ponytail: batch ต้องมี cookie lis_session (ได้เฉพาะเข้าผ่าน SSO) — ผู้ใช้ login ทางอื่นได้ 401 จึงรับทีละใบผ่าน PATCH แทน
+        if ((err as { status?: number })?.status !== 401) throw err;
+        results = [];
+        for (const { petitionId, ...body } of entries) {
+          try { await api.patch(`/petitions/${petitionId}/receive`, { side: 'qc', ...body }); results.push({ petitionId, ok: true }); }
+          catch (e) { results.push({ petitionId, ok: false, error: apiErrorMessage(e, 'รับตัวอย่างไม่สำเร็จ') }); }
+        }
+      }
       const pairs = pairBatchResults(submittedDrafts, results);
       setDrafts(pairs.flatMap(({ draft, result }) => result.ok ? [] : [{ ...draft, error: result.error || 'รับตัวอย่างไม่สำเร็จ' }]));
       if (pairs.some(({ result }) => result.ok)) onReceived();
