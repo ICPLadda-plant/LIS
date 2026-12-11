@@ -387,13 +387,14 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
   const receivedKeys = new Set(receivedList.filter((row) => row.complete).map((row) => row._id));
   const selectablePetitions = pendingPetitions?.filter((p) => !receivedKeys.has(p._id));
   const labelStatus = labelChoices ? labelReceiptStatus(labelChoices, labelKeys) : null;
+  const splitView = phase === 'scanning' && !manualOnly;
   const headline = petition
     ? (labelChoices ? labelChoices.filter((label) => labelKeys.includes(label.key)).map((label) => label.label).join(', ') : sideLabelText(petition, 'qc'))
     : '';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto">
+      <div className={`bg-white rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto ${splitView ? 'md:max-w-4xl' : ''}`}>
         <div className="flex items-center justify-between px-5 py-3 border-b">
           <div className="flex items-center gap-2">
             {manualOnly ? (
@@ -423,9 +424,10 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
           </div>
         )}
 
-        <div className="p-5 space-y-4">
+        {/* จอกว้าง (iPad) ตอนสแกน: กล้องซ้าย ตัวเลือก/รายการขวา */}
+        <div className={`p-5 space-y-4 ${splitView ? 'md:grid md:grid-cols-2 md:gap-x-5 md:gap-y-4 md:space-y-0 md:grid-flow-dense md:items-start' : ''}`}>
           {/* Camera reader element — must stay mounted while scanning (ไม่ใช้ในโหมด manualOnly) */}
-          <div className={phase === 'scanning' && !manualOnly ? 'block' : 'hidden'}>
+          <div className={phase === 'scanning' && !manualOnly ? 'block md:col-start-1 md:row-start-1 md:row-span-6' : 'hidden'}>
             <div id={READER_ID} className="w-full rounded-lg overflow-hidden border" />
             <p className="mt-2 text-center text-sm text-grey-500">
               เล็งกล้องไปที่ QR Code บนใบคำร้องเพื่อรับตัวอย่าง
