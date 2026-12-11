@@ -210,7 +210,7 @@ function withChecks(rows: ApprovalFieldRow[], single = false): ApprovalFieldRow[
   return rows.filter((r) => r !== lo && r !== hi && !(/^อุณหภูมิ/.test(r.label) && !r.abnormal)).map((r) => {
     const n = Number(r.value);
     if (/^ค่าถพ/.test(r.label) && r.value && Number.isFinite(n)) return { ...r, value: n.toFixed(3) };
-    if (/^ค่า Correlation/.test(r.label) && r.value) return { ...r, value: fx(r.value, 3), standardText: `≥ ${R_MIN}`, abnormal: !(n >= R_MIN) };
+    if (/^ค่า Correlation/.test(r.label) && r.value) return { ...r, value: fx(r.value, 5), standardText: `≥ ${R_MIN}`, abnormal: !(n >= R_MIN) };
     if (/^Control Sample/.test(r.label) && lo && hi) {
       return { ...r, value: fx(r.value, 2), standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
     }
