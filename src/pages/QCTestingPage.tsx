@@ -334,8 +334,12 @@ export default function QCTestingPage() {
         }
         description={`${tabPetitions.length} รายการ`}
         actions={
-          {/* ponytail: คิวรอรับไม่ poll (กันช้า) จึงโหลดใหม่ตอนเปิด popup ให้เห็นงานที่เพิ่งสแกนส่งจากเครื่อง scanner */}
-          <Button variant="primary" className="gap-2" onClick={() => { refreshPendingReceive(); if (isAdmin) refreshAdminOnly(); setScanOpen(true); }}>
+          <Button variant="primary" className="gap-2" onClick={() => {
+            // ponytail: คิวรอรับไม่ poll (กันช้า) จึงโหลดใหม่ตอนเปิด popup ให้เห็นงานที่เพิ่งสแกนส่งจาก scanner
+            refreshPendingReceive();
+            if (isAdmin) refreshAdminOnly();
+            setScanOpen(true);
+          }}>
             <QrCode className="h-4 w-4" />
             รับตัวอย่าง
           </Button>
