@@ -221,6 +221,12 @@ function lotDescriptionFromRow(row) {
   return '';
 }
 
+function lotDescriptionMatchesBatch(description, batchNo) {
+  const lot = text(description).replace(/-[0-3]\d[01]\d\d{2}$/, '');
+  const batch = text(batchNo);
+  return Boolean(lot && batch && normalizeBatch(lot) === normalizeBatch(batch));
+}
+
 function lotFromRow(row) {
   return suffixDatedLotFromRow(row) || pick(row, [
     'Lot Description', 'LotDescription', 'lot_description', 'lotDescription',
@@ -1136,7 +1142,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     return description ? lotSnapshot(description) : null;
   }).filter(Boolean);
   const lotDescriptionErpLot = lotDescriptionCandidates.find((snapshot) => (
-    requestedBatch && normalizeBatch(snapshot.batchNo) === normalizeBatch(requestedBatch)
+    requestedBatch && lotDescriptionMatchesBatch(snapshot.lotNo, requestedBatch)
   )) || lotDescriptionCandidates[0] || null;
   const stockErpLot = stock && suffixDatedLotFromRow(stock)
     ? inventoryLotSnapshot(stock)
