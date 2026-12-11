@@ -61,9 +61,11 @@ interface Props {
   /** คำร้องที่รอรับ — ถ้าส่งมาจะแสดง Dropdown ให้เลือกแทนการพิมพ์/สแกน */
   pendingPetitions?: Petition[];
   batchQueue?: boolean;
+  /** โค้ดจาก USB scanner — เปิด popup แล้วโหลดใบนำส่งทันที */
+  initialCode?: string;
 }
 
-export default function QrReceiveModal({ open, onClose, onReceived, manualOnly = false, pendingPetitions, batchQueue = false }: Props) {
+export default function QrReceiveModal({ open, onClose, onReceived, manualOnly = false, pendingPetitions, batchQueue = false, initialCode }: Props) {
   const { user } = useAuth();
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>('scanning');
@@ -84,6 +86,7 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
   const [manualCode, setManualCode] = useState('');
   const [drafts, setDrafts] = useState<ReceiveBatchDraft[]>([]);
   const [batchBusy, setBatchBusy] = useState(false);
+  const autoQueue = useRef(false);
 
   // Reset state when modal opens
   useEffect(() => {
@@ -102,8 +105,37 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
       setFlashMsg(null);
       setManualCode('');
       setDrafts([]);
+      if (initialCode) { autoQueue.current = batchQueue; void fetchAndConfirm(initialCode); }
     }
-  }, [open]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialCode]);
+
+  // ยิงจาก USB scanner → ข้ามหน้าติ๊กเลือก ใส่รายการรอยืนยันเลย (ป้ายที่สแกนถูกติ๊กไว้แล้ว)
+  useEffect(() => {
+    if (phase !== 'confirming' || !autoQueue.current) return;
+    autoQueue.current = false;
+    enqueueReceive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
+
+  // ponytail: USB scanner = คีย์เร็ว <80ms + Enter; ฟังตอน popup เปิดเพื่อยิงต่อเนื่องได้
+  useEffect(() => {
+    if (!open || !batchQueue) return;
+    let buf = '', last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.altKey || e.metaKey || (e.target as HTMLElement | null)?.closest('input,textarea,select')) return;
+      const now = Date.now();
+      if (now - last > 80) buf = '';
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 4) { e.preventDefault(); rescan(); autoQueue.current = true; void fetchAndConfirm(buf); }
+        buf = '';
+      } else if (typeof e.key === 'string' && e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  });
 
   // Clear pending flash timer on unmount / close
   useEffect(() => {
@@ -355,13 +387,14 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
   const receivedKeys = new Set(receivedList.filter((row) => row.complete).map((row) => row._id));
   const selectablePetitions = pendingPetitions?.filter((p) => !receivedKeys.has(p._id));
   const labelStatus = labelChoices ? labelReceiptStatus(labelChoices, labelKeys) : null;
+  const splitView = phase === 'scanning' && !manualOnly;
   const headline = petition
     ? (labelChoices ? labelChoices.filter((label) => labelKeys.includes(label.key)).map((label) => label.label).join(', ') : sideLabelText(petition, 'qc'))
     : '';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-      <div className="bg-white rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto">
+      <div className={`bg-white rounded-xl w-full max-w-md max-h-[92vh] overflow-y-auto ${splitView ? 'md:max-w-4xl' : ''}`}>
         <div className="flex items-center justify-between px-5 py-3 border-b">
           <div className="flex items-center gap-2">
             {manualOnly ? (
@@ -391,9 +424,10 @@ export default function QrReceiveModal({ open, onClose, onReceived, manualOnly =
           </div>
         )}
 
-        <div className="p-5 space-y-4">
+        {/* จอกว้าง (iPad) ตอนสแกน: กล้องซ้าย ตัวเลือก/รายการขวา */}
+        <div className={`p-5 space-y-4 ${splitView ? 'md:grid md:grid-cols-2 md:gap-x-5 md:gap-y-4 md:space-y-0 md:grid-flow-dense md:items-start' : ''}`}>
           {/* Camera reader element — must stay mounted while scanning (ไม่ใช้ในโหมด manualOnly) */}
-          <div className={phase === 'scanning' && !manualOnly ? 'block' : 'hidden'}>
+          <div className={phase === 'scanning' && !manualOnly ? 'block md:col-start-1 md:row-start-1 md:row-span-6' : 'hidden'}>
             <div id={READER_ID} className="w-full rounded-lg overflow-hidden border" />
             <p className="mt-2 text-center text-sm text-grey-500">
               เล็งกล้องไปที่ QR Code บนใบคำร้องเพื่อรับตัวอย่าง
