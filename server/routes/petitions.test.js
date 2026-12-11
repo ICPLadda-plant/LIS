@@ -29,10 +29,10 @@ function response() {
   };
 }
 
-async function invoke(path, method, { body = {}, params = {}, query = {}, headers = {} } = {}) {
+async function invoke(path, method, { body = {}, params = {}, query = {}, headers = {}, authenticatedUser } = {}) {
   const res = response();
   const get = (name) => headers[Object.keys(headers).find((key) => key.toLowerCase() === String(name).toLowerCase())];
-  await handler(path, method)({ body, params, query, headers, get }, res);
+  await handler(path, method)({ body, params, query, headers, get, authenticatedUser }, res);
   return res;
 }
 
@@ -1508,7 +1508,7 @@ test('POST /receive-batch รับหลายคำร้องแบบ parti
       return doc;
     };
     PetitionAuditLog.create = async (entry) => { audits.push(entry); return entry; };
-    const request = { body: { side: 'qc', actor: 'Forged', entries: [{ petitionId: 'P-B1' }, { petitionId: 'P-B2' }] }, headers: { cookie: `lis_session=${createLisSessionCookieValue('507f1f77bcf86cd799439014')}` } };
+    const request = { authenticatedUser: { email: 'qc@test', name: 'Trusted QC', roles: ['qc-staff'], status: 'active' }, body: { side: 'qc', actor: 'Forged', entries: [{ petitionId: 'P-B1' }, { petitionId: 'P-B2' }] }, headers: { cookie: `lis_session=${createLisSessionCookieValue('507f1f77bcf86cd799439014')}` } };
     const first = await invoke('/receive-batch', 'post', request);
     assert.equal(first.statusCode, 200);
     assert.deepEqual(first.body.results.map((r) => [r.petitionId, r.ok]), [['P-B1', true], ['P-B2', false]]);
@@ -1542,6 +1542,15 @@ test('POST /receive-batch validates auth, cap, malformed and duplicate group ent
   } finally { User.findOne = original; }
 });
 
+test('POST /receive-batch rejects a forged X-LIS-User without a signed session', async () => {
+  const original = User.findOne;
+  try {
+    User.findOne = () => ({ lean: async () => ({ email: 'qc@test', roles: ['qc-staff'], status: 'active' }) });
+    const res = await invoke('/receive-batch', 'post', { headers: { 'X-LIS-User': 'qc@test' }, body: { side: 'qc', entries: [{ petitionId: 'P1' }] } });
+    assert.equal(res.statusCode, 401);
+  } finally { User.findOne = original; }
+});
+
 test('POST /receive-batch enforces side role and keeps per-petition version race as an entry failure', async () => {
   const originals = { findOne: Petition.findOne, findOneAndUpdate: Petition.findOneAndUpdate, userFindOne: User.findOne };
   const before = slipPetition({ petitionNo: 'P-RACE', status: 'sampleSent', routeTargets: ['qc'], sampleLabelNumbers: undefined, sampleSentAt: new Date(), items: [{ seq: 1, sendToQc: true }] });
@@ -1549,13 +1558,13 @@ test('POST /receive-batch enforces side role and keeps per-petition version race
     Petition.findOne = () => ({ lean: async () => before });
     Petition.findOneAndUpdate = async () => null;
     User.findOne = () => ({ lean: async () => ({ email: 'lab@test', name: 'Lab only', roles: ['lab-analyze'], status: 'active' }) });
-    const denied = await invoke('/receive-batch', 'post', { headers: { 'X-LIS-User': 'lab@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
+    const denied = await invoke('/receive-batch', 'post', { authenticatedUser: { email: 'lab@test', name: 'Lab only', roles: ['lab-analyze'], status: 'active' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
     assert.equal(denied.statusCode, 200);
     assert.equal(denied.body.results[0].ok, false);
     assert.equal(denied.body.results[0].error, 'ไม่พบคำร้อง');
 
     User.findOne = () => ({ lean: async () => ({ email: 'qc@test', name: 'QC', roles: ['qc-staff'], status: 'active' }) });
-    const raced = await invoke('/receive-batch', 'post', { headers: { 'X-LIS-User': 'qc@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
+    const raced = await invoke('/receive-batch', 'post', { authenticatedUser: { email: 'qc@test', name: 'QC', roles: ['qc-staff'], status: 'active' }, body: { side: 'qc', entries: [{ petitionId: 'P-RACE' }] } });
     assert.equal(raced.body.results[0].ok, false);
     assert.match(raced.body.results[0].error, /เปลี่ยนแปลงแล้ว/);
   } finally {
@@ -1575,7 +1584,7 @@ test('POST /receive-batch unauthorized cannot distinguish missing, active or clo
     Petition.findOne = (query) => ({ lean: async () => rows.get(query.petitionNo) });
     User.findOne = () => ({ lean: async () => ({ email: 'lab@test', name: 'Lab only', roles: ['lab-analyze'], status: 'active' }) });
     const denied = await invoke('/receive-batch', 'post', {
-      headers: { 'X-LIS-User': 'lab@test' },
+      authenticatedUser: { email: 'lab@test', name: 'Lab only', roles: ['lab-analyze'], status: 'active' },
       body: { side: 'qc', entries: [{ petitionId: 'P-MISSING' }, { petitionId: 'P-CLOSED' }, { petitionId: 'P-ACTIVE' }] },
     });
     assert.equal(denied.statusCode, 200);
@@ -1587,7 +1596,7 @@ test('POST /receive-batch unauthorized cannot distinguish missing, active or clo
 
     User.findOne = () => ({ lean: async () => ({ email: 'qc@test', name: 'QC', roles: ['qc-staff'], status: 'active' }) });
     const authorized = await invoke('/receive-batch', 'post', {
-      headers: { 'X-LIS-User': 'qc@test' }, body: { side: 'qc', entries: [{ petitionId: 'P-CLOSED' }] },
+      authenticatedUser: { email: 'qc@test', name: 'QC', roles: ['qc-staff'], status: 'active' }, body: { side: 'qc', entries: [{ petitionId: 'P-CLOSED' }] },
     });
     assert.equal(authorized.body.results[0].error, 'ไม่สามารถรับได้: สถานะปัจจุบันคือ success');
   } finally {

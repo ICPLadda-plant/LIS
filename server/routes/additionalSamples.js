@@ -31,6 +31,7 @@ async function currentUser(req) {
 }
 
 async function authenticatedSessionUser(req) {
+  if (req.authenticatedUser?.status !== 'inactive') return req.authenticatedUser || null;
   const sessionId = getLisSessionUserId(req);
   if (!sessionId) return null;
   const user = await User.findById(sessionId).lean();
