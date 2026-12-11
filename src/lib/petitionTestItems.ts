@@ -316,11 +316,13 @@ export function matchParametersForItem(
       (!names.length || names.includes((p.name ?? '').toLowerCase())) &&
       parameterAppliesToItem(p, item, itemGroupIds, petitionCategory),
   );
-  // batch ที่มี CODEA และมีค่า ถพ. ต้องทดสอบการละลายคู่กันเสมอ
+  // batch ที่มี CODEA ต้องมีค่า ถพ. และการละลายเสมอ
   const isCodeA = /CODEA/i.test(`${item.batchNo ?? ''} ${item.lotNo ?? ''}`);
-  if (isCodeA && matched.some((p) => p.name?.trim() === 'ค่า ถพ.')) {
-    const solubility = active.find((p) => p.name?.trim() === 'การละลาย');
-    if (solubility && !matched.includes(solubility)) matched.push(solubility);
+  if (isCodeA) {
+    for (const name of ['ค่า ถพ.', 'การละลาย']) {
+      const param = active.find((p) => p.name?.trim() === name);
+      if (param && !matched.includes(param)) matched.push(param);
+    }
   }
   return matched;
 }
