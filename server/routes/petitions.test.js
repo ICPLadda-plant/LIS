@@ -116,7 +116,7 @@ test('GET / qcPendingReceive filters sent, unreceived QC work before pagination'
     assert.deepEqual(findQuery.status, { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress'] });
     assert.deepEqual(findQuery.$and[0], { $or: [
       { routeTargets: 'qc' },
-      { routeTargets: { $exists: false }, 'submittedBy.department': { $not: /^\s*r\s*&\s*d\s*$/i } },
+      { 'routeTargets.0': { $exists: false }, 'submittedBy.department': { $not: /^\s*r\s*&\s*d\s*$/i } },
     ] });
     assert.deepEqual(findQuery.$and[1], { $or: [
       { status: { $ne: 'deliveringQC' } }, { sampleSentAt: { $ne: null } }, { 'labelDeliveries.0': { $exists: true } },

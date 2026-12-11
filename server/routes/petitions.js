@@ -424,7 +424,7 @@ router.get('/', async (req, res) => {
       q.status = { $in: ['deliveringQC', 'sampleSent', 'pendingReview', 'inProgress'] };
       andConditions.push({ $or: [
         { routeTargets: 'qc' },
-        { routeTargets: { $exists: false }, 'submittedBy.department': { $not: /^\s*r\s*&\s*d\s*$/i } },
+        { 'routeTargets.0': { $exists: false }, 'submittedBy.department': { $not: /^\s*r\s*&\s*d\s*$/i } },
       ] });
       andConditions.push({ $or: [
         { status: { $ne: 'deliveringQC' } },
