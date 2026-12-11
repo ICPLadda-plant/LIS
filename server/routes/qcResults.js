@@ -447,6 +447,7 @@ router.put("/", serializePetitionWrite(async (req, res) => {
       itemSeq, sampleId, sampleName, commonName,
       parameterId, parameterName,
       fieldLabel, value, entryIndex,
+      expectedValue,
       enteredBy,
       overrideReason,
       phase, // 1 = Phase 1 (default), 2 = Phase 2 (after)
@@ -535,6 +536,10 @@ router.put("/", serializePetitionWrite(async (req, res) => {
       existingFieldValue = nextValues[fieldLabel];
       nextValues[fieldLabel] = value;
       update.$set[valuesKey] = nextValues;
+    }
+
+    if (existing && Object.hasOwn(req.body, 'expectedValue') && JSON.stringify(existingFieldValue ?? null) !== JSON.stringify(expectedValue)) {
+      return res.status(409).json({ error: 'ค่านี้ถูกแก้ไขโดยผู้ใช้อื่น กรุณาโหลดใหม่ก่อนบันทึก' });
     }
 
     const doc = await QCTestResult.findOneAndUpdate(filter, update, {

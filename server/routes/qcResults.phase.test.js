@@ -105,3 +105,33 @@ test('ผลเดิมที่ยังไม่มีผู้บันท�
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   assert.deepEqual(writes[0].$set.enteredBy, tester);
 });
+
+test('สองคนแก้ช่องเดียวกันจากค่าเดิมเดียวกัน คนที่สองได้ 409 ไม่ทับค่าใหม่', async (context) => {
+  const existing = QCTestResult.hydrate({ _id: '507f1f77bcf86cd799439013', petitionId, itemSeq: 1, parameterId, sampleRoundId: '', values: { 'สี': 'แดง' } });
+  context.mock.method(User, 'findOne', () => ({ lean: async () => null }));
+  context.mock.method(Petition, 'findById', () => ({ lean: async () => ({ _id: petitionId, petitionNo: 'P-1', status: 'inProgress', items: [{ seq: 1 }], additionalSampleRequests: [], currentPhase: 1 }) }));
+  context.mock.method(Parameter, 'findById', () => ({ lean: async () => ({ _id: parameterId, scope: 'qc', valueFields: [{ label: 'สี', type: 'text' }] }) }));
+  context.mock.method(QCTestResult, 'findOne', async () => existing);
+  context.mock.method(QCTestResult, 'findOneAndUpdate', async () => { throw new Error('must not overwrite'); });
+  const layer = qcResults.stack.find((entry) => entry.route?.path === '/' && entry.route.methods.put);
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  await layer.route.stack[0].handle({
+    body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, fieldLabel: 'สี', value: 'เขียว', expectedValue: 'ฟ้า', phase: 1 },
+    headers: {}, ip: '10.0.0.5', get: () => undefined,
+  }, res);
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.error, /ผู้ใช้อื่น/);
+});
+
+test('หน้าที่โหลดตอนช่องยังว่างได้ 409 เมื่ออีกคนกรอกค่าก่อน', async (context) => {
+  const existing = QCTestResult.hydrate({ petitionId, itemSeq: 1, parameterId, sampleRoundId: '', values: { 'สี': 'แดง' } });
+  context.mock.method(User, 'findOne', () => ({ lean: async () => null }));
+  context.mock.method(Petition, 'findById', () => ({ lean: async () => ({ _id: petitionId, status: 'inProgress', items: [{ seq: 1 }], additionalSampleRequests: [], currentPhase: 1 }) }));
+  context.mock.method(Parameter, 'findById', () => ({ lean: async () => ({ _id: parameterId, scope: 'qc', valueFields: [{ label: 'สี', type: 'text' }] }) }));
+  context.mock.method(QCTestResult, 'findOne', async () => existing);
+  context.mock.method(QCTestResult, 'findOneAndUpdate', async () => { throw new Error('must not overwrite'); });
+  const layer = qcResults.stack.find((entry) => entry.route?.path === '/' && entry.route.methods.put);
+  const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
+  await layer.route.stack[0].handle({ body: { petitionId, itemSeq: 1, parameterId, fieldLabel: 'สี', value: 'เขียว', expectedValue: null }, headers: {}, get: () => undefined }, res);
+  assert.equal(res.statusCode, 409);
+});

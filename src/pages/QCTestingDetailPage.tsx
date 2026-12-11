@@ -379,6 +379,7 @@ export default function QCTestingDetailPage() {
   const resultLoad = useRef(0);
   // นับทุกครั้งที่ผู้ใช้แก้ค่าในหน้า — ผลที่โหลดหลัง autosave ใช้เช็กว่ามีค่าที่พิมพ์ใหม่กว่าหรือไม่
   const localEditVersion = useRef(0);
+  const pendingLocalEdits = useRef(new Set<string>());
   const currentPetitionPhase = petition?.currentPhase ?? 1;
   const [selectedRoundPhases, setSelectedRoundPhases] = useState<Record<string, PetitionPhase>>({});
   // ใบนำส่ง P ที่เปิดอยู่ (เปิดจากการ์ดใบไหนแสดงใบนั้น) — '' = ใบแรกที่รับแล้ว
@@ -580,6 +581,14 @@ export default function QCTestingDetailPage() {
     return () => { resultLoad.current += 1; };
   }, [id, loadResults, parameters.length]);
 
+  useEffect(() => {
+    if (!id || !parameters.length) return;
+    const refresh = () => { if (!document.hidden && pendingLocalEdits.current.size === 0) void loadResults(id); };
+    const timer = window.setInterval(refresh, 10_000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
+  }, [id, loadResults, parameters.length]);
+
   const handleFieldChange = useCallback(
     (
       petition: Petition,
@@ -592,6 +601,7 @@ export default function QCTestingDetailPage() {
       if (pendingAdditionalSample(petition, 'qc') || additionalSampleOpen || submitting) return;
       if (phase === 2 && ((sampleRoundFor(petition, 'qc', item.seq) ?? petition).currentPhase ?? 1) === 1) return;
       const k = resultKey(item.seq, param._id!);
+      const expectedValue = (phase === 2 ? valuesPhase2 : values)[k]?.[fieldLabel] ?? null;
       localEditVersion.current += 1;
       advanceToInProgress();
 
@@ -609,6 +619,7 @@ export default function QCTestingDetailPage() {
       }));
 
       const debounceKey = `${k}__${fieldLabel}__p${phase}`;
+      pendingLocalEdits.current.add(debounceKey);
       autosaves.schedule(debounceKey, async () => {
         try {
           await api.saveQCResult({
@@ -623,6 +634,7 @@ export default function QCTestingDetailPage() {
             parameterName: param.name,
             fieldLabel,
             value: newVal,
+            expectedValue,
             enteredBy: {
               name: user?.name ?? 'Unknown',
               email: user?.email ?? '',
@@ -647,11 +659,14 @@ export default function QCTestingDetailPage() {
             ...prev,
             [k]: { ...(prev[k] ?? {}), [fieldLabel]: { state: 'error' } },
           }));
+          if ((error as { status?: number }).status === 409) toast.error('ค่านี้ถูกแก้ไขโดยผู้ใช้อื่น กรุณาโหลดหน้าใหม่');
           throw error;
+        } finally {
+          pendingLocalEdits.current.delete(debounceKey);
         }
       }, k);
     },
-    [user, advanceToInProgress, autosaves, additionalSampleOpen, submitting],
+    [user, advanceToInProgress, autosaves, additionalSampleOpen, submitting, values, valuesPhase2],
   );
 
   // multiEntry write: field write into entry `entryIndex` of a multiEntry param.
@@ -667,6 +682,7 @@ export default function QCTestingDetailPage() {
     ) => {
       if (pendingAdditionalSample(petition, 'qc') || additionalSampleOpen || submitting) return;
       const k = resultKey(item.seq, param._id!);
+      const expectedValue = entriesByKey[k]?.[entryIndex]?.[fieldLabel] ?? null;
       localEditVersion.current += 1;
       advanceToInProgress();
 
@@ -678,6 +694,7 @@ export default function QCTestingDetailPage() {
       });
 
       const debounceKey = `${k}__entry${entryIndex}__${fieldLabel}`;
+      pendingLocalEdits.current.add(debounceKey);
       autosaves.schedule(debounceKey, async () => {
         const editVersion = localEditVersion.current;
         try {
@@ -693,18 +710,21 @@ export default function QCTestingDetailPage() {
             parameterName: param.name,
             fieldLabel,
             value: newVal,
+            expectedValue,
             entryIndex,
             enteredBy: { name: user?.name ?? 'Unknown', email: user?.email ?? '' },
             overrideReason: overrideReason || undefined,
           });
           if (id) await loadResults(id, editVersion);
         } catch (error) {
-          toast.error('บันทึกค่าไม่สำเร็จ');
+          toast.error((error as { status?: number }).status === 409 ? 'ค่านี้ถูกแก้ไขโดยผู้ใช้อื่น กรุณาโหลดหน้าใหม่' : 'บันทึกค่าไม่สำเร็จ');
           throw error;
+        } finally {
+          pendingLocalEdits.current.delete(debounceKey);
         }
       }, k);
     },
-    [user, advanceToInProgress, id, loadResults, autosaves, additionalSampleOpen, submitting],
+    [user, advanceToInProgress, id, loadResults, autosaves, additionalSampleOpen, submitting, entriesByKey],
   );
 
   // multiEntry remove: trim entry `entryIndex` then persist the whole array.
