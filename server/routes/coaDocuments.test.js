@@ -782,6 +782,23 @@ test('persisted ERP rows refresh stale dates from the exact Batch source', () =>
   ]);
 });
 
+test('persisted ERP rows prefer the matching NAV Inventory Lot Description date', () => {
+  const source = {
+    status: 'requested', selectedItemSeqs: [10000], externalCoaRequest: { itemNo: 'FPH-RIFEN-1X12' },
+    sampleSnapshots: [
+      { itemSeq: 10000, sampleId: 'FPH-RIFEN-1X12', batchNo: '26S-FPN5-GMP-029', productionDate: '2026-11-09' },
+    ],
+  };
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [
+      { item_no: 'FPH-RIFEN-1X12', 'Lot Description': '26S-FPN5-GMP-028-181069', stock_qty: 10 },
+      { item_no: 'FPH-RIFEN-1X12', 'Lot Description': '26S-FPN5-GMP-029-211069', stock_qty: 10 },
+    ],
+  });
+
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-10-21');
+});
+
 test('ERP request list never shows an MF date without its Batch', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MISSING-BATCH', Line: 10000, ItemNo: 'ITEM-A',

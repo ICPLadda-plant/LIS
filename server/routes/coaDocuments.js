@@ -645,7 +645,29 @@ function dedupeExternalCoaSamples(documents) {
   });
 }
 
-function refreshPersistedBatchDate(sample, petitions) {
+function inventoryProductionDateForSample(sample, stockRows) {
+  const batchNo = manualText(sample.batchNo || sample.lotNo).toUpperCase();
+  const itemNo = manualText(sample.sampleId).toUpperCase();
+  if (!batchNo || !itemNo) return '';
+  const row = (stockRows || []).find((candidate) => {
+    const candidateItemNo = manualText(candidate.item_no || candidate.itemNo || candidate.ItemNo).toUpperCase();
+    if (candidateItemNo !== itemNo) return false;
+    const description = manualText(
+      candidate['Lot Description'] || candidate.LotDescription || candidate.lot_description || candidate.lotDescription,
+    );
+    if (!description) return false;
+    const snapshot = lotSnapshot(description);
+    const descriptionBatch = description.replace(/-[0-3]\d[01]\d\d{2}$/, '');
+    return manualText(snapshot.batchNo).toUpperCase() === batchNo
+      || descriptionBatch.toUpperCase() === batchNo;
+  });
+  if (!row) return '';
+  return lotSnapshot(
+    row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
+  ).productionDate;
+}
+
+function refreshPersistedBatchDate(sample, petitions, stockRows) {
   const batchNo = manualText(sample.batchNo || sample.lotNo);
   if (!batchNo) return sample;
   const itemNo = manualText(sample.sampleId).toUpperCase();
@@ -654,7 +676,8 @@ function refreshPersistedBatchDate(sample, petitions) {
     manualText(item.batchNo || item.lotNo).toUpperCase() === batchNo.toUpperCase()
     && (!itemNo || manualText(item.itemNo).toUpperCase() === itemNo)
   ));
-  const productionDate = encodedDate
+  const productionDate = inventoryProductionDateForSample(sample, stockRows)
+    || encodedDate
     || normalizeIsoDate(petitionItem?.productionDate)
     || sample.productionDate;
   return productionDate === sample.productionDate ? sample : { ...sample, productionDate };
@@ -670,7 +693,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
     return {
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
-        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions)];
+        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
         const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (
