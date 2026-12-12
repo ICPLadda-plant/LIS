@@ -8,7 +8,7 @@ const qcResults = require('./qcResults');
 const R = 'ค่า Correlation coefficient ( r ) ที่ได้';
 const handler = (path, method) => qcResults.stack.find((e) => e.route?.path === path && e.route.methods[method]).route.stack[0].handle;
 const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
-const req = (body = {}) => ({ body, query: {}, headers: {}, get: () => undefined });
+const req = (body = {}) => ({ body, query: {}, headers: {}, currentUser: { name: 'QC', roles: ['qc-staff'], status: 'active' }, get: () => undefined });
 
 test('GET /daily-calibration ดึงเฉพาะวันนี้ และไม่ใช้ค่าที่ถูกล้าง', async (context) => {
   let filter;
@@ -42,4 +42,10 @@ test('POST /daily-calibration/clear บันทึกค่าที่ล้�
   }), res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
   assert.deepEqual(saved.map((d) => [d.label, d.substance, d.value]), [[R, 'clomazone', '0.9995'], ['Area Inj.1', 'clomazone', '111']]);
+});
+
+test('POST /daily-calibration/clear ต้องเข้าสู่ระบบ', async () => {
+  const res = response();
+  await handler('/daily-calibration/clear', 'post')({ ...req({ entries: [{ key: R, value: '1' }] }), currentUser: undefined }, res);
+  assert.equal(res.statusCode, 401);
 });

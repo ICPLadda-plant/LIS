@@ -76,7 +76,7 @@ async function resultRoundContext(req, res, parameter) {
     res.status(401).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     return null;
   }
-  const allowed = side === 'lab' ? canWriteLabResult(user, petition, item) : canTestSide(user, petition, side);
+  const allowed = side === 'lab' ? canWriteLabResult(user, petition, item, req.body.groupKey) : canTestSide(user, petition, side);
   if (!allowed) {
     res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     return null;
@@ -377,6 +377,8 @@ router.get("/daily-calibration", async (req, res) => {
 router.post("/daily-calibration/clear", async (req, res) => {
   try {
     const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
+    if (!canTestSide(user, {}, 'qc')) return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     const entries = Array.isArray(req.body?.entries) ? req.body.entries.slice(0, 50) : [];
     const commonName = String(req.body?.commonName || "");
     const now = new Date();

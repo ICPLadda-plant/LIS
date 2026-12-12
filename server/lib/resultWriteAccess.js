@@ -1,7 +1,7 @@
 'use strict';
 
 const { normalizeRoles } = require('./roles');
-const { parseGroupKey } = require('./assignmentStart');
+const { assignmentKeyCovers, parseGroupKey } = require('./assignmentStart');
 
 function isLabAssignHead(user) {
   return normalizeRoles(user).some((role) => role === 'admin' || role === 'lab-head');
@@ -17,11 +17,13 @@ function itemAssignmentEntries(petition, item) {
   return (petition?.substanceAssignments || []).filter((entry) => parseGroupKey(entry.groupKey).base === base);
 }
 
-function canWriteLabResult(user, petition, item) {
+function canWriteLabResult(user, petition, item, groupKey) {
   if (isLabAssignHead(user)) return true;
   if (!normalizeRoles(user).includes('lab-analyze')) return false;
   const entries = itemAssignmentEntries(petition, item);
-  return entries.length ? entries.some((entry) => sameUser(entry, user)) : sameUser(petition?.assignedTo, user);
+  if (!entries.length) return sameUser(petition?.assignedTo, user);
+  if (!groupKey || parseGroupKey(groupKey).base !== parseGroupKey(entries[0].groupKey).base) return false;
+  return entries.some((entry) => sameUser(entry, user) && assignmentKeyCovers(entry.groupKey, groupKey));
 }
 
 module.exports = { isLabAssignHead, canWriteLabResult, itemAssignmentEntries };

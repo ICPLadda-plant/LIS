@@ -923,6 +923,7 @@ export const api = {
     }),
   saveQCEntries: (data: {
     sampleRoundId?: string;
+    groupKey?: string;
     petitionId: string; petitionNo?: string; itemSeq: number; sampleId?: string;
     sampleName?: string; commonName?: string; parameterId: string; parameterName?: string;
     entries: Record<string, unknown>[]; enteredBy: { name: string; email: string };
@@ -934,6 +935,7 @@ export const api = {
     }),
   // หมายเหตุต่อ parameter ต่อตัวอย่าง (QC และ Lab) — เก็บที่ QCTestResult.remark
   saveQCResultRemark: (data: {
+    groupKey?: string;
     petitionId: string; petitionNo?: string; itemSeq: number; sampleId?: string;
     sampleName?: string; commonName?: string; parameterId: string; parameterName?: string;
     remark: string; enteredBy: { name: string; email: string };

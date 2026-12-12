@@ -51,9 +51,12 @@ test('Lab ผู้ไม่รับงานถูกปฏิเสธ ผู
   assert.equal(head.res.statusCode, 200, JSON.stringify(head.res.body));
 });
 
-test('Lab substanceAssignments ตรวจผู้รับของ item และ QC/rอบเพิ่มยังผ่าน', async (context) => {
+test('Lab substanceAssignments ตรวจ groupKey เต็ม และ QC/rอบเพิ่มยังผ่าน', async (context) => {
   const split = { substanceAssignments: [{ groupKey: 's||mix$$0', employeeId: 'E1', name: 'ผู้รับ' }] };
-  assert.equal((await save(context, { user: { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] }, petition: split })).res.statusCode, 200);
+  assert.equal((await save(context, { user: { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] }, petition: split, body: { groupKey: 's||mix$$1' } })).res.statusCode, 403);
+  assert.equal((await save(context, { user: { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] }, petition: split, body: { groupKey: 's||mix$$0' } })).res.statusCode, 200);
+  assert.equal((await save(context, { user: { name: 'หัวหน้า', roles: ['lab-head'] }, petition: split, body: { groupKey: 's||mix$$1' } })).res.statusCode, 200);
+  assert.equal((await save(context, { user: { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] }, petition: { assignedTo: { employeeId: 'E1', name: 'ผู้รับ' } } })).res.statusCode, 200);
   assert.equal((await save(context, { scope: 'qc', user: { name: 'QC', roles: ['qc-staff'] } })).res.statusCode, 200);
   const round = { _id: '507f1f77bcf86cd799439099', side: 'qc', status: 'received', currentPhase: 1, items: [{ itemSeq: 1 }] };
   assert.equal((await save(context, { scope: 'qc', user: { name: 'QC', roles: ['qc-staff'] }, petition: { additionalSampleRequests: [round] }, body: { sampleRoundId: String(round._id) } })).res.statusCode, 200);
