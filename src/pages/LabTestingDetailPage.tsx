@@ -47,7 +47,7 @@ import { TimerField } from '@/components/lis/TimerField';
 import { PhaseBanner } from '@/components/lis/PhaseBanner';
 import { ReferenceFieldDisplay } from '@/components/lis/ReferenceFieldDisplay';
 import { getPetitionCategory, itemGroupKey, matchParametersForItem, visibleEnumOptions } from '@/lib/petitionTestItems';
-import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
+import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
 import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, isAiSetFieldLabel, stripAiSubstanceSuffix } from '@/lib/aiSubstanceFields';
 import { PBZ_ROWS, isPaclobutrazolItem } from '@/lib/paclobutrazolFields';
 import { PaclobutrazolGrid } from '@/components/petition/PaclobutrazolGrid';
@@ -404,7 +404,7 @@ function formatLabLabelToleranceRange(rv: ReturnType<typeof resolveLabelToleranc
  * การพิมพ์จะกระตุกและตัวเลขที่พิมพ์เร็วจะไม่ขึ้น
  */
 const BUFFER_MS = 250;
-function BufferedInput({ value, onCommit, readOnly, ...rest }: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChange'> & { value: string; onCommit: (val: string) => void }) {
+function BufferedInput({ value, onCommit, readOnly, format, ...rest }: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChange'> & { value: string; onCommit: (val: string) => void; format?: (val: string, done?: boolean) => string }) {
   const [draft, setDraft] = useState(value);
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -427,12 +427,19 @@ function BufferedInput({ value, onCommit, readOnly, ...rest }: Omit<React.Compon
       onChange={(e) => {
         if (readOnly) return;
         dirty.current = true;
-        latest.current.draft = e.target.value;
-        setDraft(e.target.value);
+        const next = format ? format(e.target.value) : e.target.value;
+        latest.current.draft = next;
+        setDraft(next);
         clearTimeout(timer.current);
         timer.current = setTimeout(commit, BUFFER_MS);
       }}
-      onBlur={(e) => { commit(); rest.onBlur?.(e); }}
+      onBlur={(e) => {
+        if (format && !readOnly) {
+          const done = format(latest.current.draft, true);
+          if (done !== latest.current.draft) { dirty.current = true; latest.current.draft = done; setDraft(done); }
+        }
+        commit(); rest.onBlur?.(e);
+      }}
       onKeyDown={(e) => { if (e.key === 'Enter') commit(); rest.onKeyDown?.(e); }}
     />
   );
@@ -577,6 +584,8 @@ function TestField({
           <BufferedInput
             type={field.type === 'number' || field.type === 'float' ? 'number' : 'text'}
             step={field.type === 'float' ? 'any' : undefined}
+            format={field.label.split('::')[0] === CORRELATION_LABEL ? formatCorrelationInput : undefined}
+            inputMode={field.label.split('::')[0] === CORRELATION_LABEL ? 'decimal' : undefined}
             value={strVal}
             onCommit={(val) => !readOnly && onChange(val)}
             readOnly={readOnly}

@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { GLYPHOSATE_FACTOR, aiReportsTwoDecimals, aiSubstanceFactor, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
+import { GLYPHOSATE_FACTOR, aiReportsTwoDecimals, aiSubstanceFactor, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, isSharedDailyAiField } from './aiCalculation';
+
+describe('formatCorrelationInput', () => {
+  it('auto inserts decimal point and pads 5 decimals on blur', () => {
+    expect(formatCorrelationInput('1')).toBe('1');
+    expect(formatCorrelationInput('099999')).toBe('0.99999');
+    expect(formatCorrelationInput('0.999')).toBe('0.999');
+    expect(formatCorrelationInput('1', true)).toBe('1.00000');
+    expect(formatCorrelationInput('0999', true)).toBe('0.99900');
+    expect(formatCorrelationInput('', true)).toBe('');
+  });
+});
 
 describe('controlRangeFor', () => {
   it('matches by substance name only, ignoring % and formulation', () => {
