@@ -53,6 +53,7 @@ const { withHiddenPetitionsExcluded } = require('../lib/petitionResultVisibility
 // คำร้องเฉพาะ Admin (ทุกสาร) — ซ่อนจากทุกคนที่ไม่ใช่ admin และไม่ปนกับรายการปกติ
 const NOT_ADMIN_ONLY = { adminOnly: { $ne: true } };
 const { isGroupStarted, anyGroupStarted, assignmentKeyCovers, parseGroupKey, slipAssignmentEntries } = require('../lib/assignmentStart');
+const { isLabAssignHead } = require('../lib/resultWriteAccess');
 
 async function viewerIsAdmin(req) {
   const user = await currentUser(req).catch(() => null);
@@ -2082,10 +2083,6 @@ router.post('/receive-batch', async (req, res) => {
 // หัวหน้า Lab (หรือ admin) เท่านั้นที่มอบหมาย/เปลี่ยนผู้รับงานได้ ส่วนเจ้าหน้าที่ Lab (lab-analyze)
 // กดรับงานเองได้เฉพาะช่วงที่หัวหน้าเปิด "มอบหมายอิสระ" ไว้ และเฉพาะงานที่ยังไม่มีผู้รับ
 const FREE_ASSIGN_MAX_MS = 7 * 24 * 60 * 60 * 1000;
-
-function isLabAssignHead(user) {
-  return normalizeRoles(user).some((role) => role === 'admin' || role === 'lab-head');
-}
 
 function canClaimLabWork(user) {
   return isLabAssignHead(user) || normalizeRoles(user).includes('lab-analyze');
