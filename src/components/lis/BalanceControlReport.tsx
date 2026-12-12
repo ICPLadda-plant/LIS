@@ -62,10 +62,7 @@ export interface BalanceControlReportProps {
   domain: [number, number] | null;
   digits: number;
   month: string;
-  printedBy: string;
   printedAt: string;
-  pageNumber?: number;
-  totalPages?: number;
   /** วันหยุดอื่นนอกจากวันอาทิตย์ → เหตุผล (YYYY-MM-DD) — ระบายสีเทาเพราะไม่ได้ทำงาน */
   holidayNotes?: ReadonlyMap<string, string>;
 }
@@ -96,10 +93,7 @@ export default function BalanceControlReport({
   domain,
   digits,
   month,
-  printedBy,
   printedAt,
-  pageNumber = 1,
-  totalPages = 1,
   holidayNotes,
 }: BalanceControlReportProps) {
   const printedDate = printedAt ? `${fmtDate(printedAt.slice(0, 10))} ${fmtTime(printedAt)}` : "";
@@ -232,11 +226,9 @@ export default function BalanceControlReport({
 
       <footer className="bcr-foot">
         <span>{BALANCE_FORM_CODE}</span>
-        <span className="bcr-printed">
-          {printedBy ? `พิมพ์โดย ${printedBy} ` : ""}
-          {printedDate}
-        </span>
-        <span>P{pageNumber}/{totalPages}</span>
+        <span className="bcr-printed">{printedDate}</span>
+        {/* แต่ละหน้าเป็นคนละน้ำหนัก จึงนับเป็นเอกสารแยก */}
+        <span>P1/1</span>
       </footer>
     </section>
   );

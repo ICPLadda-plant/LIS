@@ -995,7 +995,7 @@ const BalanceRoomPage = () => {
           docType="daily-check-report"
           css={BALANCE_CONTROL_REPORT_CSS}
         >
-          {chartPanels.map((panel, index) => (
+          {chartPanels.map(panel => (
             <BalanceControlReport
               key={panel.weight}
               scale={scale}
@@ -1006,10 +1006,7 @@ const BalanceRoomPage = () => {
               digits={panel.digits}
               month={month}
               holidayNotes={holidayNotes}
-              printedBy={user?.name ?? user?.email ?? ""}
               printedAt={printedAt || new Date().toISOString()}
-              pageNumber={index + 1}
-              totalPages={chartPanels.length}
             />
           ))}
         </PrintPreviewDialog>

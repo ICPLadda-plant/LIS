@@ -45,12 +45,16 @@ vi.mock("@/components/lis/PrintPreviewDialog", () => ({
   default: ({ children }: { children: React.ReactNode }) => <div data-testid="print-preview">{children}</div>,
 }));
 
-const renderPage = () =>
-  render(
+const renderPage = () => {
+  const view = render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <BalanceRoomPage />
     </QueryClientProvider>,
   );
+  // การ์ดแรกคือ LD-048 แต่ test ส่วนใหญ่อิง LD-005
+  fireEvent.click(screen.getByText("LD-005 - เครื่องชั่งดิจิตอล 2 ตำแหน่ง").closest("button")!);
+  return view;
+};
 
 describe("BalanceRoomPage", () => {
   beforeEach(() => {
@@ -387,8 +391,8 @@ describe("BalanceRoomPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Print/ }));
     const preview = await screen.findByTestId("print-preview");
     expect(within(preview).getAllByRole("table")).toHaveLength(4);
-    expect(within(preview).getByText("P1/2")).toBeInTheDocument();
-    expect(within(preview).getByText("P2/2")).toBeInTheDocument();
+    expect(within(preview).getAllByText("P1/1")).toHaveLength(2);
+    expect(within(preview).queryByText(/พิมพ์โดย/)).not.toBeInTheDocument();
     // รายงานใช้ วว/ดด/พ.ศ.
     expect(within(preview).getAllByText(/^01\/\d{2}\/2569$/).length).toBeGreaterThan(0);
     expect(within(preview).getAllByText(/^16\/\d{2}\/2569$/).length).toBeGreaterThan(0);
