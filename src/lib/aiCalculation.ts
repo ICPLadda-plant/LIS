@@ -16,6 +16,12 @@ export type CcsCalculationResult = {
 export const CCS_DIFFERENCE_LIMIT = 10;
 export const STANDARD_NO_LABEL = 'เลขที่ Standard';
 export const CORRELATION_LABEL = 'ค่า Correlation coefficient ( r ) ที่ได้';
+// r: พิมพ์ตัวเลขล้วน → ใส่ . หลังหลักแรกให้เอง (099999 → 0.99999); done=true ตอนออกจากช่อง → เติมให้ครบ 5 ตำแหน่ง (1 → 1.00000)
+export const formatCorrelationInput = (raw: string, done = false) => {
+  const v = /^\d{2,}$/.test(raw.trim()) ? raw.trim()[0] + '.' + raw.trim().slice(1) : raw;
+  const n = Number(v);
+  return done && v.trim() !== '' && Number.isFinite(n) ? n.toFixed(5) : v;
+};
 export const MID_LEVEL_STANDARD_LABEL = 'Mid-level Standard Conc. (mg/mL)';
 export const CCS_CONC_LABEL = 'CCS Conc. (mg/mL)';
 export const CCS_DIFFERENCE_LABEL = '% Difference';
@@ -175,7 +181,9 @@ const SHARED_DAILY_AI_LABELS = new Set([
 ].map((label) => label.toLowerCase()));
 
 export function isSharedDailyAiField(label: string) {
-  return SHARED_DAILY_AI_LABELS.has(label.split('::', 1)[0].trim().toLowerCase());
+  const key = label.split('::', 1)[0].trim();
+  // ตาราง Std ของ PACLOBUTRAZOL ใช้ร่วมกันในวันเดียวกัน (แถว Sample เป็นค่ารายตัวอย่าง)
+  return SHARED_DAILY_AI_LABELS.has(key.toLowerCase()) || /^PBZ (Std [12] .+|%Std|Dilution Std)$/.test(key);
 }
 
 export function isControlSampleLabel(label: string) {

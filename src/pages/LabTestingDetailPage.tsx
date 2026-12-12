@@ -47,7 +47,7 @@ import { TimerField } from '@/components/lis/TimerField';
 import { PhaseBanner } from '@/components/lis/PhaseBanner';
 import { ReferenceFieldDisplay } from '@/components/lis/ReferenceFieldDisplay';
 import { getPetitionCategory, itemGroupKey, matchParametersForItem, visibleEnumOptions } from '@/lib/petitionTestItems';
-import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
+import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
 import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, isAiSetFieldLabel, stripAiSubstanceSuffix } from '@/lib/aiSubstanceFields';
 import { PBZ_ROWS, isPaclobutrazolItem } from '@/lib/paclobutrazolFields';
 import { PaclobutrazolGrid } from '@/components/petition/PaclobutrazolGrid';
@@ -178,7 +178,7 @@ const toNum = (value: unknown) => (hasValue(value) && Number.isFinite(Number(val
 
 type AiTolerance = ReturnType<typeof expandFieldForItem>[number]['labelTolerance'];
 
-function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null, focusedKey = null, tolerance }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null; focusedKey?: string | null; tolerance?: AiTolerance }) {
+function AiCalculationSummary({ values, substance = '', title = 'สรุปผลการคำนวณ', commonName, ai, areaRsd, sampleRsd = null, focusedKey = null, tolerance, internalStd = false }: { values: Record<string, unknown>; substance?: string; title?: string; commonName?: string; ai: number | null; areaRsd: number | null; sampleRsd?: number | null; focusedKey?: string | null; tolerance?: AiTolerance; internalStd?: boolean }) {
   const keyOf = (label: string) => (substance ? `${label}::${substance}` : label);
   const value = (label: string) => values[keyOf(label)];
   const complete = (labels: string[]) => labels.every((label) => hasValue(value(label)));
@@ -209,8 +209,9 @@ function AiCalculationSummary({ values, substance = '', title = 'สรุปผ
     control[0] == null
       ? { step: 4, label: 'Control', detail: 'ไม่บังคับกรอก', done: true, pass: undefined, skipped: true }
       : { step: 4, label: 'Control', detail: 'อยู่ในช่วงยอมรับ', ...check(control.every((n) => n != null), control.every((n) => n != null) ? control[0]! >= control[1]! && control[0]! <= control[2]! : undefined) },
-    { step: 5, label: '%RSD of sample', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) },
-    { step: 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
+    // PACLOBUTRAZOL (Internal standard): ไม่มี % Sample 1-3 → ตัดขั้น %RSD of sample, ตัวอย่างครบเมื่อคำนวณ %AI ได้
+    ...(internalStd ? [] : [{ step: 5, label: '%RSD of sample', detail: sampleRsd != null ? `%RSD ${sampleRsd.toFixed(2)} (≤ 5)` : '%RSD ≤ 5', ...check(twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), sampleRsd == null ? undefined : sampleRsd <= 5) }]),
+    { step: internalStd ? 5 : 6, label: 'ตัวอย่าง', detail: 'อยู่ในเกณฑ์ %AI', ...check(internalStd ? ai != null : twoOf(['% Sample 1', '% Sample 2', '% Sample 3']), aiPass) },
   ];
   const completed = steps.filter((step) => step.done && step.pass !== false).length;
 
@@ -404,7 +405,7 @@ function formatLabLabelToleranceRange(rv: ReturnType<typeof resolveLabelToleranc
  * การพิมพ์จะกระตุกและตัวเลขที่พิมพ์เร็วจะไม่ขึ้น
  */
 const BUFFER_MS = 250;
-function BufferedInput({ value, onCommit, readOnly, ...rest }: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChange'> & { value: string; onCommit: (val: string) => void }) {
+function BufferedInput({ value, onCommit, readOnly, format, ...rest }: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChange'> & { value: string; onCommit: (val: string) => void; format?: (val: string, done?: boolean) => string }) {
   const [draft, setDraft] = useState(value);
   const dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -427,12 +428,19 @@ function BufferedInput({ value, onCommit, readOnly, ...rest }: Omit<React.Compon
       onChange={(e) => {
         if (readOnly) return;
         dirty.current = true;
-        latest.current.draft = e.target.value;
-        setDraft(e.target.value);
+        const next = format ? format(e.target.value) : e.target.value;
+        latest.current.draft = next;
+        setDraft(next);
         clearTimeout(timer.current);
         timer.current = setTimeout(commit, BUFFER_MS);
       }}
-      onBlur={(e) => { commit(); rest.onBlur?.(e); }}
+      onBlur={(e) => {
+        if (format && !readOnly) {
+          const done = format(latest.current.draft, true);
+          if (done !== latest.current.draft) { dirty.current = true; latest.current.draft = done; setDraft(done); }
+        }
+        commit(); rest.onBlur?.(e);
+      }}
       onKeyDown={(e) => { if (e.key === 'Enter') commit(); rest.onKeyDown?.(e); }}
     />
   );
@@ -577,6 +585,8 @@ function TestField({
           <BufferedInput
             type={field.type === 'number' || field.type === 'float' ? 'number' : 'text'}
             step={field.type === 'float' ? 'any' : undefined}
+            format={field.label.split('::')[0] === CORRELATION_LABEL ? formatCorrelationInput : undefined}
+            inputMode={field.label.split('::')[0] === CORRELATION_LABEL ? 'decimal' : undefined}
             value={strVal}
             onCommit={(val) => !readOnly && onChange(val)}
             readOnly={readOnly}
@@ -2280,8 +2290,11 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                 };
                                 const aiOnly = (field: ParameterValueField) => field.type !== 'reference' && calculatedAiFieldKind(field.label) === 'ai';
                                 const pbzAiFields = fields.filter(aiOnly);
+                                const pbzCalc = calculateAi(srcValues, aiDensity(srcValues, condCtx, '', densityEntries, hasSgParam), '', item.commonName);
+                                const pbzTolerance = pbzAiFields[0] ? expandFieldForItem(pbzAiFields[0], item.commonName, { category: petitionCategory })[0]?.labelTolerance : undefined;
                                 return (
-                                  <div className="space-y-4 pl-2">
+                                  <div className="grid gap-4 pl-2 min-[1200px]:grid-cols-[minmax(0,1fr)_22rem] min-[1200px]:items-start">
+                                  <div className="min-w-0 space-y-4">
                                     {/* แยกกล่องสีเหมือนสารอื่น โดยผลวิเคราะห์อยู่ใต้ตาราง Internal standard */}
                                     {(() => {
                                       const shown = fields.filter((field) => (field.type === 'reference' || !isAiSetFieldLabel(field.label) || isPbzAreaFieldLabel(field.label)) && !aiOnly(field));
@@ -2319,6 +2332,8 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                         <div className={AI_FIELD_GRID_CLASS}>{pbzAiFields.map(renderField)}</div>
                                       </section>
                                     )}
+                                  </div>
+                                  <AiCalculationSummary values={srcValues} commonName={item.commonName} ai={pbzCalc.ai} areaRsd={pbzCalc.areaRsd} focusedKey={focusedKey} tolerance={pbzTolerance} internalStd />
                                   </div>
                                 );
                               }
