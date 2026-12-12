@@ -17,7 +17,15 @@ function itemAssignmentEntries(petition, item) {
   return (petition?.substanceAssignments || []).filter((entry) => parseGroupKey(entry.groupKey).base === base);
 }
 
+function isValidLabResultGroup(petition, item, groupKey) {
+  const entries = itemAssignmentEntries(petition, item);
+  if (!entries.length) return !groupKey;
+  if (!groupKey) return false;
+  return entries.some((entry) => entry.groupKey === groupKey);
+}
+
 function canWriteLabResult(user, petition, item, groupKey) {
+  if (!isValidLabResultGroup(petition, item, groupKey)) return false;
   if (isLabAssignHead(user)) return true;
   if (!normalizeRoles(user).includes('lab-analyze')) return false;
   const entries = itemAssignmentEntries(petition, item);
@@ -26,4 +34,4 @@ function canWriteLabResult(user, petition, item, groupKey) {
   return entries.some((entry) => sameUser(entry, user) && assignmentKeyCovers(entry.groupKey, groupKey));
 }
 
-module.exports = { isLabAssignHead, canWriteLabResult, itemAssignmentEntries };
+module.exports = { isLabAssignHead, canWriteLabResult, itemAssignmentEntries, isValidLabResultGroup };

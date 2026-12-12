@@ -9,7 +9,7 @@ const qcResults = require('./qcResults');
 const petitionId = '507f1f77bcf86cd799439011';
 const parameterId = '507f1f77bcf86cd799439012';
 
-async function save(context, { user, scope = 'lab', petition = {}, body = {} }) {
+async function save(context, { user, scope = 'lab', petition = {}, body = {}, path = '/' }) {
   const writes = [];
   const audits = [];
   context.mock.method(Petition, 'findById', () => ({ lean: async () => ({
@@ -17,14 +17,14 @@ async function save(context, { user, scope = 'lab', petition = {}, body = {} }) 
     items: [{ seq: 1, sampleName: 'S', commonName: 'Mix' }], additionalSampleRequests: [], ...petition,
   }) }));
   context.mock.method(Parameter, 'findById', () => ({ lean: async () => ({ _id: parameterId, scope, valueFields: [{ label: 'ค่า' }] }) }));
-  context.mock.method(QCTestResult, 'findOne', async () => null);
+  context.mock.method(QCTestResult, 'findOne', () => path === '/remark' ? { lean: async () => null } : null);
   context.mock.method(QCTestResult, 'findOneAndUpdate', async (filter, update) => { writes.push(update.$set); return update.$set; });
   context.mock.method(PetitionAuditLog, 'create', async (entry) => { audits.push(entry); return entry; });
-  const layer = qcResults.stack.find((entry) => entry.route?.path === '/' && entry.route.methods.put);
+  const layer = qcResults.stack.find((entry) => entry.route?.path === path && entry.route.methods.put);
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(payload) { this.body = payload; return this; } };
   await layer.route.stack[0].handle({
     currentUser: user,
-    body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, parameterName: 'ทดสอบ', fieldLabel: 'ค่า', value: '1', enteredBy: { name: 'ปลอม' }, ...body },
+    body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, parameterName: 'ทดสอบ', fieldLabel: 'ค่า', value: '1', remark: 'หมายเหตุ', enteredBy: { name: 'ปลอม' }, ...body },
     headers: {}, get: () => undefined,
   }, res);
   await new Promise((resolve) => setImmediate(resolve));
@@ -55,9 +55,20 @@ test('Lab substanceAssignments ตรวจ groupKey เต็ม และ QC/r
   const split = { substanceAssignments: [{ groupKey: 's||mix$$0', employeeId: 'E1', name: 'ผู้รับ' }] };
   assert.equal((await save(context, { user: { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] }, petition: split, body: { groupKey: 's||mix$$1' } })).res.statusCode, 403);
   assert.equal((await save(context, { user: { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] }, petition: split, body: { groupKey: 's||mix$$0' } })).res.statusCode, 200);
-  assert.equal((await save(context, { user: { name: 'หัวหน้า', roles: ['lab-head'] }, petition: split, body: { groupKey: 's||mix$$1' } })).res.statusCode, 200);
+  assert.equal((await save(context, { user: { name: 'หัวหน้า', roles: ['lab-head'] }, petition: split, body: { groupKey: 's||mix$$0' } })).res.statusCode, 200);
+  assert.equal((await save(context, { user: { name: 'หัวหน้า', roles: ['lab-head'] }, petition: split, body: { groupKey: 's||mix$$99' } })).res.statusCode, 403);
   assert.equal((await save(context, { user: { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] }, petition: { assignedTo: { employeeId: 'E1', name: 'ผู้รับ' } } })).res.statusCode, 200);
   assert.equal((await save(context, { scope: 'qc', user: { name: 'QC', roles: ['qc-staff'] } })).res.statusCode, 200);
   const round = { _id: '507f1f77bcf86cd799439099', side: 'qc', status: 'received', currentPhase: 1, items: [{ itemSeq: 1 }] };
   assert.equal((await save(context, { scope: 'qc', user: { name: 'QC', roles: ['qc-staff'] }, petition: { additionalSampleRequests: [round] }, body: { sampleRoundId: String(round._id) } })).res.statusCode, 200);
+});
+
+test('Lab remark ตรวจผู้รับและ groupKey จริงของ item โดยหัวหน้าและ legacy ยังผ่าน', async (context) => {
+  const user = { employeeId: 'E1', name: 'ผู้รับ', roles: ['lab-analyze'] };
+  const split = { substanceAssignments: [{ groupKey: 's||mix$$0', employeeId: 'E1', name: 'ผู้รับ' }] };
+  assert.equal((await save(context, { path: '/remark', user, petition: split, body: { groupKey: 's||mix$$0' } })).res.statusCode, 200);
+  assert.equal((await save(context, { path: '/remark', user, petition: split, body: { groupKey: 's||mix$$1' } })).res.statusCode, 403);
+  assert.equal((await save(context, { path: '/remark', user, petition: split, body: { groupKey: 's||mix$$99' } })).res.statusCode, 403);
+  assert.equal((await save(context, { path: '/remark', user: { name: 'หัวหน้า', roles: ['lab-head'] }, petition: split, body: { groupKey: 's||mix$$0' } })).res.statusCode, 200);
+  assert.equal((await save(context, { path: '/remark', user, petition: { assignedTo: { employeeId: 'E1', name: 'ผู้รับ' } } })).res.statusCode, 200);
 });

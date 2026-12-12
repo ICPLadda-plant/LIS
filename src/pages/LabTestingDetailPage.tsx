@@ -1634,6 +1634,7 @@ export default function LabTestingDetailPage() {
       commonName: item.commonName,
       parameterId: param._id!,
       parameterName: param.name,
+      groupKey: resultGroupKey(petition, item),
       remark,
       enteredBy: { name: user?.name ?? 'Unknown', email: user?.email ?? '' },
     });

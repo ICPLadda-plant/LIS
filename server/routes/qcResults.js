@@ -727,7 +727,7 @@ router.put("/remark", serializePetitionWrite(async (req, res) => {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     const item = petition.items.find((candidate) => candidate.seq === itemSeq);
-    if (!(side === 'lab' ? canWriteLabResult(user, petition, item) : canTestSide(user, petition, side))) {
+    if (!(side === 'lab' ? canWriteLabResult(user, petition, item, req.body.groupKey) : canTestSide(user, petition, side))) {
       return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     }
     const enteredBy = Object.fromEntries(Object.entries({ name: user.name || user.email, email: user.email, employeeId: user.employeeId }).filter(([, value]) => value != null));
