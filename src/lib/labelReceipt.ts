@@ -134,7 +134,8 @@ export function isLabelKeyDelivered(petition: Petition, key: string): boolean {
 
 /** ป้ายของฝั่งนี้ที่ยังไม่รับ — ใช้ทำรายการเลือกตามเลขนำส่ง */
 export function pendingSideLabels(petition: Petition, side: SampleLabelSide): SideLabel[] {
-  if (petition[side === 'qc' ? 'qcReceivedAt' : 'labReceivedAt']) return [];
+  // งานฝั่งนี้เสร็จแล้ว (บางคำร้องข้ามขั้นรับตัวอย่าง) ไม่ต้องรอรับอีก
+  if (side === 'qc' ? petition.qcReceivedAt || petition.qcCompletedAt : petition.labReceivedAt || petition.labCompletedAt) return [];
   const labels = sideLabels(petition, side).filter((label) => !label.received);
   if (labels.length) return labels;
   const text = sideLabelText(petition, side);
