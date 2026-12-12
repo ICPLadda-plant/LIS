@@ -1192,7 +1192,7 @@ export default function LabTestingDetailPage() {
   });
   const userRoles = normalizeRoles(user);
   const isFullAccess = userRoles.some((r) => FULL_ACCESS_ROLES.has(r));
-  const canEditAllItems = userRoles.includes('admin');
+  const canEditAllItems = isFullAccess;
   const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
   const calculationFieldPages = buildLabCalculationPages(
     petition,

@@ -1069,6 +1069,7 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
     const additionalError = await additionalCompletionError(doc, [side]);
     if (additionalError) return res.status(409).json({ error: { message: additionalError } });
     const pendingLabels = pendingSideLabels(doc, side);
+    let overriddenNames = [];
     if (pendingLabels.length) {
       return res.status(409).json({ error: { message: `ยังไม่ได้รับป้าย ${pendingLabels.map((g) => g.label).join(', ')} ฝั่ง ${side === 'qc' ? 'QC' : 'Lab'} กรุณาสแกนรับให้ครบก่อนบันทึกผล` } });
     }
@@ -1098,12 +1099,17 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
       const assignments = doc.substanceAssignments || [];
       if (assignments.length) {
         const user = await currentUser(req);
+        const headOverride = isLabAssignHead(user);
         const requested = [...new Set((req.body?.groupKeys || []).map((key) => String(key).trim()).filter(Boolean))];
         const mine = assignments.filter((entry) =>
           (user?.employeeId && entry.employeeId === user.employeeId) || (!user?.employeeId && user?.name && entry.name === user.name));
-        if (!requested.length || requested.some((key) => !mine.some((entry) => entry.groupKey === key))) {
+        const allowed = headOverride ? assignments : mine;
+        if (!requested.length || requested.some((key) => !allowed.some((entry) => entry.groupKey === key))) {
           return res.status(403).json({ error: { message: 'บันทึกได้เฉพาะสารที่รับผิดชอบ' } });
         }
+        overriddenNames = headOverride
+          ? [...new Set(assignments.filter((entry) => requested.includes(entry.groupKey) && entry.name !== actor).map((entry) => entry.name).filter(Boolean))]
+          : [];
         assignments.forEach((entry) => {
           if (requested.includes(entry.groupKey)) { entry.completedAt = now; entry.completedBy = actor; }
         });
@@ -1120,6 +1126,8 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
           doc.labCompletedBy = actor;
         }
       } else {
+        const user = await currentUser(req);
+        if (isLabAssignHead(user) && doc.assignedTo?.name && doc.assignedTo.name !== actor) overriddenNames = [doc.assignedTo.name];
         doc.labCompletedAt = now;
         doc.labCompletedBy = actor;
       }
@@ -1138,7 +1146,9 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
         fromStatus: prevStatus,
         toStatus: 'success',
         actor,
-        note: `${sideLabel} บันทึกผลเสร็จ — ครบทุกส่วน ${finalWaitNote}`,
+        note: side === 'lab' && overriddenNames?.length
+          ? `หัวหน้า Lab บันทึกผลแทน ${overriddenNames.join(', ')} — ครบทุกส่วน ${finalWaitNote}`
+          : `${sideLabel} บันทึกผลเสร็จ — ครบทุกส่วน ${finalWaitNote}`,
         metadata: { side, kind: 'trackCompleted' },
       });
     } else {
@@ -1147,7 +1157,9 @@ router.post('/:id/complete', serializePetitionWrite(async (req, res) => {
         event: 'updated',
         toStatus: doc.status,
         actor,
-        note: `${sideLabel} บันทึกผลเสร็จ — รออีกฝั่งตรวจให้ครบ`,
+        note: side === 'lab' && overriddenNames?.length
+          ? `หัวหน้า Lab บันทึกผลแทน ${overriddenNames.join(', ')} — รออีกฝั่งตรวจให้ครบ`
+          : `${sideLabel} บันทึกผลเสร็จ — รออีกฝั่งตรวจให้ครบ`,
         metadata: { side, kind: 'trackCompleted' },
       });
     }
@@ -1218,14 +1230,17 @@ router.post('/:id/lab-slip-complete', serializePetitionWrite(async (req, res) =>
     const slipItems = (doc.items || []).filter((it) => itemSeqs.includes(Number(it.seq)));
     const slipEntries = slipAssignmentEntries(doc, slipItems, slip);
     const now = new Date();
+    let overriddenNames = [];
     if (slipEntries.length) {
       const user = await currentUser(req);
+      const headOverride = isLabAssignHead(user);
       const mine = slipEntries.filter((entry) => (user?.employeeId && entry.employeeId === user.employeeId) || (!user?.employeeId && user?.name && entry.name === user.name));
-      if (!mine.length && !isLabAssignHead(user)) return res.status(403).json({ error: { message: 'บันทึกได้เฉพาะสารที่รับผิดชอบ' } });
-      if (!mine.length && slipEntries.some((entry) => !entry.completedAt)) {
-        return res.status(409).json({ error: { message: `ผู้รับงานยังบันทึกไม่ครบ: ${[...new Set(slipEntries.filter((e) => !e.completedAt).map((e) => e.name))].join(', ')}`, code: 'ASSIGNMENTS_PENDING' } });
-      }
-      mine.forEach((entry) => { if (!entry.completedAt) { entry.completedAt = now; entry.completedBy = actor; } });
+      if (!mine.length && !headOverride) return res.status(403).json({ error: { message: 'บันทึกได้เฉพาะสารที่รับผิดชอบ' } });
+      const completedEntries = headOverride ? slipEntries : mine;
+      overriddenNames = headOverride
+        ? [...new Set(completedEntries.filter((entry) => !entry.completedAt && entry.name !== actor).map((entry) => entry.name).filter(Boolean))]
+        : [];
+      completedEntries.forEach((entry) => { if (!entry.completedAt) { entry.completedAt = now; entry.completedBy = actor; } });
       doc.markModified('substanceAssignments');
       const waiting = slipEntries.filter((entry) => !entry.completedAt);
       if (waiting.length) {
@@ -1244,7 +1259,10 @@ router.post('/:id/lab-slip-complete', serializePetitionWrite(async (req, res) =>
     await doc.save();
     logAudit(doc, {
       event: 'updated', toStatus: doc.status, actor,
-      note: `Lab บันทึกผลใบนำส่ง ${slip}`, metadata: { side: 'lab', kind: 'labSlipCompleted', slip, itemSeqs },
+      note: overriddenNames?.length
+        ? `หัวหน้า Lab บันทึกผลแทน ${overriddenNames.join(', ')} ในใบนำส่ง ${slip}`
+        : `Lab บันทึกผลใบนำส่ง ${slip}`,
+      metadata: { side: 'lab', kind: 'labSlipCompleted', slip, itemSeqs },
     });
     res.json(doc);
   } catch (err) {
