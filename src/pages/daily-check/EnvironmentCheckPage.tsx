@@ -464,11 +464,12 @@ const EnvironmentCheckPage = () => {
                       />
                     </div>
 
-                    {liveEval && (
-                      <p className={`text-xs ${liveEval.status === "pass" ? "text-green-600" : "text-red-600"}`}>
-                        {liveEval.status === "pass" ? "อยู่ในเกณฑ์" : "เกินเกณฑ์ — บันทึกไม่ได้"}
-                        {liveEval.tempStatus === "fail" ? " • อุณหภูมิ" : ""}
-                        {liveEval.humidityStatus === "fail" ? " • ความชื้น" : ""}
+                    {/* จองพื้นที่ไว้เสมอ: ข้อความโผล่ตอน blur จะดันปุ่มบันทึกลง ทำให้คลิกแรกหลุด */}
+                    {!showResult && (
+                      <p className={`min-h-4 text-xs ${liveEval?.status === "pass" ? "text-green-600" : "text-red-600"}`}>
+                        {liveEval && (liveEval.status === "pass" ? "อยู่ในเกณฑ์" : "เกินเกณฑ์ — บันทึกไม่ได้")}
+                        {liveEval?.tempStatus === "fail" ? " • อุณหภูมิ" : ""}
+                        {liveEval?.humidityStatus === "fail" ? " • ความชื้น" : ""}
                       </p>
                     )}
 
