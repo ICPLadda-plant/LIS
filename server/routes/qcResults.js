@@ -322,7 +322,6 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
     if (mongoose.isValidObjectId(excludePetitionId) && Number.isFinite(excludeItemSeq)) {
       isFilter.$nor = [{ petitionId: excludePetitionId, itemSeq: excludeItemSeq }];
     }
-    const isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values").limit(50).lean();
     let isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values commonName petitionId itemSeq").limit(50).lean();
     if (commonName) {
       // ผลฝั่ง Lab มักไม่ได้บันทึก commonName → ดึงจากรายการในคำร้องแทน
