@@ -4,6 +4,7 @@
 const DISPLAY_NAME_MAP: ReadonlyArray<readonly [string, string]> = [
   // ให้ลำดับสารตรงกับเลข batch เช่น 26S-ANF1.5+24D3.76-472
   ["2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR", "ANILOFOS 1.5% + 2,4-D-BUTYL 3.76% GR"],
+  ["2,4-D-BUTYL 3.76% + BUTACHLOR 4% GR", "BUTACHLOR 4% + 2,4-D-BUTYL 3.76% GR"],
 ];
 
 function matchKey(value: string): string {
