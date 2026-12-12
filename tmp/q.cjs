@@ -1,0 +1,3 @@
+process.env.MONGODB_URI=require('fs').readFileSync('C:/Project/LIS/server/.env','utf8').match(/^MONGODB_URI=(.*)$/m)[1].trim();const m=require('C:/Project/LIS/server/node_modules/mongoose');(async()=>{await m.connect(process.env.MONGODB_URI);const db=m.connection.db;const p=await db.collection('petitions').findOne({petitionNo:'P-2612-0009'});console.log(JSON.stringify(p.items).slice(0,1500));const cols=await db.listCollections().toArray();for(const c of cols){const d=await db.collection(c.name).findOne({$or:[{petitionId:p._id},{petitionId:String(p._id)}]});if(d)console.log(c.name,JSON.stringify(d).slice(0,2500));}process.exit()})()
+
+
