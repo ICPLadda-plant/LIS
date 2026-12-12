@@ -181,7 +181,9 @@ const SHARED_DAILY_AI_LABELS = new Set([
 ].map((label) => label.toLowerCase()));
 
 export function isSharedDailyAiField(label: string) {
-  return SHARED_DAILY_AI_LABELS.has(label.split('::', 1)[0].trim().toLowerCase());
+  const key = label.split('::', 1)[0].trim();
+  // ตาราง Std ของ PACLOBUTRAZOL ใช้ร่วมกันในวันเดียวกัน (แถว Sample เป็นค่ารายตัวอย่าง)
+  return SHARED_DAILY_AI_LABELS.has(key.toLowerCase()) || /^PBZ (Std [12] .+|%Std|Dilution Std)$/.test(key);
 }
 
 export function isControlSampleLabel(label: string) {

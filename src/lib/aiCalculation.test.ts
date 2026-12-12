@@ -119,6 +119,9 @@ describe('isSharedDailyAiField', () => {
     expect(isSharedDailyAiField('CCS Result')).toBe(false);
     expect(isSharedDailyAiField('% Sample 1')).toBe(false);
     expect(isSharedDailyAiField('%AI')).toBe(false);
+    expect(isSharedDailyAiField('PBZ Std 1 Peak area 1')).toBe(true);
+    expect(isSharedDailyAiField('PBZ Std 2 Internal std 2')).toBe(true);
+    expect(isSharedDailyAiField('PBZ Sample 1 Peak area 1')).toBe(false);
   });
 
 });
