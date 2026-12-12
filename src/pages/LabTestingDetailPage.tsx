@@ -2310,6 +2310,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                       onChange={onPbzChange}
                                       disabled={fieldDisabled}
                                       petitionId={String(petition._id ?? '')}
+                                      itemSeq={item.seq}
                                       density={aiDensity(srcValues, condCtx, 'paclobutrazol', densityEntries, hasSgParam)}
                                       analyst={user?.name}
                                       mobileIndex={calcSampleIndex[item.seq] ?? 0}

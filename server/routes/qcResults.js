@@ -302,6 +302,7 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
     const STD2 = "PBZ Std 2 wt/mg";
     const commonName = String(req.query.commonName || "").trim();
     const excludePetitionId = String(req.query.excludePetitionId || "").trim();
+    const excludeItemSeq = Number(req.query.excludeItemSeq);
     const filter = { $or: [{ [`values.${STD1}`]: { $nin: [null, ""] } }, { [`values.${STD2}`]: { $nin: [null, ""] } }] };
     if (mongoose.isValidObjectId(excludePetitionId)) filter.petitionId = { $ne: excludePetitionId };
     const StockUnit = require("../models/StockUnit");
@@ -315,8 +316,11 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
     const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
     const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
     const isFilter = { updatedAt: { $gte: dayStart }, $or: IS_KEYS.map((k) => ({ [`values.${k}`]: { $nin: [null, ""] } })) };
-    if (commonName) isFilter.commonName = commonName;
-    if (filter.petitionId) isFilter.petitionId = filter.petitionId;
+    // ผลเก่าบางรายการไม่มี commonName; รับไว้ด้วย แต่กันเฉพาะรายการปัจจุบัน ไม่กันทั้งใบคำขอ
+    if (commonName) isFilter.$and = [{ $or: [{ commonName }, { commonName: "" }, { commonName: { $exists: false } }] }];
+    if (mongoose.isValidObjectId(excludePetitionId) && Number.isFinite(excludeItemSeq)) {
+      isFilter.$nor = [{ petitionId: excludePetitionId, itemSeq: excludeItemSeq }];
+    }
     const isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values").limit(50).lean();
     // เลือกค่าล่าสุดของวันนี้แยกทีละช่อง
     const internalStd = {};
