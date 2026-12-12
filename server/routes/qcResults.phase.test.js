@@ -33,6 +33,7 @@ async function put(context, petition, phase, extraBody = {}) {
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
   await layer.route.stack[0].handle({
     body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, parameterName: 'กายภาพ', fieldLabel: 'สี', value: 'แดง', phase, ...extraBody },
+    currentUser: { name: 'QC จริง', email: 'qc@x', roles: ['qc-staff'], status: 'active' },
     headers: {}, ip: '10.0.0.5', get: () => undefined,
   }, res);
   return { res, writes, audits };
@@ -48,11 +49,11 @@ test('ค่าที่ระบบเติมให้เอง (ค่าป
   assert.notEqual(audits[0].actor, viewer.name);
 });
 
-test('ค่าที่คนกรอกเองยังบันทึกชื่อผู้บันทึกผลตามเดิม', async (context) => {
+test('ค่าที่คนกรอกเองบันทึกชื่อผู้ใช้จริง ไม่เชื่อชื่อจาก body', async (context) => {
   const tester = { name: 'ผู้ทดสอบ', email: 'tester@x' };
   const { writes } = await put(context, { currentPhase: 1 }, 1, { enteredBy: tester });
-  assert.deepEqual(writes[0].$set.enteredBy, tester);
-  assert.deepEqual(writes[0].$set.updatedBy, tester);
+  assert.deepEqual(writes[0].$set.enteredBy, { name: 'QC จริง', email: 'qc@x' });
+  assert.deepEqual(writes[0].$set.updatedBy, { name: 'QC จริง', email: 'qc@x' });
 });
 
 test('บันทึก Phase 2 ของใบหลักที่ยังอยู่ Phase 1 ไม่ได้ (409) และไม่เขียนผล', async (context) => {
@@ -100,6 +101,7 @@ test('ผลเดิมที่ยังไม่มีผู้บันท�
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
   await layer.route.stack[0].handle({
     body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, parameterName: 'กายภาพ', fieldLabel: 'สี', value: 'แดง', phase: 1, enteredBy: tester },
+    currentUser: { ...tester, roles: ['qc-staff'], status: 'active' },
     headers: {}, ip: '10.0.0.5', get: () => undefined,
   }, res);
   assert.equal(res.statusCode, 200, JSON.stringify(res.body));
@@ -117,6 +119,7 @@ test('สองคนแก้ช่องเดียวกันจากค�
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
   await layer.route.stack[0].handle({
     body: { petitionId, petitionNo: 'P-1', itemSeq: 1, parameterId, fieldLabel: 'สี', value: 'เขียว', expectedValue: 'ฟ้า', phase: 1 },
+    currentUser: { name: 'QC', email: 'qc@x', roles: ['qc-staff'], status: 'active' },
     headers: {}, ip: '10.0.0.5', get: () => undefined,
   }, res);
   assert.equal(res.statusCode, 409);
@@ -132,6 +135,6 @@ test('หน้าที่โหลดตอนช่องยังว่า�
   context.mock.method(QCTestResult, 'findOneAndUpdate', async () => { throw new Error('must not overwrite'); });
   const layer = qcResults.stack.find((entry) => entry.route?.path === '/' && entry.route.methods.put);
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-  await layer.route.stack[0].handle({ body: { petitionId, itemSeq: 1, parameterId, fieldLabel: 'สี', value: 'เขียว', expectedValue: null }, headers: {}, get: () => undefined }, res);
+  await layer.route.stack[0].handle({ body: { petitionId, itemSeq: 1, parameterId, fieldLabel: 'สี', value: 'เขียว', expectedValue: null }, currentUser: { name: 'QC', email: 'qc@x', roles: ['qc-staff'], status: 'active' }, headers: {}, get: () => undefined }, res);
   assert.equal(res.statusCode, 409);
 });

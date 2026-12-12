@@ -687,6 +687,27 @@ test('ERP enrichment keeps every Inventory Lot Description Batch and Product Dat
   assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.sourceItemSeq), [10000, 10000]);
 });
 
+test('ERP enrichment uses the date suffix from the matching NAV Inventory Batch only', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26090273', Line: 10000, ItemNo: 'FPH-RIFEN-1X12',
+    TradeName: 'ไรเฟิล - อ.ย.', CommonName: 'FIPRONIL 5% W/V SC (PUBLIC HEALTH)',
+    ShipmentDate: '2026-12-11', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [
+      { item_no: 'FPH-RIFEN-1X12', 'Lot Description': '26S-FPN5-GMP-028-181069', stock_qty: 10 },
+      { item_no: 'FPH-RIFEN-1X12', 'Lot Description': '26S-FPN5-GMP-029-211069', stock_qty: 10 },
+    ],
+    mfRows: [{ item_no: 'FPH-RIFEN-1X12', create_date: '2026-10-26' }],
+  }, [{
+    items: [{ itemNo: 'FPH-RIFEN-1X12', batchNo: '26S-FPN5-GMP-029', productionDate: '2026-11-09' }],
+  }]);
+
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => [sample.batchNo, sample.productionDate]), [
+    ['029', '2026-10-21'],
+  ]);
+});
+
 test('ERP enrichment uses the exact MF item formulation before pairing trade name with Batches', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MEDIFOS', Line: 10000, ItemNo: 'FC-MDFOS-15', TradeName: 'เมดิฟอส',

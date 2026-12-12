@@ -107,6 +107,9 @@ type ServerPrintOptions = {
   orientation?: "portrait" | "landscape";
 };
 
+// เก็บ source document ไว้จน physical printer spool เนื้อหาหลายหน้าเสร็จ
+export const LOCAL_PRINT_CLEANUP_DELAY_MS = 60_000;
+
 export function localPrintPageCss(docType: PrintDocType, paperSize?: PaperSize): string {
   const resolvedPaperSize = paperSize ?? getPrintDocType(docType)?.defaultPaper ?? "A4";
   if (resolvedPaperSize === "label-100x50") {
@@ -161,8 +164,10 @@ function openLocalPrintWindow(title: string, html: string, docType: PrintDocType
   iframe.style.opacity = "0";
   iframe.setAttribute("aria-hidden", "true");
 
+  let cleanupTimer: number | undefined;
   const cleanup = () => {
-    window.setTimeout(() => iframe.remove(), 500);
+    if (cleanupTimer !== undefined) return;
+    cleanupTimer = window.setTimeout(() => iframe.remove(), LOCAL_PRINT_CLEANUP_DELAY_MS);
   };
 
   // Chrome ยิง load สองครั้ง (ตอนแปะ iframe เปล่า และหลัง doc.close) — กันไม่ให้ print dialog เปิดซ้ำ
@@ -184,7 +189,7 @@ function openLocalPrintWindow(title: string, html: string, docType: PrintDocType
       window.setTimeout(() => {
         refitPrintBoxes(printWindow.document);
         printWindow.print();
-        window.setTimeout(cleanup, 60_000);
+        window.setTimeout(() => iframe.remove(), LOCAL_PRINT_CLEANUP_DELAY_MS);
       }, 50);
     });
   };

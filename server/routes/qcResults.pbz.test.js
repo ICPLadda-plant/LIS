@@ -5,7 +5,7 @@ const StockUnit = require('../models/StockUnit');
 const Petition = require('../models/Petition');
 const qcResults = require('./qcResults');
 
-test('PBZ ใช้ Peak area และ Internal std เฉพาะชื่อยาเดียวกันในวันนี้ รวมคำร้องเดียวกัน', async (context) => {
+test('PBZ ใช้ Peak area และ Internal std ล่าสุดวันนี้จากรายการอื่น รวมใบเดียวกันและเอกสารที่ไม่มี commonName', async (context) => {
   let weightFilter;
   let dailyFilter;
   const pid = '6b1b74bfc8bf7ef67a23759c';
@@ -20,18 +20,18 @@ test('PBZ ใช้ Peak area และ Internal std เฉพาะชื่อ
   ];
   context.mock.method(QCTestResult, 'find', (filter) => {
     dailyFilter = filter;
-    return { sort: () => ({ select: () => ({ limit: () => ({ lean: async () => docs }) }) }) };
+    return { sort: () => ({ select: () => ({ limit: () => ({ lean: async () => [] }) }) }) };
   });
   context.mock.method(Petition, 'find', () => ({ select: () => ({ lean: async () => [{ _id: pid, items: [{ seq: 2, commonName: 'PACLOBUTRAZOL 25% SC' }] }] }) }));
 
   const layer = qcResults.stack.find((entry) => entry.route?.path === '/paclobutrazol-std-weights');
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } };
-  await layer.route.stack[0].handle({ query: { commonName: 'PACLOBUTRAZOL 25% SC', excludePetitionId: pid } }, res);
+  await layer.route.stack[0].handle({ query: { commonName: 'PACLOBUTRAZOL 25% SC' } }, res);
 
   assert.equal(res.statusCode, 200);
   assert.equal(weightFilter.commonName, undefined, 'น้ำหนัก Std ยังใช้ค่าล่าสุดจนเปลี่ยนขวด');
-  assert.equal(dailyFilter.petitionId, undefined, 'ใบอื่นในคำร้องเดียวกันใช้ Std ร่วมกัน');
-  assert.deepEqual(res.body.internalStd, { 'PBZ Std 1 Peak area 1': '219.502' });
+  assert.equal(dailyFilter.commonName, 'PACLOBUTRAZOL 25% SC');
   assert.ok(dailyFilter.updatedAt.$gte instanceof Date);
   assert.ok(Date.now() - dailyFilter.updatedAt.$gte.getTime() < 24 * 3600 * 1000);
+  assert.equal(res.body.internalStd['PBZ Std 1 Peak area 1'], '3773-area');
 });

@@ -1,7 +1,17 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { serializeForPrint, collectDocumentCss, localPrintPageCss, PRINT_UNHIDE_CSS } from "./print";
+import {
+  serializeForPrint,
+  collectDocumentCss,
+  localPrintPageCss,
+  LOCAL_PRINT_CLEANUP_DELAY_MS,
+  PRINT_UNHIDE_CSS,
+} from "./print";
 
 describe("local print document", () => {
+  it("keeps the source document alive long enough for a physical print spool", () => {
+    expect(LOCAL_PRINT_CLEANUP_DELAY_MS).toBeGreaterThanOrEqual(60_000);
+  });
+
   // ก่อนแก้: index.css ซ่อน .bcr ตอนพิมพ์ ทำให้ได้กระดาษเปล่า
   it("keeps a .bcr report visible when the app's hide rule is also present", () => {
     const frame = document.createElement("iframe");

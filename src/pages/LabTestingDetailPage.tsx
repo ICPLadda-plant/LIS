@@ -34,6 +34,7 @@ import { useArrivalFlash } from '@/hooks/useArrivalFlash';
 import { normalizeRoles } from '@/lib/roles';
 import { isAssignedTo } from '@/lib/assignment';
 import { assignmentGroupKeysForUser, isItemAssignee, isPetitionAssignee, itemAssignees, itemSubstanceKeysForAssignee } from '@/lib/substanceAssignment';
+import { assignmentKeyCovers, buildSubstanceGroups } from '@/lib/labSubstanceGroups';
 import { labReceivedAt, labReceivedBy, labWorkReceived } from '@/lib/receiveStatus';
 import { isItemLabelPending } from '@/lib/labelReceipt';
 import { useConfirm } from '@/context/ConfirmDialog';
@@ -749,6 +750,12 @@ export default function LabTestingDetailPage() {
     [instrumentSources],
   );
   const groupMembership = useItemGroupMembership();
+  const resultGroupKey = (petition: Petition, item: PetitionItem) => {
+    const groups = buildSubstanceGroups(petition, new Map(), { labOnly: true }).filter((group) => group.items.some((candidate) => candidate.seq === item.seq));
+    if (isFullAccess) return groups[0]?.groupKey;
+    const mine = assignmentGroupKeysForUser(petition, user);
+    return mine.find((key) => groups.some((group) => assignmentKeyCovers(key, group.groupKey)));
+  };
   const idsFor = (it: Parameters<typeof itemGroupKey>[0]) =>
     groupMembership.get(itemGroupKey(it)) ?? [];
   const [paramsLoaded, setParamsLoaded] = useState(false);
@@ -1028,6 +1035,7 @@ export default function LabTestingDetailPage() {
             petitionNo: petition.petitionNo,
             itemSeq: write.item.seq,
             sampleRoundId: sampleRoundIdFor(petition, 'lab', write.item.seq),
+            groupKey: resultGroupKey(petition, write.item),
             sampleId: write.item.sampleId,
             sampleName: write.item.sampleName,
             parameterId: param._id!,
@@ -1097,6 +1105,7 @@ export default function LabTestingDetailPage() {
             petitionNo: petition.petitionNo,
             itemSeq: item.seq,
             sampleRoundId: sampleRoundIdFor(petition, 'lab', item.seq),
+            groupKey: resultGroupKey(petition, item),
             sampleId: item.sampleId,
             sampleName: item.sampleName,
             parameterId: param._id!,
@@ -1136,6 +1145,7 @@ export default function LabTestingDetailPage() {
             petitionNo: petition.petitionNo,
             itemSeq: item.seq,
             sampleRoundId: sampleRoundIdFor(petition, 'lab', item.seq),
+            groupKey: resultGroupKey(petition, item),
             sampleId: item.sampleId,
             sampleName: item.sampleName,
             parameterId: param._id!,
@@ -1204,7 +1214,7 @@ export default function LabTestingDetailPage() {
   });
   const userRoles = normalizeRoles(user);
   const isFullAccess = userRoles.some((r) => FULL_ACCESS_ROLES.has(r));
-  const canEditAllItems = userRoles.includes('admin');
+  const canEditAllItems = isFullAccess;
   const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
   const calculationFieldPages = buildLabCalculationPages(
     petition,
@@ -1636,6 +1646,7 @@ export default function LabTestingDetailPage() {
       commonName: item.commonName,
       parameterId: param._id!,
       parameterName: param.name,
+      groupKey: resultGroupKey(petition, item),
       remark,
       enteredBy: { name: user?.name ?? 'Unknown', email: user?.email ?? '' },
     });
@@ -2314,6 +2325,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                       onChange={onPbzChange}
                                       disabled={fieldDisabled}
                                       petitionId={String(petition._id ?? '')}
+                                      itemSeq={item.seq}
                                       density={aiDensity(srcValues, condCtx, 'paclobutrazol', densityEntries, hasSgParam)}
                                       analyst={user?.name}
                                       mobileIndex={calcSampleIndex[item.seq] ?? 0}

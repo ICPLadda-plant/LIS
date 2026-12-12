@@ -923,6 +923,7 @@ export const api = {
     }),
   saveQCEntries: (data: {
     sampleRoundId?: string;
+    groupKey?: string;
     petitionId: string; petitionNo?: string; itemSeq: number; sampleId?: string;
     sampleName?: string; commonName?: string; parameterId: string; parameterName?: string;
     entries: Record<string, unknown>[]; enteredBy: { name: string; email: string };
@@ -934,6 +935,7 @@ export const api = {
     }),
   // หมายเหตุต่อ parameter ต่อตัวอย่าง (QC และ Lab) — เก็บที่ QCTestResult.remark
   saveQCResultRemark: (data: {
+    groupKey?: string;
     petitionId: string; petitionNo?: string; itemSeq: number; sampleId?: string;
     sampleName?: string; commonName?: string; parameterId: string; parameterName?: string;
     remark: string; enteredBy: { name: string; email: string };
@@ -964,8 +966,8 @@ export const api = {
     const qs = new URLSearchParams({ commonName, parameterId, excludePetitionId }).toString();
     return request<{ petitionNo?: string; enteredAt?: string; values?: Record<string, unknown> }>(`/qc-results/last-values?${qs}`);
   },
-  getPaclobutrazolStdWeights: (excludePetitionId: string, commonName: string) => {
-    const qs = new URLSearchParams({ excludePetitionId, commonName }).toString();
+  getPaclobutrazolStdWeights: (excludePetitionId: string, excludeItemSeq: number, commonName: string) => {
+    const qs = new URLSearchParams({ excludePetitionId, excludeItemSeq: String(excludeItemSeq), commonName }).toString();
     return request<{ std1?: string; std2?: string; stdPct?: string; petitionNo?: string; enteredAt?: string; internalStd?: Record<string, string> }>(`/qc-results/paclobutrazol-std-weights?${qs}`);
   },
   getDailyCalibration: () =>

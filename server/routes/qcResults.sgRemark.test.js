@@ -11,10 +11,10 @@ const petitionId = '507f1f77bcf86cd799439011';
 const sgParameterId = '507f1f77bcf86cd799439012';
 const waterItem = { seq: 1, sampleName: 'ไซเปอร์', commonName: 'CYPERMETHRIN 25% W/V EC', batchNo: '26S-CYP-001', sendToLab: true, sendToQc: true };
 
-function call(path, method, body, email = 'qc@icpladda.com') {
+function call(path, method, body, email = 'qc@icpladda.com', currentUser) {
   const layer = qcResults.stack.find((entry) => entry.route?.path === path && entry.route.methods[method]);
   const res = { statusCode: 200, status(code) { this.statusCode = code; return this; }, json(payload) { this.body = payload; return this; } };
-  return layer.route.stack[0].handle({ body, headers: {}, ip: '10.0.0.5', get: (name) => (name === 'X-LIS-User' ? email : undefined) }, res).then(() => res);
+  return layer.route.stack[0].handle({ body, headers: {}, ip: '10.0.0.5', currentUser: currentUser ?? (email ? { name: 'QC รายวัน', email, roles: ['qc-staff'], status: 'active' } : undefined), get: (name) => (name === 'X-LIS-User' ? email : undefined) }, res).then(() => res);
 }
 
 function mockSgConfirm(context, { entry, entryBySeq, roles = ['qc-staff'], items = [{ ...waterItem }] }) {
@@ -57,7 +57,7 @@ test('QC ยืนยันค่า ถพ. แล้วบันทึกต�
 
 test('ผู้ใช้ที่ไม่ใช่ QC ยืนยันค่า ถพ. ไม่ได้', async (context) => {
   mockSgConfirm(context, { entry: { 'ค่าถพ.': 1.052, 'อุณหภูมิ': 30 }, roles: ['lab-analyze'] });
-  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 });
+  const res = await call('/sg-confirm', 'post', { petitionId, itemSeq: 1 }, 'lab@x', { name: 'Lab', roles: ['lab-analyze'], status: 'active' });
   assert.equal(res.statusCode, 403, JSON.stringify(res.body));
 });
 

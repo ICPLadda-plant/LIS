@@ -6,6 +6,9 @@ const DISPLAY_NAME_MAP: ReadonlyArray<readonly [string, string]> = [
   ["2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR", "ANILOFOS 1.5% + 2,4-D-BUTYL 3.76% GR"],
 ];
 
+// 2,4-D-BUTYL + BUTACHLOR: สลับให้ BUTACHLOR ขึ้นก่อนทุก % (ตัวเลขใน % คงเดิม)
+const BUTACHLOR_SWAP = /2,4-D-BUTYL\s*([\d.]+\s*%)\s*\+\s*BUTACHLOR\s*([\d.]+\s*%)/i;
+
 function matchKey(value: string): string {
   return value.toUpperCase().replace(/\s+/g, "");
 }
@@ -22,5 +25,5 @@ export function displayDrugName<T extends string | null | undefined>(name: T): T
     const pattern = new RegExp(raw.trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s*"), "i");
     out = out.replace(pattern, display);
   }
-  return out as T;
+  return out.replace(BUTACHLOR_SWAP, "BUTACHLOR $2 + 2,4-D-BUTYL $1") as T;
 }
