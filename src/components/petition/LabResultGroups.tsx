@@ -69,9 +69,7 @@ function ResultTile({ row, plain }: { row: ApprovalFieldRow; plain?: boolean }) 
           {([["เกณฑ์กรม", row.aiCriteria.dept, row.aiCriteria.deptPass, "text-destructive"], ["เกณฑ์ QC", row.aiCriteria.qc, row.aiCriteria.qcPass, "text-orange-600 dark:text-orange-400"]] as const).map(([name, range, ok, failCls]) => range && (
             <p key={name} className="flex flex-wrap justify-between gap-x-2">
               <span className="text-muted-foreground">{name} {range}{row.unit ? ` ${row.unit}` : ""}</span>
-              {ok !== undefined && (name === "เกณฑ์ QC" && row.aiCriteria?.qcOver
-                ? <span className="font-medium text-green-700 dark:text-green-300">เกินเกณฑ์ QC</span>
-                : <span className={cn("font-medium", ok ? "text-green-700 dark:text-green-300" : failCls)}>{ok ? "ผ่าน" : "ไม่ผ่าน"}</span>)}
+              {ok !== undefined && <span className={cn("font-medium", ok ? "text-green-700 dark:text-green-300" : name === "เกณฑ์ QC" && row.aiCriteria?.deptPass !== false ? failCls : "text-destructive")}>{ok ? "ผ่าน" : name === "เกณฑ์ QC" && row.aiCriteria?.deptPass !== false ? "ต่ำกว่าเกณฑ์ QC" : "ไม่ผ่าน"}</span>}
             </p>
           ))}
           {row.statusText && <p className="font-medium text-orange-600 dark:text-orange-400">{row.statusText}</p>}
@@ -183,6 +181,8 @@ const keyRank = (label: string) => {
   return i < 0 ? KEY_ORDER.length : i;
 };
 const R_MIN = 0.995;
+// ตัวเลขแสดงผลหน้าอนุมัติ — ตัดสินผลจากค่าดิบเสมอ
+const fx = (v: string, d: number) => (v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v).toFixed(d) : v);
 // เกณฑ์ใบคำนวณ: Area %RSD ≤ 2, % Sample %RSD ≤ 5, |% Difference| ≤ CCS_DIFFERENCE_LIMIT
 const MAX_CHECKS: [RegExp, number, boolean?][] = [
   [/^Area %RSD/i, 2],
@@ -210,18 +210,19 @@ function withChecks(rows: ApprovalFieldRow[], single = false): ApprovalFieldRow[
   return rows.filter((r) => r !== lo && r !== hi && !(/^อุณหภูมิ/.test(r.label) && !r.abnormal)).map((r) => {
     const n = Number(r.value);
     if (/^ค่าถพ/.test(r.label) && r.value && Number.isFinite(n)) return { ...r, value: n.toFixed(3) };
-    if (/^ค่า Correlation/.test(r.label) && r.value) return { ...r, standardText: `≥ ${R_MIN}`, abnormal: !(n >= R_MIN) };
+    if (/^ค่า Correlation/.test(r.label) && r.value) return { ...r, value: fx(r.value, 5), standardText: `≥ ${R_MIN}`, abnormal: !(n >= R_MIN) };
     if (/^Control Sample/.test(r.label) && lo && hi) {
-      return { ...r, standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
+      return { ...r, value: fx(r.value, 2), standardText: `${lo.value} – ${hi.value}`, abnormal: r.value !== "" && !(n >= Number(lo.value) && n <= Number(hi.value)) };
     }
     if (/^CCS Result/.test(r.label)) {
       const abnormal = r.abnormal || (!!r.value && !/^pass$/i.test(r.value.trim()));
       // แสดงตัวเลข % Difference แทนคำ Pass/Fail — ป้ายผ่าน/ไม่ผ่านบอกผลอยู่แล้ว
-      return diff?.value ? { ...r, value: `${diff.value}%`, standardText: `≤ ±${CCS_DIFFERENCE_LIMIT}%`, abnormal } : { ...r, abnormal };
+      return diff?.value ? { ...r, value: `${fx(diff.value, 2)}%`, standardText: `≤ ±${CCS_DIFFERENCE_LIMIT}%`, abnormal } : { ...r, abnormal };
     }
     const max = MAX_CHECKS.find(([re]) => re.test(r.label));
     if (max && r.value && Number.isFinite(n) && !r.standardText) {
-      return { ...r, standardText: `≤ ${max[1]}`, abnormal: r.abnormal || (max[2] ? Math.abs(n) : n) > max[1] };
+      const value = /%RSD/i.test(r.label) ? fx(r.value, 2) : r.value;
+      return { ...r, value, standardText: `≤ ${max[1]}`, abnormal: r.abnormal || (max[2] ? Math.abs(n) : n) > max[1] };
     }
     return r;
   });

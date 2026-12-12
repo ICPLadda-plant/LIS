@@ -16,6 +16,12 @@ export type CcsCalculationResult = {
 export const CCS_DIFFERENCE_LIMIT = 10;
 export const STANDARD_NO_LABEL = 'เลขที่ Standard';
 export const CORRELATION_LABEL = 'ค่า Correlation coefficient ( r ) ที่ได้';
+// r: พิมพ์ตัวเลขล้วน → ใส่ . หลังหลักแรกให้เอง (099999 → 0.99999); done=true ตอนออกจากช่อง → เติมให้ครบ 5 ตำแหน่ง (1 → 1.00000)
+export const formatCorrelationInput = (raw: string, done = false) => {
+  const v = /^\d{2,}$/.test(raw.trim()) ? raw.trim()[0] + '.' + raw.trim().slice(1) : raw;
+  const n = Number(v);
+  return done && v.trim() !== '' && Number.isFinite(n) ? n.toFixed(5) : v;
+};
 export const MID_LEVEL_STANDARD_LABEL = 'Mid-level Standard Conc. (mg/mL)';
 export const CCS_CONC_LABEL = 'CCS Conc. (mg/mL)';
 export const CCS_DIFFERENCE_LABEL = '% Difference';
@@ -115,7 +121,8 @@ export function calculateAi(values: Record<string, unknown>, density: number | n
   }
   const own = valuesForSubstance(values, substance);
   const areas = numberValues(own, /area\s*inj\.?\s*[1-3]/i);
-  const samples = numberValues(own, /%?\s*sample\s*[1-3]/i);
+  // % Sample = 0 ถือว่ายังไม่ได้กรอก (ค่าจริงของตัวอย่างไม่เป็น 0) จึงไม่นับเป็นตัวหาร
+  const samples = numberValues(own, /%?\s*sample\s*[1-3]/i).filter((value) => value !== 0);
   const areaAverage = average(areas);
   const sampleAverage = average(samples);
   const safeDensity = density != null && Number.isFinite(Number(density)) && Number(density) > 0 ? Number(density) : null;
@@ -174,7 +181,9 @@ const SHARED_DAILY_AI_LABELS = new Set([
 ].map((label) => label.toLowerCase()));
 
 export function isSharedDailyAiField(label: string) {
-  return SHARED_DAILY_AI_LABELS.has(label.split('::', 1)[0].trim().toLowerCase());
+  const key = label.split('::', 1)[0].trim();
+  // ตาราง Std ของ PACLOBUTRAZOL ใช้ร่วมกันในวันเดียวกัน (แถว Sample เป็นค่ารายตัวอย่าง)
+  return SHARED_DAILY_AI_LABELS.has(key.toLowerCase()) || /^PBZ (Std [12] .+|%Std|Dilution Std)$/.test(key);
 }
 
 export function isControlSampleLabel(label: string) {
@@ -185,7 +194,7 @@ export function isControlSampleLabel(label: string) {
 const CONTROL_RANGES: Record<string, [string, string]> = {
   acetochlor: ['49.51', '52.60'], ametryn: ['42.58', '46.27'], anilofos: ['30.41', '33.33'],
   bifenthrin: ['10.89', '11.34'], bromadiolone: ['0.24692', '0.27363'], butachlor: ['53.71', '60.90'],
-  cartaphcl: ['3.62', '4.51'], cartaphydrochloride: ['3.62', '4.51'], cypermethrin: ['10.81', '13.09'], fenobucarb: ['49.51', '52.60'],
+  cartap: ['3.62', '4.51'], cartaphcl: ['3.62', '4.51'], cartaphydrochloride: ['3.62', '4.51'], cypermethrin: ['10.81', '13.09'], fenobucarb: ['49.51', '52.60'],
   fipronil: ['4.68', '5.08'], glufosinateammonium: ['14.32', '14.82'], glyphosate: ['28.92', '32.39'],
   omethoate: ['46.46', '50.85'], oxadiazon: ['25.60', '27.53'], propanil: ['34.10', '35.83'],
 };

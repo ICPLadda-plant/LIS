@@ -315,6 +315,7 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
     const IS_KEYS = ["Std 1", "Std 2"].flatMap((row) => ["Peak area 1", "Internal std 1", "Peak area 2", "Internal std 2"].map((col) => `PBZ ${row} ${col}`));
     const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
     const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
+    // รวมคำร้องเดียวกันด้วย (ใบนำส่งคนละใบในคำร้องเดียวกันใช้ Std วันเดียวกัน)
     const isFilter = { updatedAt: { $gte: dayStart }, $or: IS_KEYS.map((k) => ({ [`values.${k}`]: { $nin: [null, ""] } })) };
     // ผลเก่าบางรายการไม่มี commonName; รับไว้ด้วย แต่กันเฉพาะรายการปัจจุบัน ไม่กันทั้งใบคำขอ
     if (commonName) isFilter.$and = [{ $or: [{ commonName }, { commonName: "" }, { commonName: { $exists: false } }] }];
@@ -322,6 +323,14 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
       isFilter.$nor = [{ petitionId: excludePetitionId, itemSeq: excludeItemSeq }];
     }
     const isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values").limit(50).lean();
+    let isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values commonName petitionId itemSeq").limit(50).lean();
+    if (commonName) {
+      // ผลฝั่ง Lab มักไม่ได้บันทึก commonName → ดึงจากรายการในคำร้องแทน
+      const ids = [...new Set(isDocs.filter((d) => !d.commonName && d.petitionId).map((d) => String(d.petitionId)))].filter((id) => mongoose.isValidObjectId(id));
+      const petitions = ids.length ? await Petition.find({ _id: { $in: ids } }).select("items.seq items.commonName").lean() : [];
+      const names = new Map(petitions.flatMap((p) => (p.items || []).map((i) => [`${p._id}:${i.seq}`, i.commonName])));
+      isDocs = isDocs.filter((d) => (d.commonName || names.get(`${d.petitionId}:${d.itemSeq}`)) === commonName);
+    }
     // เลือกค่าล่าสุดของวันนี้แยกทีละช่อง
     const internalStd = {};
     for (const k of IS_KEYS) {
