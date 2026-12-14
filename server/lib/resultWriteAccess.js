@@ -19,7 +19,8 @@ function itemAssignmentEntries(petition, item) {
 
 function isValidLabResultGroup(petition, item, groupKey) {
   const entries = itemAssignmentEntries(petition, item);
-  if (!entries.length) return !groupKey;
+  // มอบหมายแบบเก่า (assignedTo ทั้งคำร้อง) ไม่มีกลุ่มให้เทียบ — หน้าเว็บอาจส่ง groupKey มาด้วย ไม่ต้องปฏิเสธ
+  if (!entries.length) return true;
   if (!groupKey) return false;
   return entries.some((entry) => entry.groupKey === groupKey);
 }
