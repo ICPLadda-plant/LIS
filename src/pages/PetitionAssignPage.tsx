@@ -496,7 +496,7 @@ export default function PetitionAssignPage() {
           open={scanOpen}
           initialCode={scanCode}
           pendingPetitions={awaitingReceive}
-          editSampleNumbers={canManage}
+          editSampleNumbers={canManage && !scanCode}
           onClose={() => { setScanOpen(false); setScanCode(undefined); }}
           onAccepted={() => {
             setScanOpen(false);
