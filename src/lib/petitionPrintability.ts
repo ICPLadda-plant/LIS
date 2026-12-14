@@ -6,9 +6,15 @@ type PrintabilityInput = {
   labReceivedBy?: string;
   labCompletedAt?: string | null;
   labApprovedAt?: string | null;
+  labCompletedSlips?: { approvedAt?: string }[];
 };
 
 const received = (name?: string) => !!name?.trim();
+
+/** ออกผลทั้งคำร้อง หรือออกผลแล้วอย่างน้อยหนึ่งใบ L (เช่น L281 ออกก่อน L282) */
+export function labApprovedAny(petition: Pick<PrintabilityInput, 'labApprovedAt' | 'labCompletedSlips'>): boolean {
+  return !!petition.labApprovedAt || (petition.labCompletedSlips ?? []).some((slip) => !!slip.approvedAt);
+}
 
 /**
  * ฉลากตัวอย่างติดที่ขวดก่อนส่งของให้ QC — พอ QC หรือ Lab รับตัวอย่างเข้าระบบแล้ว
@@ -28,6 +34,6 @@ export function canPrintPreReport(petition: PrintabilityInput): boolean {
  * ถ้า Lab แค่ออกผล (ยังไม่อนุมัติ) ต้องรอ Final Result ก่อน
  */
 export function canPrintLabResult(petition: PrintabilityInput): boolean {
-  if (petition.labApprovedAt) return true;
+  if (labApprovedAny(petition)) return true;
   return petition.status === 'approved' && !!petition.labCompletedAt;
 }

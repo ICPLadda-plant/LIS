@@ -15,7 +15,7 @@ import { buildLabResultReportPages, type LabReportSiblingSource } from "@/lib/la
 import { buildLabCalculationPages } from "@/lib/labCalculation";
 import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecificGravity";
 import { labReportPagesWithResults } from "@/lib/labReport";
-import { canPrintLabResult } from "@/lib/petitionPrintability";
+import { canPrintLabResult, labApprovedAny } from "@/lib/petitionPrintability";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import { itemSubmissionNoText } from "@/lib/petitionSampler";
 import LabResultGroups from "@/components/petition/LabResultGroups";
@@ -141,7 +141,7 @@ export default function LabResultDetailPage() {
   // พิมพ์ได้ทันทีที่ Lab ออกผล ไม่ต้องรอ QC อนุมัติ
   // QC ยังไม่ยืนยันค่า ถพ. → ยังพิมพ์ใบคำนวณไม่ได้
   const sgPendingText = labSgPendingMessage(labSgPendingItems(petition));
-  const calcPrintable = Boolean(petition && (petition.labCompletedAt || petition.labApprovedAt) && calcPages.length > 0 && !sgPendingText);
+  const calcPrintable = Boolean(petition && (petition.labCompletedAt || labApprovedAny(petition)) && calcPages.length > 0 && !sgPendingText);
   const hasPbz = calcPages.some(isPaclobutrazolPage);
 
   // รวมเอกสารพิมพ์ทั้งหมดไว้ในปุ่มเดียว ผู้ใช้เลือกจากชื่อและคำอธิบาย แทนการไล่อ่านหลายปุ่ม

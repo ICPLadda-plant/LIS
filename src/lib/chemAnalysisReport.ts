@@ -2,6 +2,7 @@ import type { Petition, PetitionItem, PetitionItemApproval, QCTestResult } from 
 import type { LabReportPage, LabReportRow } from "@/lib/labReport";
 import { buddhistDate } from "@/lib/labReport";
 import { itemRequiresSide } from "@/lib/itemApprovals";
+import { labApprovedAny } from "@/lib/petitionPrintability";
 import { mediaUrlsFromText } from "@/lib/mediaUrls";
 import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
 import { isSgValueKey } from "@/lib/densitySync";
@@ -118,7 +119,7 @@ export function qcSpecificGravity(results: QCTestResult[], seq: number): string 
  * ส่วนของ QC ในใบจะเติมตามผลที่ QC ตัดสินแล้วเท่านั้น (รายการที่ยังรอตัดสินเว้นว่าง) และต้องมีรายการที่ส่ง Lab
  */
 export function canPrintChemAnalysisReport(petition: Petition): boolean {
-  if (petition.status !== "approved" && !petition.labApprovedAt) return false;
+  if (petition.status !== "approved" && !labApprovedAny(petition)) return false;
   return (petition.items ?? []).some((item) => itemRequiresSide(petition, item, "lab"));
 }
 
