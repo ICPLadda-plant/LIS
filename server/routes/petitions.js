@@ -493,7 +493,11 @@ router.get('/', async (req, res) => {
       q.status = { $nin: ['approved', 'rejected'] };
     }
     if (req.query.labApproved === 'true') {
-      q.labApprovedAt = { $ne: null };
+      // ออกผลทั้งคำร้อง หรือออกผลบางใบ L แล้ว (เช่น L281 ออกก่อน L282)
+      (q.$and = q.$and || []).push({ $or: [
+        { labApprovedAt: { $ne: null } },
+        { labCompletedSlips: { $elemMatch: { approvedAt: { $ne: null } } } },
+      ] });
     }
     // งาน Re-check ที่หัวหน้า Lab ยังไม่ออกผลรอบใหม่ — บอร์ด Assign ใช้เปลี่ยนผู้รับงาน
     // (mirror ของ isLabRecheckPending ฝั่ง FE)
