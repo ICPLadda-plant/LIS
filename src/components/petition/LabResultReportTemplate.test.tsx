@@ -33,8 +33,9 @@ const page: LabReportPage = {
 };
 
 describe("LabResultReportTemplate", () => {
-  it("allows the results flex area to shrink so the footer stays on the page", () => {
-    expect(LAB_REPORT_CSS).toContain(".lr-page > .lr-results { flex: 1; min-height: 0; }");
+  it("locks the page to one A4 sheet and fits overflowing content into it", () => {
+    expect(LAB_REPORT_CSS).toContain("height: 283mm;");
+    expect(LAB_REPORT_CSS).toContain(".lr-fit { flex: 1; min-height: 0; overflow: hidden; }");
   });
 
   it("keeps signatures, notes and footer inside the printable page width", () => {
