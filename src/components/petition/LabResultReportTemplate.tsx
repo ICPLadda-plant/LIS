@@ -325,10 +325,11 @@ function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accr
       <table className="lr-tbl lr-results lr-nt">
         <thead>
           <tr>
-            <th style={{ width: "32%" }}>รายการทดสอบ</th>
-            <th style={{ width: "22%" }}>ผลการทดสอบ</th>
-            <th style={{ width: "24%" }}>เกณฑ์กำหนด</th>
-            <th style={{ width: "22%" }}>วิธีทดสอบ</th>
+            {/* ฟอร์มนี้มีผู้ลงนาม 3 คน: ขยายช่องวิธีทดสอบให้ข้อความอ้างอิงยาวตัดบรรทัดน้อยลง กันท้ายฟอร์มล้นไปหน้า 2 */}
+            <th style={{ width: "26%" }}>รายการทดสอบ</th>
+            <th style={{ width: "18%" }}>ผลการทดสอบ</th>
+            <th style={{ width: "18%" }}>เกณฑ์กำหนด</th>
+            <th style={{ width: "38%" }}>วิธีทดสอบ</th>
           </tr>
         </thead>
         <tbody>
