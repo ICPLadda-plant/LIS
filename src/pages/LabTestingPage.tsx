@@ -259,7 +259,8 @@ export default function LabTestingPage() {
   const newestFirst = (a: SendDayPetition, b: SendDayPetition) =>
     (b.sendDayKey ?? petitionSendDayKey(b) ?? '').localeCompare(a.sendDayKey ?? petitionSendDayKey(a) ?? '')
     || String(b.createdAt ?? '').localeCompare(String(a.createdAt ?? ''));
-  const scopedPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])]
+  // admin โหลด 2 ชุดซ้อนกัน: ตัด _id ซ้ำ กัน card ซ้ำ
+  const scopedPetitions: SendDayPetition[] = prioritizeUrgentPetitions([...new Map([...(isAdmin ? adminOnlyData?.items ?? [] : []), ...(data?.items ?? [])].map((p) => [p._id, p])).values()]
     .flatMap(splitPetitionBySendDayAndLabLabel)
     .filter((p) => !isCardLabApproved(p))
     .filter((p) => p.status !== 'deliveringQC' || labWorkReceived(p))
