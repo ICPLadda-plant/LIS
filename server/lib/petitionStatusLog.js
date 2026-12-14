@@ -33,6 +33,7 @@ function hasFilledValue(values) {
 // productType / subCategory / itemGroup / simple-method dimensions that the
 // frontend matchParametersForItem uses).
 function qcParamAppliesToItem(param, item) {
+  if (String(param.name ?? '').trim() === 'ช่วง Control') return false; // ค่าตั้งค่าช่วง Control ไม่ใช่งานตรวจ
   const commonName = String(item.commonName ?? '').trim().toUpperCase();
   if (commonName && (param.excludeCommonNames ?? []).some((c) => String(c).trim().toUpperCase() === commonName)) {
     return false;

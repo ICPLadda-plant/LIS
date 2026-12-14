@@ -48,7 +48,7 @@ import { TimerField } from '@/components/lis/TimerField';
 import { PhaseBanner } from '@/components/lis/PhaseBanner';
 import { ReferenceFieldDisplay } from '@/components/lis/ReferenceFieldDisplay';
 import { getPetitionCategory, itemGroupKey, matchParametersForItem, visibleEnumOptions } from '@/lib/petitionTestItems';
-import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
+import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS, CONTROL_RANGE_PARAMETER_NAME, setControlRangesFromParameters } from '@/lib/aiCalculation';
 import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, isAiSetFieldLabel, stripAiSubstanceSuffix } from '@/lib/aiSubstanceFields';
 import { PBZ_ROWS, isPaclobutrazolItem } from '@/lib/paclobutrazolFields';
 import { PaclobutrazolGrid } from '@/components/petition/PaclobutrazolGrid';
@@ -787,8 +787,9 @@ export default function LabTestingDetailPage() {
   useEffect(() => {
     api.getParameters()
       .then((all) => {
+        setControlRangesFromParameters(all);
         const labParams = all.filter(
-          (p) => p.scope === 'lab' || (p.scope === 'qc' && p.shareWithLab === true),
+          (p) => p.name?.trim() !== CONTROL_RANGE_PARAMETER_NAME && (p.scope === 'lab' || (p.scope === 'qc' && p.shareWithLab === true)),
         );
         setAllParameters(labParams);
         setPhaseTriggerParameters(all.filter((p) => p.hasPhases));

@@ -224,8 +224,24 @@ export function substanceNameKey(substance: string, commonName = ''): string {
 
 export function controlRangeFor(name: string): [string, string] | undefined {
   const key = drugNameKey(name);
+  const custom = customControlRanges[key] ?? (key.startsWith('glyphosate') ? customControlRanges.glyphosate : undefined);
+  if (custom) return custom;
   // glyphosate ทุกชนิด (IPA/AM/potassium) ใช้ช่วง Control เดียวกัน
   return CONTROL_RANGES[key] ?? (key.startsWith('glyphosate') ? CONTROL_RANGES.glyphosate : undefined);
+}
+
+/** ชื่อ parameter สงวน: ตั้งช่วง Control ต่อสารในหน้าตั้งค่า (substanceMode, between) — ไม่แสดงเป็นงานตรวจ */
+export const CONTROL_RANGE_PARAMETER_NAME = 'ช่วง Control';
+let customControlRanges: Record<string, [string, string]> = {};
+
+// ponytail: state ระดับ module, โหลดครั้งเดียวจากหน้า Lab; ย้ายเป็น context ถ้ามีหลายหน้าที่ใช้
+export function setControlRangesFromParameters(params: { name?: string; valueFields?: { substanceStandards?: { substance?: string; value?: number | null; value2?: number | null }[] }[] }[]): void {
+  const next: Record<string, [string, string]> = {};
+  const param = params.find((p) => p.name?.trim() === CONTROL_RANGE_PARAMETER_NAME);
+  for (const s of param?.valueFields?.flatMap((f) => f.substanceStandards ?? []) ?? []) {
+    if (s.substance && s.value != null && s.value2 != null) next[drugNameKey(s.substance)] = [String(s.value), String(s.value2)];
+  }
+  customControlRanges = next;
 }
 
 export function calculatedAiFieldKind(label: string): keyof AiCalculationResult | null {
