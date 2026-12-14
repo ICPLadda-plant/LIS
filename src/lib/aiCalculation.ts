@@ -223,7 +223,9 @@ export function substanceNameKey(substance: string, commonName = ''): string {
 }
 
 export function controlRangeFor(name: string): [string, string] | undefined {
-  return CONTROL_RANGES[drugNameKey(name)];
+  const key = drugNameKey(name);
+  // glyphosate ทุกชนิด (IPA/AM/potassium) ใช้ช่วง Control เดียวกัน
+  return CONTROL_RANGES[key] ?? (key.startsWith('glyphosate') ? CONTROL_RANGES.glyphosate : undefined);
 }
 
 export function calculatedAiFieldKind(label: string): keyof AiCalculationResult | null {

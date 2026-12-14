@@ -139,6 +139,10 @@ describe('drugNameKey', () => {
 });
 
 describe('GLYPHOSATE %W/V factor', () => {
+  it('control range covers every glyphosate name', () => {
+    expect(controlRangeFor('GLYPHOSATE ISOPROPYLAMMONIUM 48% W/V SL (IPA)')).toEqual(['28.92', '32.39']);
+    expect(controlRangeFor('GLYPHOSATE IPA 48% SL')).toEqual(['28.92', '32.39']);
+  });
   const values = { '% Sample 1': 30, '% Sample 2': 30, '% Sample 3': 30 };
   it('multiplies by 1.3496 for glyphosate IPA (avg 30, ถพ. 1.2 → 48.59)', () => {
     expect(GLYPHOSATE_FACTOR).toBe(1.3496);
