@@ -3,7 +3,6 @@ import LAB_ACCREDITATION_URL from "@/assets/lab-accreditation-testing-0341.jpeg"
 import type { LabReportPage } from "@/lib/labReport";
 import { isLabTestReportCommonName } from "@/lib/coaReport";
 import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
-import FitToBox from "@/components/petition/FitToBox";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
@@ -28,11 +27,9 @@ export function isAcetochlor50Page(page: LabReportPage): boolean {
 
 export const LAB_REPORT_CSS = `
 .lr-root, .lr-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
-/* 283mm = A4 297mm ลบขอบกระดาษ default ของ print dialog (~6.35mm x2); ความสูงตายตัว + FitToBox ย่อเนื้อหาที่ยาวเกินให้จบใน 1 หน้า */
-.lr-page { width: 210mm; max-width: 100%; height: 283mm; padding: 10mm 12mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
-.lr-fit { flex: 1; min-height: 0; overflow: hidden; }
-.lr-fit-col { display: flex; flex-direction: column; }
-.lr-fit-col > .lr-results { flex: 1; }
+/* ponytail: 283mm = A4 297mm ลบขอบกระดาษ default ของ print dialog (~6.35mm x2) กันล้นไปหน้า 2; ถ้าเนื้อหายาวเกินยังล้นได้ */
+.lr-page { width: 210mm; max-width: 100%; min-height: 283mm; padding: 10mm 12mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
+.lr-page > .lr-results { flex: 1; min-height: 0; }
 .lr-results thead tr { height: 1px; }
 .lr-dates { border: 0.8pt solid #000; }
 .lr-tbl.lr-dates td { border: 0; padding-top: 1.2mm; padding-bottom: 1.2mm; }
@@ -107,7 +104,6 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
       <style>{LAB_REPORT_CSS}</style>
       {pages.map((page, i) => isAcetochlor50Page(page) ? <AccreditedPage page={page} accredited={!isLabTestReportPage(page)} key={i} /> : (
         <section className="lr-page" key={i}>
-          <FitToBox className="lr-fit" contentClassName="lr-fit-col">
           {/* Header */}
           <table className="lr-tbl">
             <tbody className="lr-header">
@@ -234,7 +230,6 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
             <span>F-CHM-01-03 Rev 00 16/01/69</span>
             <span className="lr-foot-c">End of Report</span>
           </div>
-          </FitToBox>
         </section>
       ))}
     </div>
@@ -244,7 +239,6 @@ export default function LabResultReportTemplate({ pages }: { pages: LabReportPag
 function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accredited?: boolean }) {
   return (
     <section className="lr-page lr-page-fm">
-      <FitToBox className="lr-fit" contentClassName="lr-fit-col">
       {/* Header */}
       <table className="lr-tbl">
         <tbody className="lr-header">
@@ -331,10 +325,11 @@ function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accr
       <table className="lr-tbl lr-results lr-nt">
         <thead>
           <tr>
-            <th style={{ width: "32%" }}>รายการทดสอบ</th>
-            <th style={{ width: "22%" }}>ผลการทดสอบ</th>
-            <th style={{ width: "24%" }}>เกณฑ์กำหนด</th>
-            <th style={{ width: "22%" }}>วิธีทดสอบ</th>
+            {/* ฟอร์มนี้มีผู้ลงนาม 3 คน: ขยายช่องวิธีทดสอบให้ข้อความอ้างอิงยาวตัดบรรทัดน้อยลง กันท้ายฟอร์มล้นไปหน้า 2 */}
+            <th style={{ width: "26%" }}>รายการทดสอบ</th>
+            <th style={{ width: "18%" }}>ผลการทดสอบ</th>
+            <th style={{ width: "18%" }}>เกณฑ์กำหนด</th>
+            <th style={{ width: "38%" }}>วิธีทดสอบ</th>
           </tr>
         </thead>
         <tbody>
@@ -384,7 +379,6 @@ function AccreditedPage({ page, accredited = true }: { page: LabReportPage; accr
         <span>FM-QP-07-08-001-R00 (01/06/65) P1/1</span>
         <span className="lr-foot-c">End of Report</span>
       </div>
-      </FitToBox>
     </section>
   );
 }
