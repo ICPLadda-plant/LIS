@@ -193,7 +193,33 @@ export default function PetitionAssignPage() {
   const [savingId, setSavingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [scanOpen, setScanOpen] = useState(false);
+  const [scanCode, setScanCode] = useState<string>();
   const [chemReportOpen, setChemReportOpen] = useState(false);
+
+  // สแกนเนอร์แบบคีย์บอร์ด: ยิงบาร์โค้ดบนหน้าได้เลย ไม่ต้องกด "รับตัวอย่าง" ก่อน
+  // ponytail: แยกสแกนเนอร์จากคนพิมพ์ด้วยความเร็ว (<50ms/ตัว); ถ้าสแกนเนอร์ช้ากว่านี้ค่อยปรับ
+  useEffect(() => {
+    if (scanOpen) return;
+    let buf = '';
+    let last = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return;
+      const now = Date.now();
+      if (now - last > 50) buf = '';
+      last = now;
+      if (e.key === 'Enter') {
+        if (buf.length >= 4) {
+          e.preventDefault();
+          setScanCode(buf);
+          setScanOpen(true);
+        }
+        buf = '';
+      } else if (e.key.length === 1) buf += e.key;
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [scanOpen]);
   // เลือกคนแล้วแต่ยังไม่มีเลขตัวอย่าง: เปิดหน้ารับตัวอย่างให้ใส่เลข แล้ว assign ต่อให้อัตโนมัติ
 
   useEffect(() => {
@@ -455,11 +481,13 @@ export default function PetitionAssignPage() {
     <AppLayout>
         <LabScanAcceptModal
           open={scanOpen}
+          initialCode={scanCode}
           pendingPetitions={awaitingReceive}
           editSampleNumbers={canManage}
-          onClose={() => setScanOpen(false)}
+          onClose={() => { setScanOpen(false); setScanCode(undefined); }}
           onAccepted={() => {
             setScanOpen(false);
+            setScanCode(undefined);
             refreshPetitions();
           }}
         />
