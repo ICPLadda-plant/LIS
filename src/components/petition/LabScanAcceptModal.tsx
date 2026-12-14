@@ -182,7 +182,8 @@ export default function LabScanAcceptModal({ open, onClose, onAccepted, manualOn
 
       // Already received by Lab
       if (!request && found.labReceivedAt && !editSampleNumbers && !(claimOnReceive && !found.assignedTo)) {
-        onAccepted();
+        setErrorMsg(`${sideLabelText(found, 'lab') || found.petitionNo} ถูกรับตัวอย่างไปแล้ว`);
+        setPhase('error');
         return;
       }
 

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { fireEvent, render } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import BalanceRoomPage from "../BalanceRoomPage";
 
@@ -28,13 +28,14 @@ describe("LD-005 axis digits", () => {
     ]);
     const month = new Date().toISOString().slice(0, 7);
     apiMock.getDailyChecks.mockResolvedValue([
-      { id: "1", scaleId: "scale-1", date: `${month}-01`, checkedAt: `${month}-01T08:00:00Z`, weights10: ["10.00", "10.01", "10.00"], weights100: ["500.00", "500.01", "500.00"], avg10: 10.0032, avg100: 500.0025, status10: "pass", status100: "pass" },
+      { id: "1", scaleId: "scale-1", recorder: "Tester", date: `${month}-01`, checkedAt: `${month}-01T08:00:00Z`, weights10: ["10.00", "10.01", "10.00"], weights100: ["500.00", "500.01", "500.00"], avg10: 10.0032, avg100: 500.0025, status10: "pass", status100: "pass" },
     ]);
-    const { container, findAllByText } = render(
+    const { container, findAllByText, getByText } = render(
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <BalanceRoomPage />
       </QueryClientProvider>,
     );
+    fireEvent.click(getByText("LD-005 - เครื่องชั่งดิจิตอล 2 ตำแหน่ง").closest("button")!);
     // ตาราง/สรุปใช้ 2 ตำแหน่ง ส่วนแกน Y ขยายทศนิยมจนเส้น Control ไม่ซ้ำกัน
     await findAllByText("10.00");
     const ticks = Array.from(container.querySelectorAll("svg.recharts-surface text"))
