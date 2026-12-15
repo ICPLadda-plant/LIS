@@ -17,6 +17,16 @@ export function labApprovedAny(petition: Pick<PrintabilityInput, 'labApprovedAt'
 }
 
 /**
+ * ตัดรายการของใบ L ที่ยังไม่ออกผลออกก่อนสร้างเอกสารพิมพ์ (L281 ออกแล้ว L282 ยังไม่ออก → พิมพ์แค่ L281)
+ * ออกผลทั้งคำร้องหรือ QC ออก Final แล้ว = ทุกรายการ
+ */
+export function withApprovedLabItems<T extends { status: PetitionStatus; labApprovedAt?: string | null; labCompletedSlips?: { approvedAt?: string; itemSeqs?: (number | string)[] }[]; items?: { seq: number | string }[] }>(petition: T): T {
+  if (petition.labApprovedAt || petition.status === 'approved' || !petition.items) return petition;
+  const seqs = new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs ?? []).map(Number));
+  return { ...petition, items: petition.items.filter((item) => seqs.has(Number(item.seq))) };
+}
+
+/**
  * ฉลากตัวอย่างติดที่ขวดก่อนส่งของให้ QC — พอ QC หรือ Lab รับตัวอย่างเข้าระบบแล้ว
  * ตัวอย่างอยู่ในมือห้องแล็บ ไม่มีเหตุให้พิมพ์ฉลากใหม่
  */

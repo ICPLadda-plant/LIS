@@ -9,6 +9,7 @@ import PrintPreviewDialog from "@/components/lis/PrintPreviewDialog";
 import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from "@/components/petition/ChemAnalysisReportTemplate";
 import { buildChemAnalysisSheets, canPrintChemAnalysisReport } from "@/lib/chemAnalysisReport";
 import { buildLabResultReportPages } from "@/lib/labResultReport";
+import { withApprovedLabItems } from "@/lib/petitionPrintability";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -132,10 +133,10 @@ export default function QCApprovalReviewPage() {
 
   // ใบรายงานผลการวิเคราะห์ (F-CHM-01-01) ให้ QC ดูและพิมพ์ได้จากหน้านี้ เฉพาะผู้ที่เห็นผล AI (Lab)
   const labReportPages = useMemo(
-    () => (petition ? buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership }) : []),
+    () => (petition ? buildLabResultReportPages({ petition: withApprovedLabItems(petition), labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership }) : []),
     [petition, labRequests, parameters, results, groupMembership],
   );
-  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, labReportPages, results) : []), [petition, labReportPages, results]);
+  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(withApprovedLabItems(petition), labReportPages, results) : []), [petition, labReportPages, results]);
   const chemReportPrintable = Boolean(petition && canSeeLab && canPrintChemAnalysisReport(petition) && chemSheets.length > 0);
 
   const side = useMemo(() => {

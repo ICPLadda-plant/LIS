@@ -30,7 +30,7 @@ import { buildTimelineDetailModel, type TimelineDetailActivity, type TimelineDet
 import { timelineBarClass, timelineDotClass } from "@/lib/petitionTimelineColors";
 import { crosshairAt, formatCrosshairTime } from "@/lib/petitionTimelineCrosshair";
 import { estimateMetric, formatDateTime, type TimelineMetricTone } from "@/lib/petitionTimelineMetric";
-import { canPrintLabResult } from "@/lib/petitionPrintability";
+import { canPrintLabResult, withApprovedLabItems } from "@/lib/petitionPrintability";
 import { buildLabResultReportPages } from "@/lib/labResultReport";
 import { labReportPagesWithResults } from "@/lib/labReport";
 import { isResearchAndDevelopmentPetition } from "@/lib/petitionRouting";
@@ -384,11 +384,12 @@ export default function PetitionTimelineDetailPage() {
   );
 
   const serviceLabRequest = useMemo(() => serviceLabRequestFor(petition, labRequests), [petition, labRequests]);
+  const printPetition = useMemo(() => (petition ? withApprovedLabItems(petition) : null), [petition]);
   const labReportPages = useMemo(
-    () => (petition ? buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults, groupMembership }) : []),
-    [petition, labRequests, parameters, qcResults, groupMembership],
+    () => (printPetition ? buildLabResultReportPages({ petition: printPetition, labRequests: labRequests ?? [], parameters, qcResults, groupMembership }) : []),
+    [printPetition, labRequests, parameters, qcResults, groupMembership],
   );
-  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, labReportPages, qcResults) : []), [petition, labReportPages, qcResults]);
+  const chemSheets = useMemo(() => (printPetition ? buildChemAnalysisSheets(printPetition, labReportPages, qcResults) : []), [printPetition, labReportPages, qcResults]);
   const labResultPrintPages = useMemo(() => labReportPagesWithResults(labReportPages), [labReportPages]);
 
   const loadDocumentData = useCallback(async (): Promise<boolean> => {
