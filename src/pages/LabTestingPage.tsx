@@ -48,7 +48,7 @@ import { isLabWorkAccepted, labReceivedAt, labReceivedBy, labTrackStatusBadge, l
 import { normalizeRoles } from '@/lib/roles';
 import { toneBadge } from '@/lib/statusBadge';
 import { assigneeNamesForUser } from '@/lib/assignment';
-import { hasPendingOwnAccept, hasUserCompletedAssignments, isPetitionAssignee, isSecondaryAssignee } from '@/lib/substanceAssignment';
+import { hasPendingOwnAccept, hasUserCompletedAssignments, isItemAssignee, isSecondaryAssignee } from '@/lib/substanceAssignment';
 import { useArrivalFlashId } from '@/hooks/useArrivalFlash';
 import { isResearchAndDevelopmentPetition, shouldSendItemToLab } from '@/lib/petitionRouting';
 import { isLabAwaitingSgConfirmation } from '@/lib/sgConfirmation';
@@ -213,12 +213,18 @@ export default function LabTestingPage() {
   }, { enabled: isAdmin });
 
   // หัวหน้า assign แล้ว เจ้าหน้าที่ต้องกดรับงานก่อน จึงเริ่มนับเวลาวิเคราะห์
+  // การ์ดแยกตามเลข L: เป็นงานของฉันเมื่อถูก assign รายการในการ์ดนี้ ไม่ใช่แค่เป็นผู้รับหลักของคำร้อง
+  // (คำร้องเดียว L281 ให้เกศกนก L282 ให้นุชจรินทร์ → เกศกนกต้องไม่เห็น L282) — groupKey ต้องคำนวณจากคำร้องเต็ม
+  const isCardAssignee = (p: Petition) => {
+    const full = [...(data?.items ?? []), ...(adminOnlyData?.items ?? [])].find((x) => x._id === p._id) ?? p;
+    return labItemsFor(p).some((item) => isItemAssignee(full, item, user));
+  };
   const needsAccept = (p: Petition) =>
     labWorkReceived(p) && (!!p.assignedTo || (isAdmin && !!p.adminOnly)) && !p.labCompletedAt
     // ผู้รับรายสารดูเฉพาะการเริ่มงานของตัวเอง (ผู้รับหลักยังไม่เริ่มก็เข้าไปคำนวณสารของตัวเองได้)
     && (isSecondaryAssignee(p, user)
       ? hasPendingOwnAccept(p, user)
-      : !isLabWorkAccepted(p) && (isFullAccess || isPetitionAssignee(p, user)));
+      : !isLabWorkAccepted(p) && (isFullAccess || isCardAssignee(p)));
 
   // ผู้กดเริ่มงานเป็นคนเลือกเครื่องที่ใช้ (หัวหน้า assign แค่ผู้รับงาน)
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -269,7 +275,7 @@ export default function LabTestingPage() {
     .filter((p) => hasAssignableLabParameter(p, labParameters, groupMembership))
     .filter((p) => labItemsFor(p).length > 0)
     .filter((p) => !sendDate || (p.sendDayKey ?? petitionSendDayKey(p)) === sendDate)
-    .filter((p) => isFullAccess || isPetitionAssignee(p, user))
+    .filter((p) => isFullAccess || isCardAssignee(p))
     // ช่วงมอบหมายอิสระ งานที่ยังไม่รับตัวอย่างไปอยู่ในกล่อง "รอรับตัวอย่าง" แล้ว
     .filter((p) => !canReceiveAndClaim || p.assignedTo || labWorkReceived(p))
     .sort(newestFirst));
@@ -283,7 +289,7 @@ export default function LabTestingPage() {
   const savedForViewer = (p: Petition) => isFullAccess ? isCardLabSaved(p) : isCardLabSavedForUser(p, user);
   const doneCount = allPetitions.filter(savedForViewer).length;
   const isLabHead = isFullAccess;
-  const isMine = (p: Petition) => isPetitionAssignee(p, user);
+  const isMine = isCardAssignee;
   const activePetitions = allPetitions.filter((p) => !savedForViewer(p));
   const mineCount = activePetitions.filter(isMine).length;
   const othersCount = activePetitions.length - mineCount;
@@ -345,7 +351,7 @@ export default function LabTestingPage() {
   // ยังวิเคราะห์อยู่ (เริ่มงานแล้ว ยังไม่ส่งผล) เปลี่ยนเครื่องได้
   const canChangeMachines = (p: Petition) =>
     isLabWorkAccepted(p) && !isCardLabSaved(p) && labWorkReceived(p)
-    && (isFullAccess || isPetitionAssignee(p, user));
+    && (isFullAccess || isCardAssignee(p));
 
   async function changeMachines(p: Petition, machines: PetitionAssignedMachine[]) {
     if (acceptingId) return;
