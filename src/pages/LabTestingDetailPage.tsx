@@ -77,7 +77,7 @@ import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
 import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationData, hasCalculationFields, isPaclobutrazolPage, type LabCalculationVariant } from '@/components/petition/LabCalculationForm';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { buildApprovalGroups } from '@/lib/qcApprovalRows';
-import { buildLabReportPages } from '@/lib/labReport';
+import { buildLabReportPages, fullThaiTitle } from '@/lib/labReport';
 import { buildLabCalculationPages } from '@/lib/labCalculation';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -1216,22 +1216,6 @@ export default function LabTestingDetailPage() {
   const userRoles = normalizeRoles(user);
   const isFullAccess = userRoles.some((r) => FULL_ACCESS_ROLES.has(r));
   const canEditAllItems = isFullAccess;
-  const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
-  const calculationFieldPages = buildLabCalculationPages(
-    petition,
-    buildLabReportPages(petition, [], calculationGroups),
-    calculationGroups,
-    (seq) => resolveSpecificGravity(liveResults, seq, findSgParameter(allParameters)) || resolveSpecificGravity(savedResults, seq, findSgParameter(allParameters)) || anySg(liveResults, seq) || anySg(savedResults, seq),
-    isFullAccess
-      ? undefined
-      : (seq) => {
-          const item = petition.items?.find((candidate) => candidate.seq === seq);
-          return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
-        },
-  ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
-  // ซ่อนตัวอย่างที่ยังไม่ได้กรอกผล; ถ้ายังไม่มีตัวไหนกรอกเลย ให้พิมพ์ฟอร์มเปล่าได้
-  const calculatedPages = calculationFieldPages.filter(hasCalculationData);
-  const calculationPages = calculatedPages.length > 0 ? calculatedPages : calculationFieldPages;
   const hasLabOwnedParams = paramsLoaded && labItems.some((item) =>
     matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((param) => param.scope === 'lab'),
   );
@@ -1487,6 +1471,30 @@ export default function LabTestingDetailPage() {
   const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? routedLabItem ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
+  // หลายใบนำส่ง: ใบคำนวณพิมพ์เฉพาะใบนำส่งที่เปิดอยู่ (L282 ไม่พ่วง L281)
+  const calcPetition = multiSlip && activeSlip ? { ...petition, items: (petition.items ?? []).filter((it) => slipOf(it) === activeSlip) } : petition;
+  const calculationGroups = buildApprovalGroups(calcPetition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
+  // ผู้วิเคราะห์ = คนที่บันทึกผล Lab ของรายการนั้นจริง ไม่ใช่คนที่ถูก assign ล่าสุดของคำร้อง
+  const labParamIds = new Set(allParameters.filter((p) => p.scope === 'lab').map((p) => String(p._id)));
+  const recorderOf = (seq?: number | string) => name(savedResults.find((r) => Number(r.itemSeq) === Number(seq) && labParamIds.has(String(r.parameterId)) && (r.enteredBy?.name || r.updatedBy?.name))?.enteredBy?.name);
+  const calculationFieldPages = buildLabCalculationPages(
+    calcPetition,
+    buildLabReportPages(calcPetition, [], calculationGroups).map((page, index) => {
+      const recorder = recorderOf(calcPetition.items?.[index]?.seq);
+      return recorder ? { ...page, analystName: fullThaiTitle(recorder), substanceAnalystNames: undefined } : page;
+    }),
+    calculationGroups,
+    (seq) => resolveSpecificGravity(liveResults, seq, findSgParameter(allParameters)) || resolveSpecificGravity(savedResults, seq, findSgParameter(allParameters)) || anySg(liveResults, seq) || anySg(savedResults, seq),
+    isFullAccess
+      ? undefined
+      : (seq) => {
+          const item = petition.items?.find((candidate) => candidate.seq === seq);
+          return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
+        },
+  ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
+  // ซ่อนตัวอย่างที่ยังไม่ได้กรอกผล; ถ้ายังไม่มีตัวไหนกรอกเลย ให้พิมพ์ฟอร์มเปล่าได้
+  const calculatedPages = calculationFieldPages.filter(hasCalculationData);
+  const calculationPages = calculatedPages.length > 0 ? calculatedPages : calculationFieldPages;
   const activeSlipPendingDensity = activeSlipItems.some((item) => isItemDensityPending(petition, item));
   // QC ยังไม่ยืนยันค่า ถพ.: กรอก/บันทึกร่างได้ แต่ส่งบันทึกผลและพิมพ์ใบคำนวณไม่ได้
   const sgPendingAll = labSgPendingItems(petition, labItems.map((it) => Number(it.seq)));
