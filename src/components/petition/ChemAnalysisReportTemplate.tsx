@@ -160,10 +160,11 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
 
       <div className="ca-box ca-final">
         <span className="ca-tag">กรณีการทดสอบสารออกฤทธิ์ (%AI) ไม่เป็นไปตามเกณฑ์</span>
+        {/* ส่วนนี้เว้นว่างให้ผู้จัดการกรอกเอง — ระบบไม่เติมผล */}
         <div className="ca-final-body">
-          <div className="ca-check-row ca-check-row-simple"><Check checked={Boolean(qc.usableBatches)} /><span>นำไปใช้ได้</span><span className="ca-val">{qc.usableBatches}</span></div>
-          <div className="ca-check-row ca-check-row-simple"><Check checked={Boolean(qc.unusableBatches)} /><span>ห้ามนำไปใช้</span><span className="ca-val">{qc.unusableBatches}</span></div>
-          <div className="ca-sign"><span>ผู้อนุมัติ</span><span className="ca-val">{qc.managerName}</span><span>ผู้จัดการแผนกตรวจสอบคุณภาพ</span><span>วันที่</span><span className="ca-val" style={{ flexBasis: "26mm" }}>{qc.managerDate}</span></div>
+          <div className="ca-check-row ca-check-row-simple"><Check checked={false} /><span>นำไปใช้ได้</span><span className="ca-val" /></div>
+          <div className="ca-check-row ca-check-row-simple"><Check checked={false} /><span>ห้ามนำไปใช้</span><span className="ca-val" /></div>
+          <div className="ca-sign"><span>ผู้อนุมัติ</span><span className="ca-val" /><span>ผู้จัดการแผนกตรวจสอบคุณภาพ</span><span>วันที่</span><span className="ca-val" style={{ flexBasis: "26mm" }} /></div>
         </div>
       </div>
 

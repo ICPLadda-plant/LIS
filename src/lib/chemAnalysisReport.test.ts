@@ -39,7 +39,7 @@ function petition(count: number, approvals: Petition["itemApprovals"] = []): Pet
 }
 
 describe("buildChemAnalysisSheets", () => {
-  it("แยก Batch ผ่าน / นอกเกณฑ์แต่นำไปใช้ได้ / ห้ามนำไปใช้ จากผลอนุมัติทั้ง 2 ฝั่ง", () => {
+  it("แยก Batch ผ่าน / ไม่ผ่าน จากผลอนุมัติทั้ง 2 ฝั่ง", () => {
     const p = petition(3, [
       { seq: 1, side: "qc", status: "approved", conclusion: "pass", by: "หัวหน้า QC", at: "2026-11-02T01:00:00Z" },
       { seq: 1, side: "lab", status: "approved", conclusion: "pass", by: "หัวหน้า Lab", at: "2026-11-02T01:00:00Z" },
@@ -51,9 +51,6 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheet.lab.samples[0].sg).toBe("1.050");
     expect(sheet.qc.passBatches).toBe("B1");
     expect(sheet.qc.failBatches).toBe("B2, B3");
-    expect(sheet.qc.usableBatches).toBe("B2");
-    expect(sheet.qc.unusableBatches).toBe("B3");
-    expect(sheet.qc.managerName).toBe("หัวหน้า QC");
   });
 
   it("แบ่งใบละ 7 ตัวอย่างตามช่องในฟอร์ม", () => {
@@ -62,7 +59,6 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheets).toHaveLength(2);
     expect(sheets[0].lab.samples).toHaveLength(7);
     expect(sheets[1].lab.samples.map((s) => s.batchNo)).toEqual(["B8", "B9"]);
-    expect(sheets[0].qc.managerName).toBe("");
   });
 
   it("ดึงค่า ถพ. จากผล QC เมื่อ QC ยังไม่กดยืนยันค่า", () => {

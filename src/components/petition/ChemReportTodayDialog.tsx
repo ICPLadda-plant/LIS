@@ -69,10 +69,6 @@ function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
         failBatches: join((s) => s.qc.failBatches),
         remark: joinUnique(chunk.map((s) => s.qc.remark)).replace(/, /g, ' / '),
         qcHeadName: join((s) => s.qc.qcHeadName),
-        usableBatches: join((s) => s.qc.usableBatches),
-        unusableBatches: join((s) => s.qc.unusableBatches),
-        managerName: join((s) => s.qc.managerName),
-        managerDate: join((s) => s.qc.managerDate),
       },
     });
   }

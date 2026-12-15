@@ -36,7 +36,7 @@ const labPage: LabReportPage = {
 const chemSheet: ChemReportSheet = {
   customer: { recipientName: "", department: "", sampleName: "", sampleCount: "", submissionNo: "", sentDate: "", sentTime: "", importDate: "", batchNo: "", testRound: "", importedFrom: "" },
   lab: { sampleNo: "", reportDate: "", samples: [], criteria: "", analystName: "", labHeadName: "" },
-  qc: { passBatches: "", failBatches: "", remark: "", qcHeadName: "", usableBatches: "", unusableBatches: "", managerName: "", managerDate: "" },
+  qc: { passBatches: "", failBatches: "", remark: "", qcHeadName: "" },
 };
 const coaPage = { template: "standard", coaNo: "", revision: 0, issueDate: "", petitionNo: "", customer: {}, samples: [], remark: "", approvedBy: "", approvedAt: "" } as unknown as CoaReportPage;
 const receipt: GoodsReceipt = { receiptNo: "", inspectionNo: "", petitionId: "", receipt: {}, inspection: {} };

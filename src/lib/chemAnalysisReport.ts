@@ -77,10 +77,6 @@ export interface ChemReportSheet {
     failBatches: string;
     remark: string;
     qcHeadName: string;
-    usableBatches: string;
-    unusableBatches: string;
-    managerName: string;
-    managerDate: string;
   };
 }
 
@@ -257,8 +253,6 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     ).join(", ");
     const chunkApprovals = chunk.flatMap(({ item }) => approvalsFor(petition, item.seq));
     const qcHead = latest(chunkApprovals.filter((entry) => entry.side === "qc")) ?? latest(chunkApprovals);
-    const hasOos = samples.some((sample) => sample.outcome === "accepted-oos" || sample.outcome === "rejected");
-    const oosApproval = latest(chunkApprovals.filter((entry) => entry.conclusion === "accepted-oos" || entry.status === "rejected"));
     const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
 
     sheets.push({
@@ -290,10 +284,6 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         failBatches: batchesWith("accepted-oos", "rejected"),
         remark: remarks.join(" / "),
         qcHeadName: clean(qcHead?.by),
-        usableBatches: batchesWith("accepted-oos"),
-        unusableBatches: batchesWith("rejected"),
-        managerName: hasOos ? clean(oosApproval?.by) : "",
-        managerDate: hasOos ? buddhistDate(oosApproval?.at) : "",
       },
     });
   }
