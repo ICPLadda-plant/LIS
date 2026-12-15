@@ -43,15 +43,21 @@ export function PhotoField({ field, value, onChange, disabled = false }: PhotoFi
 
   async function handleFiles(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const file = files[0];
+    const picked = Array.from(files).slice(0, maxPhotos - value.length);
+    if (files.length > picked.length) toast.warning(`เลือกได้อีก ${picked.length} ไฟล์ ไฟล์ที่เกินจะถูกข้าม`);
     setUploading(true);
+    const urls = [...value];
     try {
-      const { url } = await uploadQcPhoto(file);
-      onChange([...value, url]);
-      saveToDevice(file);
+      for (const file of picked) {
+        const { url } = await uploadQcPhoto(file);
+        urls.push(url);
+        saveToDevice(file);
+      }
     } catch (err: unknown) {
       toast.error(errorMessage(err, 'อัปโหลดล้มเหลว'));
     } finally {
+      // keep files uploaded before a failure
+      if (urls.length > value.length) onChange(urls);
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';
     }
@@ -163,6 +169,7 @@ export function PhotoField({ field, value, onChange, disabled = false }: PhotoFi
       <input
         ref={inputRef}
         type="file"
+        multiple
         accept={ACCEPTED_MEDIA}
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}
