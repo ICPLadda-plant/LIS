@@ -151,8 +151,9 @@ function Sheet({ sheet }: { sheet: ChemReportSheet }) {
 
       <div className="ca-qc">
         <span className="ca-qc-tag">(สำหรับส่วนควบคุมคุณภาพ)</span>
-        <div className="ca-check-row"><span className="ca-check-heading">ผลทดสอบ</span><Check checked={Boolean(qc.passBatches)} /><span>ผ่าน Batch</span><span className="ca-val">{qc.passBatches}</span></div>
-        <div className="ca-check-row"><span /><Check checked={Boolean(qc.failBatches)} /><span>ไม่ผ่าน Batch</span><span className="ca-val">{qc.failBatches}</span></div>
+        {/* ผ่าน/ไม่ผ่าน เว้นว่างให้ QC ติ๊กเอง — ระบบไม่เติมผล */}
+        <div className="ca-check-row"><span className="ca-check-heading">ผลทดสอบ</span><Check checked={false} /><span>ผ่าน Batch</span><span className="ca-val" /></div>
+        <div className="ca-check-row"><span /><Check checked={false} /><span>ไม่ผ่าน Batch</span><span className="ca-val" /></div>
         <div className="ca-line"><Field grow label="หมายเหตุ" value={qc.remark} /></div>
         <div className="ca-sign ca-sign-qc"><span>ผู้รายงาน</span><span className="ca-val">{qc.qcHeadName}</span><span>หัวหน้าฝ่ายควบคุมคุณภาพ</span></div>
         <div className="ca-note"><span className="ca-note-mark">•</span><span>กรณีผลวิเคราะห์สารออกฤทธิ์ (%AI) “ ไม่ผ่าน/มีปัญหา ” ขอให้สุ่มตัวอย่างในแบชนัมเบอร์เดียวกันมาใหม่</span></div>
