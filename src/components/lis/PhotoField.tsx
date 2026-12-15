@@ -23,6 +23,16 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message ? error.message : fallback;
 }
 
+// ponytail: browser download = save to device; native gallery save needs Capacitor/app wrapper.
+function saveToDevice(file: File) {
+  const href = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = href;
+  a.download = file.name || `qc-${Date.now()}.jpg`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
 export function PhotoField({ field, value, onChange, disabled = false }: PhotoFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -38,6 +48,7 @@ export function PhotoField({ field, value, onChange, disabled = false }: PhotoFi
     try {
       const { url } = await uploadQcPhoto(file);
       onChange([...value, url]);
+      saveToDevice(file);
     } catch (err: unknown) {
       toast.error(errorMessage(err, 'อัปโหลดล้มเหลว'));
     } finally {
