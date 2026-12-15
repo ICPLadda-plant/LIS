@@ -228,11 +228,15 @@ export function buildLabReportPages(
     buildSubstanceGroups(petition, new Map(), { labOnly: true }).forEach((g) => g.items.forEach((it) => groupKeyBySeq.set(it.seq, g.groupKey)));
   }
   const analystForItem = (item: PetitionItem) => {
+    // คนที่กดเสร็จใบ L นั้นจริง สำคัญกว่าคนที่ถูก assign ทีหลังในคำร้องเดียวกัน
+    const slip = (petition.labCompletedSlips ?? []).find((s) => s.completedBy && s.itemSeqs?.map(Number).includes(Number(item.seq)));
+    if (slip) return fullThaiTitle(slip.completedBy) || analystName;
     const key = groupKeyBySeq.get(item.seq);
     const entry = key ? assignmentsForGroup(assignments, key)[0] : undefined;
     return entry ? fullThaiTitle(entry.name) || analystName : analystName;
   };
   const substanceAnalystsForItem = (item: PetitionItem): string[] | undefined => {
+    if ((petition.labCompletedSlips ?? []).some((s) => s.completedBy && s.itemSeqs?.map(Number).includes(Number(item.seq)))) return undefined;
     const key = groupKeyBySeq.get(item.seq);
     if (!key) return undefined;
     const names: string[] = [];
