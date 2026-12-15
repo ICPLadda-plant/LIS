@@ -77,7 +77,7 @@ import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
 import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationData, hasCalculationFields, isPaclobutrazolPage, type LabCalculationVariant } from '@/components/petition/LabCalculationForm';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { buildApprovalGroups } from '@/lib/qcApprovalRows';
-import { buildLabReportPages, fullThaiTitle } from '@/lib/labReport';
+import { approverNotAnalyst, buildLabReportPages, fullThaiTitle } from '@/lib/labReport';
 import { buildLabCalculationPages } from '@/lib/labCalculation';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -1491,7 +1491,10 @@ export default function LabTestingDetailPage() {
           const item = petition.items?.find((candidate) => candidate.seq === seq);
           return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
         },
-  ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
+  ).map((page) => {
+    const analystName = name(page.analystName) || user?.name || '';
+    return { ...page, analystName, labHeadName: approverNotAnalyst(name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร', analystName) };
+  }).filter(hasCalculationFields);
   // ซ่อนตัวอย่างที่ยังไม่ได้กรอกผล; ถ้ายังไม่มีตัวไหนกรอกเลย ให้พิมพ์ฟอร์มเปล่าได้
   const calculatedPages = calculationFieldPages.filter(hasCalculationData);
   const calculationPages = calculatedPages.length > 0 ? calculatedPages : calculationFieldPages;

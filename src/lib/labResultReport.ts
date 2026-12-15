@@ -2,7 +2,7 @@ import type { Petition, PetitionItem, QCTestResult } from '@/types/petition.type
 import type { LabRequest } from '@/types/labRequest.types';
 import type { ParameterItem } from '@/lib/api';
 import { buildApprovalGroups, type ApprovalItemGroup } from '@/lib/qcApprovalRows';
-import { buildLabReportPages, fullThaiTitle, type LabReportPage } from '@/lib/labReport';
+import { approverNotAnalyst, buildLabReportPages, fullThaiTitle, type LabReportPage } from '@/lib/labReport';
 import { shouldSendItemToQc } from '@/lib/petitionRouting';
 import { preferSameLabelGroup } from '@/lib/densitySibling';
 
@@ -65,6 +65,7 @@ export function buildLabResultReportPages(input: {
   qcResults.forEach((r) => { const name = r.enteredBy?.name || r.updatedBy?.name; if (name && labIds.has(String(r.parameterId))) recorderBySeq.set(Number(r.itemSeq), name); });
   return buildLabReportPages(petition, labRequests, groups).map((page, index) => {
     const recorder = recorderBySeq.get(Number(petition.items?.[index]?.seq));
-    return recorder ? { ...page, analystName: fullThaiTitle(recorder), substanceAnalystNames: undefined } : page;
+    const analystName = recorder ? fullThaiTitle(recorder) : page.analystName;
+    return { ...page, analystName, labHeadName: approverNotAnalyst(page.labHeadName, analystName), ...(recorder ? { substanceAnalystNames: undefined } : {}) };
   });
 }

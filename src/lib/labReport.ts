@@ -248,6 +248,11 @@ export function buildLabReportPages(
     return names.length ? names : undefined;
   };
   const labHeadName = fullThaiTitle(petition.labApprovedBy) || DASH;
+  // ผู้อนุมัติของใบ L นั้นจริง (คำร้องเดียวมีหลายใบ อนุมัติคนละคนได้)
+  const approverForItem = (item: PetitionItem) => {
+    const slip = (petition.labCompletedSlips ?? []).find((s) => s.approvedBy && s.itemSeqs?.map(Number).includes(Number(item.seq)));
+    return slip ? fullThaiTitle(slip.approvedBy) || labHeadName : labHeadName;
+  };
 
   return (petition.items ?? []).map((item) => {
     const lr = labRequestForItem(item, labRequests);
@@ -283,11 +288,15 @@ export function buildLabReportPages(
       rows: rowsForItem(group, item.commonName || item.sampleName),
       analystName: analystForItem(item),
       substanceAnalystNames: substanceAnalystsForItem(item),
-      labHeadName,
+      labHeadName: approverForItem(item),
       remark: petition.conclusionNote || "",
     };
   });
 }
+
+/** คนวิเคราะห์ห้ามเซ็นอนุมัติงานตัวเอง: ชื่อซ้ำ → เว้นช่อง Approved ให้หัวหน้าคนอื่นเซ็น */
+export const approverNotAnalyst = (approver: string, analyst: string) =>
+  approver && approver.replace(/\s+/g, "") === analyst.replace(/\s+/g, "") ? "" : approver;
 
 /**
  * หน้าที่ควรพิมพ์ในใบรายงานผลการทดสอบ: เฉพาะตัวอย่างที่ส่ง Lab (เลขใบนำส่งขึ้นต้น L)
