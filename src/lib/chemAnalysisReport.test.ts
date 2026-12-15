@@ -39,7 +39,7 @@ function petition(count: number, approvals: Petition["itemApprovals"] = []): Pet
 }
 
 describe("buildChemAnalysisSheets", () => {
-  it("แยก Batch ผ่าน / นอกเกณฑ์แต่นำไปใช้ได้ / ห้ามนำไปใช้ จากผลอนุมัติทั้ง 2 ฝั่ง", () => {
+  it("ดึงค่า %AI และ ถ.พ. จากหน้ารายงานผล Lab", () => {
     const p = petition(3, [
       { seq: 1, side: "qc", status: "approved", conclusion: "pass", by: "หัวหน้า QC", at: "2026-11-02T01:00:00Z" },
       { seq: 1, side: "lab", status: "approved", conclusion: "pass", by: "หัวหน้า Lab", at: "2026-11-02T01:00:00Z" },
@@ -49,11 +49,6 @@ describe("buildChemAnalysisSheets", () => {
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1 % W/V\nDensity : 1.050"), page("B2", "32.9"), page("B3", "30.0")]);
     expect(sheet.lab.samples.map((s) => s.ai)).toEqual([["35.1"], ["32.9"], ["30.0"]]);
     expect(sheet.lab.samples[0].sg).toBe("1.050");
-    expect(sheet.qc.passBatches).toBe("B1");
-    expect(sheet.qc.failBatches).toBe("B2, B3");
-    expect(sheet.qc.usableBatches).toBe("B2");
-    expect(sheet.qc.unusableBatches).toBe("B3");
-    expect(sheet.qc.managerName).toBe("หัวหน้า QC");
   });
 
   it("แบ่งใบละ 7 ตัวอย่างตามช่องในฟอร์ม", () => {
@@ -62,7 +57,6 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheets).toHaveLength(2);
     expect(sheets[0].lab.samples).toHaveLength(7);
     expect(sheets[1].lab.samples.map((s) => s.batchNo)).toEqual(["B8", "B9"]);
-    expect(sheets[0].qc.managerName).toBe("");
   });
 
   it("ดึงค่า ถพ. จากผล QC เมื่อ QC ยังไม่กดยืนยันค่า", () => {
@@ -77,14 +71,6 @@ describe("buildChemAnalysisSheets", () => {
     expect(canPrintChemAnalysisReport(petition(1))).toBe(true);
     expect(canPrintChemAnalysisReport({ ...petition(1), status: "pending" } as unknown as Petition)).toBe(false);
     expect(canPrintChemAnalysisReport({ ...petition(1), status: "pending", labApprovedAt: "2026-11-02T01:00:00Z" } as unknown as Petition)).toBe(true);
-  });
-
-  it("รายการที่ QC ยังไม่ตัดสินจะไม่ถูกติ๊กผ่าน/ไม่ผ่านในส่วนของ QC", () => {
-    const p = { ...petition(1), status: "pending", labApprovedAt: "2026-11-02T01:00:00Z" } as unknown as Petition;
-    const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1")]);
-    expect(sheet.lab.samples[0].ai).toEqual(["35.1"]);
-    expect(sheet.qc.passBatches).toBe("");
-    expect(sheet.qc.failBatches).toBe("");
   });
 
   it("ยาผสม 2 สารแสดง %AI 2 ค่าและเกณฑ์ทั้ง 2 สาร", () => {

@@ -73,14 +73,8 @@ export interface ChemReportSheet {
     labHeadName: string;
   };
   qc: {
-    passBatches: string;
-    failBatches: string;
     remark: string;
     qcHeadName: string;
-    usableBatches: string;
-    unusableBatches: string;
-    managerName: string;
-    managerDate: string;
   };
 }
 
@@ -167,8 +161,6 @@ function testRound(petition: Petition, item: PetitionItem): number {
   return 1 + retests;
 }
 
-type ItemOutcome = "pass" | "accepted-oos" | "rejected" | "pending";
-
 // หมายเหตุฝ่ายผลิต "ส่งวิเคราะห์ครั้งที่ N" มีผลเหนือจำนวนครั้งที่นับจากระบบ
 export function noteTestRound(note: string): number | undefined {
   const round = Number(note.match(/ส่งวิเคราะห์\s*ครั้งที่\s*(\d+)/)?.[1]);
@@ -177,16 +169,6 @@ export function noteTestRound(note: string): number | undefined {
 
 function approvalsFor(petition: Petition, seq: number): PetitionItemApproval[] {
   return (petition.itemApprovals ?? []).filter((entry) => Number(entry.seq) === Number(seq));
-}
-
-// รวมผลอนุมัติทั้ง 2 ฝั่ง: ฝั่งใดไม่อนุมัติ = ไม่อนุมัติ, ฝั่งใดอนุมัตินอกเกณฑ์ = นอกเกณฑ์แต่นำไปใช้ได้
-function itemOutcome(petition: Petition, item: PetitionItem): ItemOutcome {
-  const entries = approvalsFor(petition, item.seq);
-  if (entries.some((entry) => entry.status === "rejected")) return "rejected";
-  if (entries.some((entry) => entry.conclusion === "accepted-oos")) return "accepted-oos";
-  if (entries.some((entry) => entry.status === "approved")) return "pass";
-  if (petition.status === "approved") return petition.conclusion === "accepted-oos" ? "accepted-oos" : "pass";
-  return "pending";
 }
 
 function latest(entries: PetitionItemApproval[]): PetitionItemApproval | undefined {
@@ -249,16 +231,10 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         testRound: String(noteTestRound(productionItemNote(item.note)) ?? testRound(petition, item)),
         sampleNo: page.sample.sampleId ? clean(page.sample.sampleNo) : "",
         criteria: unique(ai.map((row) => row.criteria)).join(" · "),
-        outcome: itemOutcome(petition, item),
       };
     });
-    const batchesWith = (...outcomes: ItemOutcome[]) => unique(
-      samples.filter((sample) => outcomes.includes(sample.outcome)).map((sample) => sample.batchNo),
-    ).join(", ");
     const chunkApprovals = chunk.flatMap(({ item }) => approvalsFor(petition, item.seq));
     const qcHead = latest(chunkApprovals.filter((entry) => entry.side === "qc")) ?? latest(chunkApprovals);
-    const hasOos = samples.some((sample) => sample.outcome === "accepted-oos" || sample.outcome === "rejected");
-    const oosApproval = latest(chunkApprovals.filter((entry) => entry.conclusion === "accepted-oos" || entry.status === "rejected"));
     const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
 
     sheets.push({
@@ -286,14 +262,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         labHeadName: clean(first.labHeadName),
       },
       qc: {
-        passBatches: batchesWith("pass"),
-        failBatches: batchesWith("accepted-oos", "rejected"),
         remark: remarks.join(" / "),
         qcHeadName: clean(qcHead?.by),
-        usableBatches: batchesWith("accepted-oos"),
-        unusableBatches: batchesWith("rejected"),
-        managerName: hasOos ? clean(oosApproval?.by) : "",
-        managerDate: hasOos ? buddhistDate(oosApproval?.at) : "",
       },
     });
   }
