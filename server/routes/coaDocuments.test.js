@@ -731,7 +731,7 @@ test('ERP enrichment uses the date suffix from the matching NAV Inventory Batch 
   ]);
 });
 
-test('ERP enrichment uses the exact MF item formulation before pairing trade name with Batches', () => {
+test('ERP enrichment keeps the exact MF formulation without taking another Item No Batch', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MEDIFOS', Line: 10000, ItemNo: 'FC-MDFOS-15', TradeName: 'เมดิฟอส',
     CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', ShipmentDate: '2026-11-30', remark: 'COA',
@@ -751,7 +751,7 @@ test('ERP enrichment uses the exact MF item formulation before pairing trade nam
 
   assert.equal(enriched.sampleSnapshots[0].sampleName, 'เมดิฟอส');
   assert.equal(enriched.sampleSnapshots[0].commonName, '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR (RED)');
-  assert.equal(enriched.sampleSnapshots[0].batchNo, '26S-ANF1.5+24D3.76-B-115');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
 });
 
 test('ERP enrichment keeps Batch and production date from LIS when Stock and MF are unavailable', () => {
@@ -1197,7 +1197,7 @@ test('enrichExternalCoaDocumentsWithErpLots uses the single matching label produ
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-16');
 });
 
-test('enrichExternalCoaDocumentsWithErpLots prefers production request Batches over RM stock lots', () => {
+test('enrichExternalCoaDocumentsWithErpLots rejects production Batches from a different Item No', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-KARAT', Line: 10000, ItemNo: 'F-KRT35-1X20',
     TradeName: 'กะรัต 35', CommonName: 'CYPERMETHRIN 35% W/V EC', ShipmentDate: '2026-11-09', remark: 'COA',
@@ -1218,10 +1218,8 @@ test('enrichExternalCoaDocumentsWithErpLots prefers production request Batches o
     mfRows: [],
   }, [petition]);
 
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), ['080', '081', '082']);
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
-    '2026-11-11', '2026-11-11', '2026-11-11',
-  ]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), [undefined]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [undefined]);
 });
 
 test('manual route creates an ERP-linked COA without a petition and hides the ERP request row', async () => {

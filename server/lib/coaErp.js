@@ -673,15 +673,18 @@ function findBestRequestItem(petitions, source, labRequests = []) {
     }
   }
 
-  candidates.sort((left, right) => right.identityTier - left.identityTier
+  const eligibleCandidates = sourceItemNo
+    ? candidates.filter((candidate) => candidate.identityTier === 3)
+    : candidates;
+  eligibleCandidates.sort((left, right) => right.identityTier - left.identityTier
     || right.identityScore - left.identityScore
     || left.dateDistance - right.dateDistance
     || String(right.petition.updatedAt || '').localeCompare(String(left.petition.updatedAt || '')));
-  const best = candidates[0];
+  const best = eligibleCandidates[0];
   if (!best) return null;
   const bestProductionDate = normalizeIsoDate(best.item.productionDate)
     || lotSnapshot(best.item.lotNo).productionDate;
-  const items = candidates
+  const items = eligibleCandidates
     .filter((candidate) => candidate.petition === best.petition
       && candidate.identityTier === best.identityTier
       && candidate.identityScore === best.identityScore
@@ -732,10 +735,13 @@ function findBestCoaHistorySample(coas, source) {
     }
   }
 
-  candidates.sort((left, right) => right.identityTier - left.identityTier
+  const eligibleCandidates = sourceItemNo
+    ? candidates.filter((candidate) => candidate.identityTier >= 2)
+    : candidates;
+  eligibleCandidates.sort((left, right) => right.identityTier - left.identityTier
     || left.dateDistance - right.dateDistance
     || String(right.coa.updatedAt || '').localeCompare(String(left.coa.updatedAt || '')));
-  return candidates[0] || null;
+  return eligibleCandidates[0] || null;
 }
 
 function cleanLegacyBatch(value) {
