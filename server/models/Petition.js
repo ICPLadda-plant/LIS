@@ -184,7 +184,8 @@ const PetitionSchema = new mongoose.Schema(
     // รับตัวอย่างทีละป้าย (คำขอที่มีหลายเลขป้ายต่อฝั่ง): key = กลุ่มใน sampleLabelNumbers.groups
     // qcReceivedAt/labReceivedAt ตั้งเมื่อรับครบทุกป้ายของฝั่งนั้น
     labelReceipts: {
-      type: [new mongoose.Schema({ key: String, side: { type: String, enum: ['qc', 'lab'] }, receivedAt: Date, receivedBy: String }, { _id: false })],
+      // runNo = เลขลำดับรายวันของป้าย L นั้น (ฝั่ง lab) — คนละ L รับคนละวันได้คนละเลข
+      type: [new mongoose.Schema({ key: String, side: { type: String, enum: ['qc', 'lab'] }, receivedAt: Date, receivedBy: String, runNo: String }, { _id: false })],
       default: undefined,
     },
     // ใบนำส่งที่ Production ยกเลิก/เปลี่ยน QC-Lab (routes/productionIntegration.js): เลขเดิมถูกถอดออกจาก sampleLabelNumbers.groups

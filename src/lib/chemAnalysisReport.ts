@@ -1,35 +1,23 @@
 import type { Petition, PetitionItem, PetitionItemApproval, QCTestResult } from "@/types/petition.types";
 import type { LabReportPage, LabReportRow } from "@/lib/labReport";
-import { buddhistDate } from "@/lib/labReport";
+import { buddhistDate, labRunNoForItem } from "@/lib/labReport";
 import { itemRequiresSide } from "@/lib/itemApprovals";
+import { labApprovedAny } from "@/lib/petitionPrintability";
 import { mediaUrlsFromText } from "@/lib/mediaUrls";
 import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
 import { isSgValueKey } from "@/lib/densitySync";
-import { labReceivedAt } from "@/lib/receiveStatus";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
 import { matchSubstanceKey, parseSubstances } from "@/lib/substances";
 import { productionItemNote } from "@/lib/samplePart";
-// วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
-// ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
-export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
+// วันและเวลาส่งใน F-CHM-01-01 ต้องมาจาก Scanner V ของใบนำส่ง/รอบนี้เท่านั้น
+export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | undefined {
   const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
   const times = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key) && d.sentAt).map((d) => d.sentAt as string).sort();
-  if (times[0]) return times[0];
-  // วันส่งตามแผนของรายการ (labelSampledDate) เลยวันที่ส่งของคำร้อง = ส่งรอบหลัง ไม่ใช่รอบแรก
-  // ponytail: ไม่มีเวลาส่งรายใบ จึงใช้เวลา Lab รับแทน ถ้าไม่มีใช้วันส่งตามแผน
-  const planned = items.map((item) => item.labelSampledDate?.slice(0, 10)).filter(Boolean).sort().at(-1);
-  if (petition.sampleSentAt && !(planned && planned > bangkokDay(petition.sampleSentAt))) return petition.sampleSentAt;
-  if (planned) {
-    const received = labReceivedAt(petition);
-    return received && bangkokDay(received) >= planned ? received : planned;
-  }
-  return petition.sampleSentAt ?? (petition.labelDeliveries ?? []).map((d) => d.sentAt).filter(Boolean).sort()[0];
+  return times[0];
 }
-
-const bangkokDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
 export const CHEM_REPORT_SAMPLES_PER_SHEET = 7;
@@ -56,6 +44,8 @@ export interface ChemReportSheet {
     sampleName: string;
     sampleCount: string;
     submissionNo: string;
+    /** Scanner V timestamp ที่ใช้สร้าง sentDate/sentTime คู่เดียวกัน */
+    sentAt?: string;
     sentDate: string;
     sentTime: string;
     importDate: string;
@@ -72,14 +62,8 @@ export interface ChemReportSheet {
     labHeadName: string;
   };
   qc: {
-    passBatches: string;
-    failBatches: string;
     remark: string;
     qcHeadName: string;
-    usableBatches: string;
-    unusableBatches: string;
-    managerName: string;
-    managerDate: string;
   };
 }
 
@@ -118,7 +102,7 @@ export function qcSpecificGravity(results: QCTestResult[], seq: number): string 
  * ส่วนของ QC ในใบจะเติมตามผลที่ QC ตัดสินแล้วเท่านั้น (รายการที่ยังรอตัดสินเว้นว่าง) และต้องมีรายการที่ส่ง Lab
  */
 export function canPrintChemAnalysisReport(petition: Petition): boolean {
-  if (petition.status !== "approved" && !petition.labApprovedAt) return false;
+  if (petition.status !== "approved" && !labApprovedAny(petition)) return false;
   return (petition.items ?? []).some((item) => itemRequiresSide(petition, item, "lab"));
 }
 
@@ -166,8 +150,6 @@ function testRound(petition: Petition, item: PetitionItem): number {
   return 1 + retests;
 }
 
-type ItemOutcome = "pass" | "accepted-oos" | "rejected" | "pending";
-
 // หมายเหตุฝ่ายผลิต "ส่งวิเคราะห์ครั้งที่ N" มีผลเหนือจำนวนครั้งที่นับจากระบบ
 export function noteTestRound(note: string): number | undefined {
   const round = Number(note.match(/ส่งวิเคราะห์\s*ครั้งที่\s*(\d+)/)?.[1]);
@@ -176,16 +158,6 @@ export function noteTestRound(note: string): number | undefined {
 
 function approvalsFor(petition: Petition, seq: number): PetitionItemApproval[] {
   return (petition.itemApprovals ?? []).filter((entry) => Number(entry.seq) === Number(seq));
-}
-
-// รวมผลอนุมัติทั้ง 2 ฝั่ง: ฝั่งใดไม่อนุมัติ = ไม่อนุมัติ, ฝั่งใดอนุมัตินอกเกณฑ์ = นอกเกณฑ์แต่นำไปใช้ได้
-function itemOutcome(petition: Petition, item: PetitionItem): ItemOutcome {
-  const entries = approvalsFor(petition, item.seq);
-  if (entries.some((entry) => entry.status === "rejected")) return "rejected";
-  if (entries.some((entry) => entry.conclusion === "accepted-oos")) return "accepted-oos";
-  if (entries.some((entry) => entry.status === "approved")) return "pass";
-  if (petition.status === "approved") return petition.conclusion === "accepted-oos" ? "accepted-oos" : "pass";
-  return "pending";
 }
 
 function latest(entries: PetitionItemApproval[]): PetitionItemApproval | undefined {
@@ -198,21 +170,12 @@ function timeOf(iso?: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return `${String(date.getHours()).padStart(2, "0")}.${String(date.getMinutes()).padStart(2, "0")}`;
-}
-
-// รวมเวลาส่งหลายตัวอย่าง: "08.34 น." + "10.05, 08.34 น." → "08.34, 10.05 น."
-export function joinSentTimes(times: string[]): string {
-  const all = unique(times.flatMap((t) => t.replace(/\s*น\.$/, "").split(", "))).sort();
-  return all.length ? `${all.join(", ")} น.` : "";
-}
-
-// เวลาส่งของแต่ละตัวอย่าง = เวลา Lab รับป้ายนั้น ถ้าไม่มีใช้เวลา Lab รับของคำร้อง
-function sheetSentTimes(petition: Petition, items: PetitionItem[]): string {
-  return joinSentTimes(items.map((item) => timeOf(
-    petition.labelReceipts?.find((r) => r.side === "lab" && r.key === sampleLabelGroupKey(item))?.receivedAt
-      || labReceivedAt(petition),
-  )));
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Bangkok",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date).replace(":", ".");
 }
 
 /**
@@ -248,28 +211,24 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         testRound: String(noteTestRound(productionItemNote(item.note)) ?? testRound(petition, item)),
         sampleNo: page.sample.sampleId ? clean(page.sample.sampleNo) : "",
         criteria: unique(ai.map((row) => row.criteria)).join(" · "),
-        outcome: itemOutcome(petition, item),
       };
     });
-    const batchesWith = (...outcomes: ItemOutcome[]) => unique(
-      samples.filter((sample) => outcomes.includes(sample.outcome)).map((sample) => sample.batchNo),
-    ).join(", ");
     const chunkApprovals = chunk.flatMap(({ item }) => approvalsFor(petition, item.seq));
     const qcHead = latest(chunkApprovals.filter((entry) => entry.side === "qc")) ?? latest(chunkApprovals);
-    const hasOos = samples.some((sample) => sample.outcome === "accepted-oos" || sample.outcome === "rejected");
-    const oosApproval = latest(chunkApprovals.filter((entry) => entry.conclusion === "accepted-oos" || entry.status === "rejected"));
     const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
+    const sentAt = sheetSentAt(petition, chunk.map(({ item }) => item));
 
     sheets.push({
-      runNo: clean(petition.labDailyRunNo),
+      runNo: unique(chunk.map(({ item }) => clean(labRunNoForItem(petition, item)))).join(", "),
       customer: {
         recipientName: clean(first.customer.name),
         department: clean(first.customer.department),
         sampleName: unique(chunk.map(({ page }) => displayDrugName(page.sample.name))).join(", "),
         sampleCount: String(chunk.length),
         submissionNo: unique(chunk.map(({ page }) => page.sample.submissionNo)).join(", "),
-        sentDate: buddhistDate(sheetSentAt(petition, chunk.map(({ item }) => item))),
-        sentTime: sheetSentTimes(petition, chunk.map(({ item }) => item)),
+        sentAt,
+        sentDate: buddhistDate(sentAt),
+        sentTime: sentAt ? `${timeOf(sentAt)} น.` : "",
         importDate: petition.dept === "rm" ? buddhistDate(petition.receivedAt) : "",
         batchNo: petition.dept === "rm" ? unique(samples.map((sample) => sample.batchNo)).join(", ") : "",
         testRound: petition.dept === "rm" ? unique(samples.map((sample) => sample.testRound)).join(", ") : "",
@@ -285,14 +244,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         labHeadName: clean(first.labHeadName),
       },
       qc: {
-        passBatches: batchesWith("pass"),
-        failBatches: batchesWith("accepted-oos", "rejected"),
         remark: remarks.join(" / "),
         qcHeadName: clean(qcHead?.by),
-        usableBatches: batchesWith("accepted-oos"),
-        unusableBatches: batchesWith("rejected"),
-        managerName: hasOos ? clean(oosApproval?.by) : "",
-        managerDate: hasOos ? buddhistDate(oosApproval?.at) : "",
       },
     });
   }

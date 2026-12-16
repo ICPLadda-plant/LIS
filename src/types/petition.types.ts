@@ -297,7 +297,7 @@ interface PetitionBase {
   qcReceivedAt?: string | null;
   qcReceivedBy?: string;
   /** รับตัวอย่างทีละป้าย: key = กลุ่มใน sampleLabelNumbers.groups; ฝั่งนั้นนับว่ารับแล้วเมื่อครบทุกป้าย */
-  labelReceipts?: Array<{ key: string; side: 'qc' | 'lab'; receivedAt?: string; receivedBy?: string }>;
+  labelReceipts?: Array<{ key: string; side: 'qc' | 'lab'; receivedAt?: string; receivedBy?: string; runNo?: string }>;
   /** ส่งตัวอย่างทีละใบนำส่ง: key = กลุ่มใน sampleLabelNumbers.groups; sampleSentAt ตั้งเมื่อส่งครบทุกใบ */
   labelDeliveries?: Array<{ key: string; sentAt?: string; sentBy?: string; deliveredBy?: string }>;
   labCompletedAt?: string | null;
@@ -324,7 +324,7 @@ interface PetitionBase {
     basis: Array<{ code: string; name?: string; minutes: number; source: "standard" | "default"; standardTimeId?: string; estimatedSource?: string }>;
   } | null;
   /** มีค่าเมื่อผู้รับผิดชอบกด "แก้ไข" ผล Lab ที่บันทึกแล้วและยังไม่กดบันทึก/ยกเลิก */
-  labEditSession?: { startedAt: string; startedBy?: string; reason: string } | null;
+  labEditSession?: { startedAt: string; startedBy?: string; reason: string; slip?: string; itemSeqs?: number[] } | null;
   qcCompletedSlips?: { key: string; slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string }[];
   labCompletedSlips?: { slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string; approvedAt?: string; approvedBy?: string; abnormal?: boolean; abnormalNote?: string }[];
   /** ออกผล Lab ทั้งคำร้องแบบผลผิดปกติ (อนุมัติตามค่าที่ได้ — ไม่ใช่ตัดสินว่าผ่าน) */

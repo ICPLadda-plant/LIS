@@ -46,7 +46,7 @@ const { sendProductionCancel, notifyProductionOnEvent } = require('../lib/produc
 const labSlipAbnormal = require('../lib/labSlipAbnormal');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
-const { nextLabReportNos, nextLabDailyRunNo } = require('../lib/labReportNumber');
+const { nextLabReportNos, nextLabDailyRunNo, bangkokDateKey } = require('../lib/labReportNumber');
 const User = require('../models/User');
 const { withHiddenPetitionsExcluded } = require('../lib/petitionResultVisibility');
 
@@ -1435,6 +1435,8 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
     const action = String(req.body?.action || '').trim();
     if (!['edit-start', 'edit-save', 'edit-cancel', 'clear'].includes(action)) return badRequest(res, 'action ไม่ถูกต้อง');
     const reason = String(req.body?.reason || '').trim();
+    const requestedSeqs = [...new Set((Array.isArray(req.body?.itemSeqs) ? req.body.itemSeqs : []).map(Number).filter(Number.isFinite))];
+    const requestedSlip = String(req.body?.slip || '').trim();
     if (['edit-start', 'clear'].includes(action) && !reason) return badRequest(res, 'กรุณาระบุเหตุผล');
     if (reason.length > 2000) return badRequest(res, 'เหตุผลยาวเกินไป');
 
@@ -1445,15 +1447,37 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
     if (!canTestSide(user, doc, 'lab')) return res.status(403).json({ error: { message: 'ไม่มีสิทธิ์แก้ไขผล Lab นี้' } });
     // หัวหน้า Lab แก้ไขผลได้ทุกช่วง (หลังออกผล/หลัง Final Result) — ต้องมีเหตุผลและเก็บ log; ล้างค่ายังทำได้เฉพาะก่อนออกผล
     const isLabHeadUser = normalizeRoles(user).some((role) => role === 'admin' || role === 'lab-head');
+    if (!isLabHeadUser) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab หรือ Admin ที่แก้ไขผล Lab ได้' } });
     if (['success', 'approved', 'rejected'].includes(doc.status) || doc.labApprovedAt) {
       const headOverride = isLabHeadUser && doc.status !== 'rejected' && action !== 'clear';
       if (!headOverride) return res.status(409).json({ error: { message: 'ผล Lab ออกผลแล้ว ไม่สามารถแก้ไขหรือล้างค่าได้' } });
     }
-    if (!doc.labCompletedAt) return res.status(409).json({ error: { message: 'ยังไม่ได้บันทึกผล Lab' } });
+    const session = doc.labEditSession || null;
+    const closesSession = action === 'edit-save' || action === 'edit-cancel';
+    if (closesSession && !session) return res.status(409).json({ error: { message: 'ไม่มีการแก้ไขผลที่เปิดอยู่' } });
+    if (closesSession && requestedSlip && requestedSlip !== String(session.slip || '')) return res.status(409).json({ error: { message: 'ใบนำส่งไม่ตรงกับการแก้ไขที่เปิดอยู่' } });
+    if (closesSession && requestedSeqs.length) {
+      const sessionSeqs = (session.itemSeqs || []).map(Number);
+      if (requestedSeqs.length !== sessionSeqs.length || requestedSeqs.some((seq) => !sessionSeqs.includes(seq))) {
+        return res.status(409).json({ error: { message: 'รายการตัวอย่างไม่ตรงกับการแก้ไขที่เปิดอยู่' } });
+      }
+    }
+    const completedSlip = requestedSlip
+      ? (doc.labCompletedSlips || []).find((entry) => entry.slip === requestedSlip)
+      : null;
+    const itemSeqs = requestedSeqs.length ? requestedSeqs : (completedSlip?.itemSeqs || []).map(Number);
+    const exactSlip = itemSeqs.length
+      ? (doc.labCompletedSlips || []).find((entry) => {
+        const seqs = (entry.itemSeqs || []).map(Number);
+        return seqs.length === itemSeqs.length && seqs.every((seq) => itemSeqs.includes(seq)) && (!requestedSlip || entry.slip === requestedSlip);
+      })
+      : null;
+    if (!closesSession && (requestedSlip || requestedSeqs.length) && !exactSlip) return res.status(409).json({ error: { message: 'ใบนำส่งหรือรายการยังไม่ได้บันทึกผล Lab' } });
+    if (!closesSession && !doc.labCompletedAt && !exactSlip) return res.status(409).json({ error: { message: 'ยังไม่ได้บันทึกผล Lab ของใบนำส่งนี้' } });
+    if (!closesSession && itemSeqs.length && itemSeqs.some((seq) => !(doc.items || []).some((item) => Number(item.seq) === seq))) return badRequest(res, 'รายการตัวอย่างไม่ตรงกับคำร้อง');
 
     const actor = user.name || user.email;
     const now = new Date();
-    const session = doc.labEditSession || null;
     const batchesBefore = approvedBatchNos(doc);
     const statusBeforeAction = doc.status;
     let headApprovedSeqs = [];
@@ -1462,17 +1486,16 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
 
     if (action === 'edit-start') {
       if (session) return res.status(409).json({ error: { message: 'มีการแก้ไขผลค้างอยู่ กรุณาบันทึกหรือยกเลิกก่อน' } });
-      const before = snapshotOf(await labResultDocs(doc._id));
-      doc.labEditSession = { startedAt: now, startedBy: actor, reason, snapshot: before };
-      note = `เริ่มแก้ไขผล Lab: ${reason}`;
-      metadata = { side: 'lab', action, reason };
+      const before = snapshotOf(await labResultDocs(doc._id, itemSeqs.length ? itemSeqs : undefined));
+      doc.labEditSession = { startedAt: now, startedBy: actor, reason, slip: exactSlip?.slip, itemSeqs, snapshot: before };
+      note = `เริ่มแก้ไขผล Lab${exactSlip?.slip ? ` ใบนำส่ง ${exactSlip.slip}` : ''}: ${reason}`;
+      metadata = { side: 'lab', action, reason, slip: exactSlip?.slip, itemSeqs };
     } else if (action === 'edit-save' || action === 'edit-cancel') {
-      if (!session) return res.status(409).json({ error: { message: 'ไม่มีการแก้ไขผลที่เปิดอยู่' } });
-      if (action === 'edit-cancel') await restoreLabResults(doc._id, session.snapshot);
-      const after = action === 'edit-save' ? snapshotOf(await labResultDocs(doc._id)) : session.snapshot;
+      if (action === 'edit-cancel') await restoreLabResults(doc._id, session.snapshot, session.itemSeqs?.length ? session.itemSeqs : undefined);
+      const after = action === 'edit-save' ? snapshotOf(await labResultDocs(doc._id, session.itemSeqs?.length ? session.itemSeqs : undefined)) : session.snapshot;
       doc.labEditSession = null;
       note = action === 'edit-save' ? `บันทึกการแก้ไขผล Lab: ${session.reason}` : `ยกเลิกการแก้ไขผล Lab: ${session.reason}`;
-      metadata = { side: 'lab', action, reason: session.reason, startedAt: session.startedAt, startedBy: session.startedBy, before: session.snapshot, after };
+      metadata = { side: 'lab', action, reason: session.reason, slip: session.slip, itemSeqs: session.itemSeqs, startedAt: session.startedAt, startedBy: session.startedBy, before: session.snapshot, after };
       // หัวหน้า Lab แก้ไข = อนุมัติรายการที่แก้ทันที (ไม่ย้อนกลับไปรออนุมัติ)
       if (action === 'edit-save' && isLabHeadUser) {
         headApprovedSeqs = changedLabResultSeqs(session.snapshot, after)
@@ -1491,11 +1514,21 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
         }
       }
     } else {
-      if (session) await restoreLabResults(doc._id, session.snapshot);
-      const before = await clearLabResults(doc._id);
+      // ห้าม clear ซ้อนระหว่าง edit session: restore + clear เป็นคนละ DB writes และอาจแตะผล sibling
+      if (session) return res.status(409).json({ error: { message: 'มีการแก้ไขผลค้างอยู่ กรุณาบันทึกหรือยกเลิกก่อนล้างค่า' } });
+      const before = await clearLabResults(doc._id, itemSeqs.length ? itemSeqs : undefined);
       doc.labEditSession = null;
-      doc.labCompletedAt = null;
-      doc.labCompletedBy = undefined;
+      if (exactSlip) {
+        doc.labCompletedSlips = (doc.labCompletedSlips || []).filter((entry) => entry !== exactSlip);
+        const seqs = new Set(itemSeqs);
+        slipAssignmentEntries(doc, (doc.items || []).filter((item) => seqs.has(Number(item.seq))), exactSlip.slip)
+          .forEach((entry) => { entry.completedAt = undefined; entry.completedBy = undefined; });
+        doc.markModified('labCompletedSlips');
+        doc.markModified('substanceAssignments');
+      } else {
+        doc.labCompletedAt = null;
+        doc.labCompletedBy = undefined;
+      }
       note = `ล้างค่าผล Lab: ${reason}`;
       metadata = { side: 'lab', action, reason, before, after: [], assignedTo: doc.assignedTo || null };
     }
@@ -1959,11 +1992,14 @@ async function receivePetition(req, res) {
     const receiveGroups = labelPlan ? labelPlan.keys.map((key, i) => ({ key, label: labelPlan.labels[i] })) : sideLabelGroups(before, side);
     const notSent = undeliveredLabelKeys(before, receiveGroups.map((group) => group.key));
     if (notSent.length) return res.status(409).json({ error: { message: `ป้าย ${receiveGroups.filter((group) => notSent.includes(group.key)).map((group) => group.label).join(', ')} ยังไม่ได้สแกนส่ง กรุณาส่งตัวอย่างก่อนรับ`, code: 'LABEL_NOT_SENT' } });
-    const labelPush = labelPlan ? { $push: { labelReceipts: { $each: labelPlan.keys.map((key) => ({ key, side, receivedAt: now, receivedBy: actor })) } } } : {};
     const labelNote = labelPlan ? ` ป้าย ${labelPlan.labels.join(', ')} (${labelPlan.receivedCount}/${labelPlan.total})` : '';
-    // เลขรันมุมขวาได้ตั้งแต่ Lab รับป้ายแรก (ไม่ต้องรอครบทุกป้าย)
+    // เลขรันมุมขวาตามวันที่ Lab กดรับ: รับทีละป้าย L — ป้ายที่รับวันเดียวกันใช้เลขเดียวกัน คนละวันออกเลขใหม่ (ไม่ใช้เลขของวันก่อน)
     // ponytail: ถ้าบันทึกชนกัน (409) เลขที่จองไว้จะข้าม — ยอมรับได้ ถ้าต้องไม่ข้ามเลยค่อยย้ายไปจองหลังบันทึกสำเร็จ
-    const runNo = side === 'lab' && !before.labDailyRunNo ? await nextLabDailyRunNo(now) : null;
+    const today = bangkokDateKey(now);
+    const sameDayRunNo = (before.labelReceipts || []).find((r) => r.side === 'lab' && r.runNo && r.receivedAt && bangkokDateKey(new Date(r.receivedAt)) === today)?.runNo;
+    const labelRunNo = side === 'lab' && labelPlan ? sameDayRunNo || await nextLabDailyRunNo(now) : null;
+    const runNo = side === 'lab' && !before.labDailyRunNo ? labelRunNo || await nextLabDailyRunNo(now) : null;
+    const labelPush = labelPlan ? { $push: { labelReceipts: { $each: labelPlan.keys.map((key) => ({ key, side, receivedAt: now, receivedBy: actor, ...(labelRunNo ? { runNo: labelRunNo } : {}) })) } } } : {};
     if (labelPlan && !labelPlan.complete) {
       const doc = await Petition.findOneAndUpdate(versionGuard, { ...labelPush, ...(runNo ? { $set: { labDailyRunNo: runNo } } : {}), $inc: { __v: 1 } }, { new: true });
       if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
@@ -2018,6 +2054,37 @@ const queuedReceivePetition = serializePetitionWrite(receivePetition);
 
 // PATCH /api/petitions/:id/receive  → QC/Lab รับตัวอย่าง (scan รับ)
 router.patch('/:id/receive', queuedReceivePetition);
+
+// PATCH /api/petitions/:id/lab-run-no { key?, runNo } → Lab แก้เลขลำดับรายวันเอง (จำไว้ใช้ออกใบรายงาน/COA)
+// key = ป้าย L ที่รับแยก (labelReceipts); ไม่ส่ง key = เลขระดับคำร้อง (labDailyRunNo)
+router.patch('/:id/lab-run-no', serializePetitionWrite(async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    if (!canClaimLabWork(user)) return res.status(403).json({ error: { message: 'เฉพาะเจ้าหน้าที่ Lab ที่แก้เลขลำดับได้' } });
+    const raw = String(req.body?.runNo ?? '').trim();
+    if (!/^\d{1,3}$/.test(raw) || Number(raw) < 1) return res.status(400).json({ error: { message: 'เลขลำดับต้องเป็นตัวเลข 1-999' } });
+    const runNo = raw.padStart(2, '0');
+    const key = req.body?.key ? String(req.body.key) : '';
+    const doc = await Petition.findOne(petitionQuery(req.params.id));
+    if (!doc || (doc.adminOnly && !isLabAssignHead(user))) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    let before = doc.labDailyRunNo || '';
+    if (key) {
+      const receipts = (doc.labelReceipts || []).filter((r) => r.side === 'lab' && r.key === key);
+      if (!receipts.length) return res.status(404).json({ error: { message: 'ไม่พบป้ายที่ Lab รับ' } });
+      before = receipts[0].runNo || before;
+      receipts.forEach((r) => { r.runNo = runNo; });
+      doc.markModified('labelReceipts');
+    } else {
+      doc.labDailyRunNo = runNo;
+    }
+    await doc.save();
+    logAudit(doc, { event: 'updated', toStatus: doc.status, actor: user.name || user.employeeId || '', note: `แก้เลขลำดับ ${before || '-'} → ${runNo}`, metadata: { type: 'labRunNo', key, runNo } });
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
 
 const RECEIVE_BATCH_MAX = 50;
 

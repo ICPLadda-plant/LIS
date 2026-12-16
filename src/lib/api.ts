@@ -1094,10 +1094,11 @@ export const api = {
     petitionId: string,
     action: "edit-start" | "edit-save" | "edit-cancel" | "clear",
     reason?: string,
+    target?: { slip: string; itemSeqs: number[] },
   ) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}/lab-result-action`, {
       method: "POST",
-      body: JSON.stringify({ action, reason }),
+      body: JSON.stringify({ action, reason, ...target }),
     }),
   findRejectedByBatch: (batchNo: string, employeeId: string) => {
     const qs = new URLSearchParams({ batchNo, employeeId }).toString();

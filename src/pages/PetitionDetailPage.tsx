@@ -65,7 +65,7 @@ import ParameterRemarksCard from '@/components/lis/ParameterRemarksCard';
 import { buildLaLisAssistant, type LaLisIssue } from '@/lib/laLisAssistant';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
 import { labReportPagesWithResults } from '@/lib/labReport';
-import { canPrintSampleLabel, canPrintPreReport, canPrintLabResult } from '@/lib/petitionPrintability';
+import { canPrintSampleLabel, canPrintPreReport, canPrintLabResult, withApprovedLabItems } from '@/lib/petitionPrintability';
 import { isVisibleInAssignQueue, isWaitingForAssignment } from '@/lib/petitionQueueVisibility';
 import { labReceivedAt } from '@/lib/receiveStatus';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
@@ -238,11 +238,12 @@ export default function PetitionDetailPage({ mode = 'petition' }: PetitionDetail
     () => data ? buildLaLisAssistant(data, labRequests, assistantGroups) : null,
     [data, labRequests, assistantGroups],
   );
+  const printData = useMemo(() => (data ? withApprovedLabItems(data) : null), [data]);
   const labReportPages = useMemo(
-    () => data ? buildLabResultReportPages({ petition: data, labRequests: labRequests ?? [], parameters, qcResults, groupMembership }) : [],
-    [data, labRequests, parameters, qcResults, groupMembership],
+    () => printData ? buildLabResultReportPages({ petition: printData, labRequests: labRequests ?? [], parameters, qcResults, groupMembership }) : [],
+    [printData, labRequests, parameters, qcResults, groupMembership],
   );
-  const chemSheets = useMemo(() => (data ? buildChemAnalysisSheets(data, labReportPages, qcResults) : []), [data, labReportPages, qcResults]);
+  const chemSheets = useMemo(() => (printData ? buildChemAnalysisSheets(printData, labReportPages, qcResults) : []), [printData, labReportPages, qcResults]);
   const labResultPrintPages = useMemo(() => labReportPagesWithResults(labReportPages), [labReportPages]);
   const chemReportPrintable = data ? canPrintChemAnalysisReport(data) && chemSheets.length > 0 : false;
 

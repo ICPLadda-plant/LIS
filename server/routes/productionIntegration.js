@@ -386,6 +386,46 @@ router.post('/petitions/:petitionNo/labels/change-side', async (req, res) => {
   }
 });
 
+// เพิ่มฝั่งที่สองให้ batch เดิม (QC → QC + Lab หรือกลับกัน): ใบเดิมคงอยู่ ออกเลขใหม่ของอีกฝั่ง
+// body: { requestNo, labelNo, toSide, quantity: "300 G", reason?, addedBy? }
+router.post('/petitions/:petitionNo/labels/add-side', async (req, res) => {
+  try {
+    const toSide = req.body?.toSide;
+    const quantity = String(req.body?.quantity || '').trim();
+    if (!['qc', 'lab'].includes(toSide)) return fail(res, 400, 'bad_request', 'toSide ต้องเป็น qc หรือ lab');
+    if (!quantity) return fail(res, 400, 'bad_request', 'กรุณาระบุปริมาณของฝั่งที่เพิ่ม');
+    const ctx = await loadLabel(req, res, 'addedBy');
+    if (!ctx) return;
+    const { petition, label, actor } = ctx;
+    if (label.side === toSide) return fail(res, 409, 'same_side', `ใบนำส่ง ${label.label_no} อยู่ฝั่ง ${toSide.toUpperCase()} อยู่แล้ว`);
+    const groups = (petition.sampleLabelNumbers?.groups || []).map((g) => ({ ...g }));
+    const group = groups.find((g) => g.key === label.key);
+    if (!group || group[toSide]) return fail(res, 409, 'side_exists', `Batch นี้มีใบนำส่งฝั่ง ${toSide.toUpperCase()} อยู่แล้ว`);
+    const adminOnly = Boolean(petition.adminOnly);
+    const year = Number(petition.sampleLabelNumbers.year);
+    const newNo = formatSampleLabelNo(toSide, await nextSampleLabelSequence(adminOnly ? `${toSide}Admin` : toSide, year), adminOnly);
+    group[toSide] = newNo;
+    // ชิ้นเดิมทั้งหมดเป็นของฝั่งเดิม + ต่อท้ายหนึ่งชิ้นของฝั่งใหม่
+    const items = (petition.items || []).map((item) => {
+      if (sampleLabelGroupKey(item) !== label.key || !itemSendsTo(item, label.side)) return item;
+      const qtys = item.labelQuantities?.length ? item.labelQuantities : [item.labelQuantity].filter(Boolean);
+      const sides = item.labelQuantitySides?.length === qtys.length ? item.labelQuantitySides : qtys.map(() => label.side);
+      const labelQuantities = [...qtys, quantity];
+      // sampleQuantity = จำนวนป้าย; ต้องครอบชิ้นใหม่ไม่งั้นฝั่งใหม่ไม่ถูกนับ
+      return { ...item, sendToQc: true, sendToLab: true, sampleQuantity: Math.max(labelQuantities.length, Math.floor(Number(item.sampleQuantity)) || 1), labelQuantities, labelQuantity: labelQuantities.join(', '), labelQuantitySides: [...sides, toSide] };
+    });
+    const routeTargets = (petition.routeTargets || []).length && !petition.routeTargets.includes(toSide) ? [...petition.routeTargets, toSide] : petition.routeTargets;
+    const reason = String(req.body?.reason || '').trim();
+    const newLabel = `${newNo}/${String(year % 100).padStart(2, '0')}`;
+    const saved = await saveLabelChange(petition, { items, routeTargets, 'sampleLabelNumbers.groups': groups },
+      { actor, note: `Production เพิ่มใบนำส่ง ${toSide.toUpperCase()} ${newLabel} ให้ Batch ของ ${label.label_no}${reason ? `: ${reason}` : ''}`, metadata: { type: 'labelSideAdded', labelNo: label.label_no, newLabelNo: newLabel, key: label.key, toSide, quantity, reason } });
+    if (!saved) return fail(res, 409, 'conflict', 'คำขอเปลี่ยนแปลงแล้ว กรุณาลองใหม่');
+    res.json({ ok: true, labelNo: label.label_no, newLabelNo: newLabel, labels: labelStatuses(saved.toObject()) });
+  } catch (err) {
+    fail(res, 400, 'bad_request', err.message);
+  }
+});
+
 const FIELDS = { sendDate: 'วันส่ง', quantity: 'ปริมาณ', remark: 'หมายเหตุ', collectDate: 'วันเก็บตัวอย่าง', productionDate: 'วันผลิต', unit: 'หน่วย', samplePart: 'ส่วนตัวอย่าง', batchNo: 'Batch' };
 const EDITABLE = ['requestNo', 'labelNo', 'updatedBy', ...Object.keys(FIELDS)];
 const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);

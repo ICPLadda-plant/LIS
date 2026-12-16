@@ -16,14 +16,15 @@ import type { Petition } from "@/types/petition.types";
 export default function LabHeadEditAction({ petition }: { petition: Petition }) {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<string | false>(false);
   const isLabHead = normalizeRoles(user).some((role) => role === "admin" || role === "lab-head");
-  if (!isLabHead || !petition.labCompletedAt || petition.status === "rejected") return null;
+  const completedSlips = petition.labCompletedSlips ?? [];
+  if (!isLabHead || (!petition.labCompletedAt && !completedSlips.length) || petition.status === "rejected") return null;
 
-  const editPath = `/lab-testing/${petition._id}`;
+  const editPath = (slip?: string) => `/lab-testing/${petition._id}${slip ? `?slip=${encodeURIComponent(slip)}` : ""}`;
   if (petition.labEditSession) {
     return (
-      <Button variant="primary-outline" className="gap-2" onClick={() => navigate(editPath)}>
+      <Button variant="primary-outline" className="gap-2" onClick={() => navigate(editPath(petition.labEditSession?.slip))}>
         <Pencil className="h-4 w-4" /> ไปหน้าแก้ไขผล Lab
       </Button>
     );
@@ -31,20 +32,25 @@ export default function LabHeadEditAction({ petition }: { petition: Petition }) 
 
   return (
     <>
-      <Button variant="primary-outline" className="gap-2" onClick={() => setOpen(true)}>
+      {completedSlips.length ? completedSlips.map((entry) => (
+        <Button key={entry.slip} variant="primary-outline" className="gap-2" onClick={() => setOpen(entry.slip)}>
+          <Pencil className="h-4 w-4" /> แก้ไขผล {entry.slip}
+        </Button>
+      )) : <Button variant="primary-outline" className="gap-2" onClick={() => setOpen("legacy")}>
         <Pencil className="h-4 w-4" /> แก้ไขผล (หัวหน้า Lab)
-      </Button>
+      </Button>}
       <ItemDecisionDialog
-        open={open}
-        onOpenChange={setOpen}
+        open={!!open}
+        onOpenChange={(next) => !next && setOpen(false)}
         title="แก้ไขผล Lab"
         description="ระบุเหตุผลที่ต้องแก้ไขผล ระบบจะเก็บค่าเดิมและเหตุผลไว้ในประวัติ รายการที่แก้จะถือว่าอนุมัติแล้ว"
         confirmLabel="เริ่มแก้ไข"
         onConfirm={async (reason) => {
           try {
-            await api.labResultAction(petition._id, "edit-start", reason);
+            const entry = completedSlips.find((item) => item.slip === open);
+            await api.labResultAction(petition._id, "edit-start", reason, entry ? { slip: entry.slip, itemSeqs: entry.itemSeqs } : undefined);
             toast.success("เปิดแก้ไขผล Lab แล้ว");
-            navigate(editPath);
+            navigate(editPath(entry?.slip));
           } catch (error) {
             toast.error(error instanceof Error ? error.message : "เปิดแก้ไขไม่สำเร็จ");
             throw error;

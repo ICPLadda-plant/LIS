@@ -333,7 +333,7 @@ function HazardLabelCard({ petition, item, yearShort, copyIndex, additionalSampl
             <Field label="ผู้ขาย" value={item.labelSeller} />
           </div>
           <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] gap-1.5">
-            <Field label="ปริมาณ" value={labelQuantityText(item, copyIndex, additionalSampleRequest)} />
+            <Field label="ปริมาณ" value={labelQuantityText(item, copyIndex, additionalSampleRequest)} valueClassName="leading-tight" valueTestId="sample-label-quantity-value" multiline />
             <Field label="สุ่มโดย" value={labelSampledByName(petition, item)} valueClassName="leading-tight" multiline />
             <Field label="ว/ด/ป ที่สุ่ม" value={toBuddhistShort(item.collectDate || item.labelSampledDate)} valueClassName="!overflow-visible !text-clip" valueTestId="sample-label-sampled-date-value" />
           </div>
@@ -433,7 +433,7 @@ export default function SampleLabelPrintTemplate({ petition, additionalSampleReq
     const item = petition.items.find((entry) => entry.seq === selected.itemSeq);
     const weights = additionalSampleWeights(selected);
     return item ? [{ ...item, sampleQuantity: weights.length, labelQuantities: weights.map((weight) => `${weight} g`) }] : [];
-  }) : petition.items;
+  }) : petition.items.filter((item) => item.sendToQc !== false || item.sendToLab === true); // ใบนำส่งที่ยกเลิกแล้ว (ไม่เหลือฝั่งไหน) ไม่พิมพ์
   const printRows = expandItemsBySampleQuantity(items);
   return (
     <>

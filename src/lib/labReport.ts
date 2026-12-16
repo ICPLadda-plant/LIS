@@ -8,6 +8,18 @@ import { formatLabResultText } from "@/lib/resultNumberFormat";
 import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
 import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
 import { labReceivedAt } from "@/lib/receiveStatus";
+import { sampleLabelGroupKey } from "@/lib/petitionSampler";
+
+/** ป้าย L ที่ Lab รับของรายการนี้ (คำร้องที่รับทีละป้าย) — ไม่มี = รับทั้งคำร้องแบบเดิม */
+export function labReceiptForItem(petition: Petition, item: PetitionItem) {
+  const key = sampleLabelGroupKey(item);
+  return petition.labelReceipts?.find((r) => r.side === "lab" && r.key === key);
+}
+
+/** เลขลำดับรายวันของรายการ: เลขของป้าย L ที่รับ ถ้าไม่มีใช้เลขระดับคำร้อง */
+export function labRunNoForItem(petition: Petition, item: PetitionItem): string {
+  return labReceiptForItem(petition, item)?.runNo || petition.labDailyRunNo || "";
+}
 
 export interface LabReportRow {
   testItem: string;
@@ -217,8 +229,14 @@ export function buildLabReportPages(
 
   const reportedDate = buddhistDate(petition.labApprovedAt);
   // เลขที่รายงาน 10 หลัก = เลขรันมุมขวาใบรายงานผลการวิเคราะห์ (2 หลัก) + วันที่ Lab รับ ddmmyyyy (พ.ศ.)
-  const receivedDate = buddhistDate(labReceivedAt(petition)).replace(/\//g, "");
-  const dailyReportNo = petition.labDailyRunNo && receivedDate ? `${petition.labDailyRunNo}${receivedDate}` : "";
+  // วันที่ต้องเป็นวันที่ออกเลขรัน: ป้าย L ที่มีเลขของตัวเองใช้วันที่รับป้ายนั้น ที่เหลือใช้วันที่ Lab รับป้ายแรก
+  const firstLabReceipt = (petition.labelReceipts ?? []).filter((r) => r.side === "lab" && r.receivedAt).map((r) => r.receivedAt as string).sort()[0];
+  const dailyReportNo = (item: PetitionItem) => {
+    const receipt = labReceiptForItem(petition, item);
+    const runNo = labRunNoForItem(petition, item);
+    const date = buddhistDate((receipt?.runNo && receipt.receivedAt) || firstLabReceipt || labReceivedAt(petition)).replace(/\//g, "");
+    return runNo && date ? `${runNo}${date}` : "";
+  };
   // ผู้วิเคราะห์: คนที่กดเสร็จ ถ้ายังไม่เสร็จใช้คนที่ได้รับ assign
   const analystName = fullThaiTitle(petition.assignedTo?.name || petition.labCompletedBy) || DASH;
   // มอบหมายแยกตามสาร/เลข L: ใช้ผู้รับของกลุ่มที่รายการนั้นอยู่ เช่น L153 คนหนึ่ง L154 อีกคน
@@ -228,11 +246,15 @@ export function buildLabReportPages(
     buildSubstanceGroups(petition, new Map(), { labOnly: true }).forEach((g) => g.items.forEach((it) => groupKeyBySeq.set(it.seq, g.groupKey)));
   }
   const analystForItem = (item: PetitionItem) => {
+    // คนที่กดเสร็จใบ L นั้นจริง สำคัญกว่าคนที่ถูก assign ทีหลังในคำร้องเดียวกัน
+    const slip = (petition.labCompletedSlips ?? []).find((s) => s.completedBy && s.itemSeqs?.map(Number).includes(Number(item.seq)));
+    if (slip) return fullThaiTitle(slip.completedBy) || analystName;
     const key = groupKeyBySeq.get(item.seq);
     const entry = key ? assignmentsForGroup(assignments, key)[0] : undefined;
     return entry ? fullThaiTitle(entry.name) || analystName : analystName;
   };
   const substanceAnalystsForItem = (item: PetitionItem): string[] | undefined => {
+    if ((petition.labCompletedSlips ?? []).some((s) => s.completedBy && s.itemSeqs?.map(Number).includes(Number(item.seq)))) return undefined;
     const key = groupKeyBySeq.get(item.seq);
     if (!key) return undefined;
     const names: string[] = [];
@@ -244,6 +266,11 @@ export function buildLabReportPages(
     return names.length ? names : undefined;
   };
   const labHeadName = fullThaiTitle(petition.labApprovedBy) || DASH;
+  // ผู้อนุมัติของใบ L นั้นจริง (คำร้องเดียวมีหลายใบ อนุมัติคนละคนได้)
+  const approverForItem = (item: PetitionItem) => {
+    const slip = (petition.labCompletedSlips ?? []).find((s) => s.approvedBy && s.itemSeqs?.map(Number).includes(Number(item.seq)));
+    return slip ? fullThaiTitle(slip.approvedBy) || labHeadName : labHeadName;
+  };
 
   return (petition.items ?? []).map((item) => {
     const lr = labRequestForItem(item, labRequests);
@@ -251,7 +278,7 @@ export function buildLabReportPages(
     const group = groupBySeq.get(item.seq);
     const requesterName = cleanText(requester?.fullName) || cleanText(petition.submittedBy?.name) || DASH;
     return {
-      reportNo: dailyReportNo || item.labReportNo || lr?.labRequestNo || petition.petitionNo,
+      reportNo: dailyReportNo(item) || item.labReportNo || lr?.labRequestNo || petition.petitionNo,
       reportDate: reportedDate || DASH,
       customer: {
         name: requesterName,
@@ -279,11 +306,15 @@ export function buildLabReportPages(
       rows: rowsForItem(group, item.commonName || item.sampleName),
       analystName: analystForItem(item),
       substanceAnalystNames: substanceAnalystsForItem(item),
-      labHeadName,
+      labHeadName: approverForItem(item),
       remark: petition.conclusionNote || "",
     };
   });
 }
+
+/** คนวิเคราะห์ห้ามเซ็นอนุมัติงานตัวเอง: ชื่อซ้ำ → เว้นช่อง Approved ให้หัวหน้าคนอื่นเซ็น */
+export const approverNotAnalyst = (approver: string, analyst: string) =>
+  approver && approver.replace(/\s+/g, "") === analyst.replace(/\s+/g, "") ? "" : approver;
 
 /**
  * หน้าที่ควรพิมพ์ในใบรายงานผลการทดสอบ: เฉพาะตัวอย่างที่ส่ง Lab (เลขใบนำส่งขึ้นต้น L)

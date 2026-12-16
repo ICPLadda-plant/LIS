@@ -267,10 +267,12 @@ function isCurrentUserName(value: string | null | undefined, user: LabDashboardU
   return [user.name, user.email].some((part) => normalizedPerson(part) === candidate);
 }
 
-export function isAssignedToUser(p: Petition, user: LabDashboardUser | null | undefined): boolean {
+export function isAssignedToUser(p: Petition, user: LabDashboardUser | null | undefined, openOnly = false): boolean {
   if (!user) return false;
-  // ผู้รับหลัก หรือผู้รับรายสาร (substanceAssignments) ก็นับเป็นงานของฉัน
-  return [p.assignedTo, ...(p.substanceAssignments ?? [])].some((assigned) => {
+  // มอบหมายแยกรายสาร/วันส่ง/ใบ L แล้ว: นับเฉพาะรายการที่ตัวเองถือ (ผู้รับหลักเดิมที่ถูกย้ายงานไปแล้วไม่นับ)
+  const split = p.substanceAssignments ?? [];
+  const candidates = split.length ? split.filter((a) => !openOnly || !a.completedAt) : [p.assignedTo];
+  return candidates.some((assigned) => {
     if (!assigned) return false;
     const userEmployeeId = user.employeeId?.trim();
     const assignedEmployeeId = assigned.employeeId?.trim();
@@ -289,7 +291,7 @@ export function buildLabWorklist(
   now: number,
 ): Petition[] {
   const rows = petitions.filter((p) => {
-    if (!isAssignedToUser(p, user)) return false;
+    if (!isAssignedToUser(p, user, filter === "assignedToMe")) return false;
     if (filter === "assignedToMe") return !p.labCompletedAt && p.status !== "success" && p.status !== "approved" && p.status !== "rejected";
     if (filter === "inProgress") return p.status === "inProgress" && !!labReceivedAt(p) && !p.labCompletedAt;
     return !!p.labCompletedAt && isSameLocalDay(labCompletionIso(p), now);

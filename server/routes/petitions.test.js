@@ -5,6 +5,9 @@ const Petition = require('../models/Petition');
 const DocumentNumberConfig = require('../models/DocumentNumberConfig');
 const User = require('../models/User');
 const LabFreeAssign = require('../models/LabFreeAssign');
+const PetitionAuditLog = require('../models/PetitionAuditLog');
+const QCTestResult = require('../models/QCTestResult');
+const Parameter = require('../models/Parameter');
 const { createLisSessionCookieValue } = require('../lib/lisSessionCookie');
 
 function handler(path, method) {
@@ -51,6 +54,111 @@ async function withLabUser(user, freeUntil, run) {
 
 const LAB_HEAD = { _id: 'u-head', email: 'head@lab.test', name: 'Lab Head', roles: ['lab-head'], status: 'active' };
 const ANALYST = { _id: 'u-a', email: 'a@lab.test', name: 'Analyst A', employeeId: 'E77', roles: ['lab-analyze'], status: 'active' };
+
+test('clear ถูกปฏิเสธก่อน write เมื่อมี scoped Lab edit session ค้าง', async () => {
+  const originals = {
+    findById: Petition.findById,
+    auditCreate: PetitionAuditLog.create,
+    resultFind: QCTestResult.find,
+    resultDelete: QCTestResult.deleteMany,
+    resultInsert: QCTestResult.insertMany,
+  };
+  const results = [
+    { _id: 'r-a', petitionId: 'p1', parameterId: 'lab', itemSeq: 1, values: { result: 'A' } },
+    { _id: 'r-b', petitionId: 'p1', parameterId: 'lab', itemSeq: 2, values: { result: 'B' } },
+    { _id: 'r-c', petitionId: 'p1', parameterId: 'lab', itemSeq: 3, values: { result: 'C' } },
+  ];
+  let writes = 0;
+  const doc = {
+    _id: 'p1', petitionNo: 'P-1', status: 'inProgress', items: [{ seq: 1 }, { seq: 2 }, { seq: 3 }],
+    labCompletedSlips: [
+      { slip: 'A', itemSeqs: [1] },
+      { slip: 'B', itemSeqs: [2] },
+    ],
+    labEditSession: { slip: 'A', itemSeqs: [1], snapshot: [results[0]] },
+    markModified() {},
+    async save() { writes += 1; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async () => { writes += 1; };
+  QCTestResult.find = () => ({ lean: async () => results });
+  QCTestResult.deleteMany = async () => { writes += 1; };
+  QCTestResult.insertMany = async () => { writes += 1; };
+  try {
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      for (const identity of [{ slip: 'A', itemSeqs: [1] }, { slip: 'B', itemSeqs: [2] }]) {
+        const res = await invoke('/:id/lab-result-action', 'post', {
+          params: { id: 'p1' }, body: { action: 'clear', reason: 'แก้ข้อมูล', ...identity }, headers,
+        });
+        assert.equal(res.statusCode, 409);
+      }
+    });
+    assert.equal(writes, 0, 'ต้องปฏิเสธก่อน restore, clear, save และ audit');
+    assert.deepEqual(results.map((row) => row.values.result), ['A', 'B', 'C']);
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.auditCreate;
+    QCTestResult.find = originals.resultFind;
+    QCTestResult.deleteMany = originals.resultDelete;
+    QCTestResult.insertMany = originals.resultInsert;
+  }
+});
+
+test('edit-save/cancel ใช้ scope จาก session และปฏิเสธ identity ที่ขัดแย้ง', async () => {
+  const originals = {
+    findById: Petition.findById, auditCreate: PetitionAuditLog.create,
+    resultFind: QCTestResult.find, resultDelete: QCTestResult.deleteMany, resultInsert: QCTestResult.insertMany,
+    parameterFind: Parameter.find,
+  };
+  const baseResults = [
+    { _id: 'r-a', petitionId: 'p1', parameterId: 'lab', itemSeq: 1, values: { result: 'old-A' } },
+    { _id: 'r-b', petitionId: 'p1', parameterId: 'lab', itemSeq: 2, values: { result: 'keep-B' } },
+  ];
+  const writes = [];
+  let results = baseResults.map((row) => ({ ...row, values: { ...row.values } }));
+  const makeDoc = () => ({
+    _id: 'p1', petitionNo: 'P-1', status: 'inProgress', items: [{ seq: 1 }, { seq: 2 }],
+    labCompletedSlips: [{ slip: 'LQA-01', itemSeqs: [1] }, { slip: 'LQA-02', itemSeqs: [2] }],
+    labEditSession: { slip: 'LQA-01', itemSeqs: [1], reason: 'แก้ A', snapshot: [baseResults[0]] },
+    markModified() {}, async save() { writes.push('save'); },
+  });
+  let doc = makeDoc();
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async () => { writes.push('audit'); };
+  QCTestResult.find = () => ({ lean: async () => results });
+  Parameter.find = () => ({ lean: async () => [{ _id: 'lab' }] });
+  QCTestResult.deleteMany = async ({ _id: { $in: ids } }) => { writes.push(['delete', ...ids.map(String)]); results = results.filter((row) => !ids.map(String).includes(String(row._id))); };
+  QCTestResult.insertMany = async (rows) => { writes.push(['insert', ...rows.map((row) => String(row._id))]); results.push(...rows); };
+  try {
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      results[0].values.result = 'changed-A';
+      const cancel = await invoke('/:id/lab-result-action', 'post', { params: { id: 'p1' }, body: { action: 'edit-cancel' }, headers });
+      assert.equal(cancel.statusCode, 200);
+      assert.deepEqual(results.map((row) => row.values.result).sort(), ['keep-B', 'old-A']);
+      assert.deepEqual(writes.filter((entry) => Array.isArray(entry)), [['delete', 'r-a'], ['insert', 'r-a']]);
+
+      writes.length = 0; results = baseResults.map((row) => ({ ...row, values: { ...row.values } })); doc = makeDoc();
+      results[0].values.result = 'saved-A';
+      const save = await invoke('/:id/lab-result-action', 'post', { params: { id: 'p1' }, body: { action: 'edit-save' }, headers });
+      assert.equal(save.statusCode, 200);
+      assert.deepEqual(results.map((row) => row.values.result), ['saved-A', 'keep-B']);
+
+      writes.length = 0; doc = makeDoc();
+      for (const body of [
+        { action: 'edit-cancel', slip: 'LQA-02', itemSeqs: [2] },
+        { action: 'edit-save', slip: 'LQA-01', itemSeqs: [2] },
+      ]) {
+        const conflict = await invoke('/:id/lab-result-action', 'post', { params: { id: 'p1' }, body, headers });
+        assert.equal(conflict.statusCode, 409);
+      }
+      assert.deepEqual(writes, []);
+    });
+  } finally {
+    Petition.findById = originals.findById; PetitionAuditLog.create = originals.auditCreate;
+    QCTestResult.find = originals.resultFind; QCTestResult.deleteMany = originals.resultDelete; QCTestResult.insertMany = originals.resultInsert;
+    Parameter.find = originals.parameterFind;
+  }
+});
 
 test('sample number options route is registered before the petition id route', () => {
   const paths = router.stack.filter((entry) => entry.route).map((entry) => entry.route.path);

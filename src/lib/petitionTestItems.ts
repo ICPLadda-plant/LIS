@@ -283,6 +283,7 @@ export function parameterAppliesToItem(
   itemGroupIds: string[] = [],
   petitionCategory: PetitionCategory = '',
 ): boolean {
+  if (param.name?.trim() === 'ช่วง Control') return false; // CONTROL_RANGE_PARAMETER_NAME: ค่าตั้งค่า ไม่ใช่งานตรวจ
   return parameterMatchesFacets(param, facetsForPetitionItem(item, itemGroupIds, petitionCategory));
 }
 

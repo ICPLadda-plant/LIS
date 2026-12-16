@@ -15,7 +15,7 @@ import { buildLabResultReportPages, type LabReportSiblingSource } from "@/lib/la
 import { buildLabCalculationPages } from "@/lib/labCalculation";
 import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecificGravity";
 import { labReportPagesWithResults } from "@/lib/labReport";
-import { canPrintLabResult } from "@/lib/petitionPrintability";
+import { canPrintLabResult, labApprovedAny, withApprovedLabItems } from "@/lib/petitionPrintability";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
 import { itemSubmissionNoText } from "@/lib/petitionSampler";
 import LabResultGroups from "@/components/petition/LabResultGroups";
@@ -118,30 +118,31 @@ export default function LabResultDetailPage() {
       });
   }, [petition, parameters, results, groupMembership, canSeeRestrictedStandards]);
 
+  const printPetition = useMemo(() => (petition ? withApprovedLabItems(petition) : null), [petition]);
   const pages = useMemo(
-    () => (petition ? buildLabResultReportPages({ petition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership, siblingSources }) : []),
-    [petition, labRequests, parameters, results, groupMembership, siblingSources],
+    () => (printPetition ? buildLabResultReportPages({ petition: printPetition, labRequests: labRequests ?? [], parameters, qcResults: results, groupMembership, siblingSources }) : []),
+    [printPetition, labRequests, parameters, results, groupMembership, siblingSources],
   );
 
   const reportPages = useMemo(() => labReportPagesWithResults(pages), [pages]);
   const report = <LabResultReportTemplate pages={reportPages} />;
   const labResultPrintable = petition ? canPrintLabResult(petition) && reportPages.length > 0 : false;
-  const chemSheets = useMemo(() => (petition ? buildChemAnalysisSheets(petition, pages, results) : []), [petition, pages, results]);
+  const chemSheets = useMemo(() => (printPetition ? buildChemAnalysisSheets(printPetition, pages, results) : []), [printPetition, pages, results]);
   const chemReportPrintable = petition ? canPrintChemAnalysisReport(petition) && chemSheets.length > 0 : false;
   // ใบคำนวณใช้ได้ทุกสาร: หัวกระดาษจากหน้ารายงาน แต่ค่าดิบ (Area Inj / % Sample) มาจาก groups
   // ของหน้านี้ ซึ่งเปิด includeResultOnlyFields — รายงาน Lab ปกติไม่มีแถวเหล่านี้
-  const calcPages = petition
+  const calcPages = printPetition
     ? buildLabCalculationPages(
-        petition,
+        printPetition,
         pages,
         groups,
-        (seq) => resolveSpecificGravityForItem(results, petition.items, seq, findSgParameter(parameters)),
+        (seq) => resolveSpecificGravityForItem(results, printPetition.items, seq, findSgParameter(parameters)),
       ).filter(hasCalculationData)
     : [];
   // พิมพ์ได้ทันทีที่ Lab ออกผล ไม่ต้องรอ QC อนุมัติ
   // QC ยังไม่ยืนยันค่า ถพ. → ยังพิมพ์ใบคำนวณไม่ได้
   const sgPendingText = labSgPendingMessage(labSgPendingItems(petition));
-  const calcPrintable = Boolean(petition && (petition.labCompletedAt || petition.labApprovedAt) && calcPages.length > 0 && !sgPendingText);
+  const calcPrintable = Boolean(petition && (petition.labCompletedAt || labApprovedAny(petition)) && calcPages.length > 0 && !sgPendingText);
   const hasPbz = calcPages.some(isPaclobutrazolPage);
 
   // รวมเอกสารพิมพ์ทั้งหมดไว้ในปุ่มเดียว ผู้ใช้เลือกจากชื่อและคำอธิบาย แทนการไล่อ่านหลายปุ่ม

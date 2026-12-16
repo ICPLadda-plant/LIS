@@ -63,6 +63,22 @@ async function call(path, body, petition = makePetition(), { conflict = false } 
 const CANCEL = '/petitions/:petitionNo/labels/cancel';
 const CHANGE = '/petitions/:petitionNo/labels/change-side';
 const UPDATE = '/petitions/:petitionNo/labels/update';
+const ADD = '/petitions/:petitionNo/labels/add-side';
+
+test('add-side P410 + Lab: ใบเดิมคง ออก L203/69, รายการส่งทั้งสองฝั่ง', async () => {
+  const { res, calls } = await call(ADD, { requestNo: 'REQ-1', labelNo: 'P410/69', toSide: 'lab', quantity: '500 G' });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.newLabelNo, 'L203/69');
+  const byNo = Object.fromEntries(res.body.labels.map((l) => [l.label_no, l.status]));
+  assert.equal(byNo['P410/69'], 'not_received');
+  assert.equal(byNo['L203/69'], 'not_received');
+  const item = calls.update.update.$set.items[2];
+  assert.deepEqual([item.sendToQc, item.sendToLab], [true, true]);
+  assert.deepEqual(item.labelQuantities, ['100 g', '500 G']);
+  assert.deepEqual(item.labelQuantitySides, ['qc', 'lab']);
+  assert.equal((await call(ADD, { requestNo: 'REQ-1', labelNo: 'P410/69', toSide: 'qc', quantity: '1 G' })).res.body.error.code, 'same_side');
+  assert.equal((await call(ADD, { requestNo: 'REQ-1', labelNo: 'P410/69', toSide: 'lab' })).res.body.error.code, 'bad_request');
+});
 
 test('cancel P410/69: เฉพาะใบนั้น, audit, sync, ใบอื่นไม่เปลี่ยน', async () => {
   const { res, calls } = await call(CANCEL, { requestNo: 'REQ-1', labelNo: 'P410/69', reason: 'ไม่ส่ง' });

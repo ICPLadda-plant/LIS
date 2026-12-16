@@ -2,7 +2,7 @@ import type { Petition, PetitionItem, QCTestResult } from '@/types/petition.type
 import type { LabRequest } from '@/types/labRequest.types';
 import type { ParameterItem } from '@/lib/api';
 import { buildApprovalGroups, type ApprovalItemGroup } from '@/lib/qcApprovalRows';
-import { buildLabReportPages, type LabReportPage } from '@/lib/labReport';
+import { approverNotAnalyst, buildLabReportPages, fullThaiTitle, type LabReportPage } from '@/lib/labReport';
 import { shouldSendItemToQc } from '@/lib/petitionRouting';
 import { preferSameLabelGroup } from '@/lib/densitySibling';
 
@@ -59,5 +59,13 @@ export function buildLabResultReportPages(input: {
     || isDensityParam(parameter)
   ));
   const groups = withSiblingDensity(petition, labParams, buildApprovalGroups(petition, labParams, qcResults, groupMembership), siblingSources);
-  return buildLabReportPages(petition, labRequests, groups);
+  // ผู้วิเคราะห์ = คนที่บันทึกผล Lab ของรายการนั้นจริง — assign ใหม่ทีหลังในคำร้องเดียวกันต้องไม่ทับชื่อ
+  const labIds = new Set(parameters.filter((p) => p.scope === 'lab').map((p) => String(p._id)));
+  const recorderBySeq = new Map<number, string>();
+  qcResults.forEach((r) => { const name = r.enteredBy?.name || r.updatedBy?.name; if (name && labIds.has(String(r.parameterId))) recorderBySeq.set(Number(r.itemSeq), name); });
+  return buildLabReportPages(petition, labRequests, groups).map((page, index) => {
+    const recorder = recorderBySeq.get(Number(petition.items?.[index]?.seq));
+    const analystName = recorder ? fullThaiTitle(recorder) : page.analystName;
+    return { ...page, analystName, labHeadName: approverNotAnalyst(page.labHeadName, analystName), ...(recorder ? { substanceAnalystNames: undefined } : {}) };
+  });
 }

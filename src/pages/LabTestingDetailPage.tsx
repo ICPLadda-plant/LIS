@@ -48,7 +48,7 @@ import { TimerField } from '@/components/lis/TimerField';
 import { PhaseBanner } from '@/components/lis/PhaseBanner';
 import { ReferenceFieldDisplay } from '@/components/lis/ReferenceFieldDisplay';
 import { getPetitionCategory, itemGroupKey, matchParametersForItem, visibleEnumOptions } from '@/lib/petitionTestItems';
-import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS } from '@/lib/aiCalculation';
+import { aiGridClass, aiSubstanceFromKey, calculateAi, calculateCcsFromValues, calculatedAiFieldKind, calculatedCcsFieldKind, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, aiReportsTwoDecimals, isSharedDailyAiField, CCS_DIFFERENCE_LABEL, CCS_RESULT_LABEL, CORRELATION_LABEL, MID_LEVEL_STANDARD_LABEL, CCS_CONC_LABEL, STANDARD_NO_LABEL, CONTROL_SAMPLE_LABEL, CONTROL_LOW_LABEL, CONTROL_HIGH_LABEL, CONTROL_LABELS, CONTROL_RANGE_PARAMETER_NAME, setControlRangesFromParameters } from '@/lib/aiCalculation';
 import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, isAiSetFieldLabel, stripAiSubstanceSuffix } from '@/lib/aiSubstanceFields';
 import { PBZ_ROWS, isPaclobutrazolItem } from '@/lib/paclobutrazolFields';
 import { PaclobutrazolGrid } from '@/components/petition/PaclobutrazolGrid';
@@ -77,7 +77,7 @@ import PrintPreviewDialog from '@/components/lis/PrintPreviewDialog';
 import LabCalculationForm, { LAB_CALCULATION_CSS, hasCalculationData, hasCalculationFields, isPaclobutrazolPage, type LabCalculationVariant } from '@/components/petition/LabCalculationForm';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { buildApprovalGroups } from '@/lib/qcApprovalRows';
-import { buildLabReportPages } from '@/lib/labReport';
+import { approverNotAnalyst, buildLabReportPages, fullThaiTitle } from '@/lib/labReport';
 import { buildLabCalculationPages } from '@/lib/labCalculation';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -708,7 +708,8 @@ export default function LabTestingDetailPage() {
   const [requestedPetition, setRequestedPetition] = useState<Petition | null>(null);
   const routedPetition = (location.state as { petition?: Petition } | null)?.petition;
   // เปิดจากการ์ด/แถบสลับไปของใบนำส่งไหน (เช่น L154/69) ให้แสดงใบนั้น
-  const routedLabLabel = (location.state as { labLabel?: string } | null)?.labLabel;
+  const routedLabLabel = new URLSearchParams(location.search).get('slip')
+    || (location.state as { labLabel?: string } | null)?.labLabel;
   // การ์ดที่แยกตามกลุ่มหมายเหตุ (เลข L ร่วมกัน) ส่ง group key มาด้วย
   const routedLabGroup = (location.state as { labGroup?: string } | null)?.labGroup;
   const currentPetition = fetchedPetition ?? (routedPetition?._id === id ? routedPetition : null);
@@ -787,8 +788,9 @@ export default function LabTestingDetailPage() {
   useEffect(() => {
     api.getParameters()
       .then((all) => {
+        setControlRangesFromParameters(all);
         const labParams = all.filter(
-          (p) => p.scope === 'lab' || (p.scope === 'qc' && p.shareWithLab === true),
+          (p) => p.name?.trim() !== CONTROL_RANGE_PARAMETER_NAME && (p.scope === 'lab' || (p.scope === 'qc' && p.shareWithLab === true)),
         );
         setAllParameters(labParams);
         setPhaseTriggerParameters(all.filter((p) => p.hasPhases));
@@ -1215,22 +1217,6 @@ export default function LabTestingDetailPage() {
   const userRoles = normalizeRoles(user);
   const isFullAccess = userRoles.some((r) => FULL_ACCESS_ROLES.has(r));
   const canEditAllItems = isFullAccess;
-  const calculationGroups = buildApprovalGroups(petition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
-  const calculationFieldPages = buildLabCalculationPages(
-    petition,
-    buildLabReportPages(petition, [], calculationGroups),
-    calculationGroups,
-    (seq) => resolveSpecificGravity(liveResults, seq, findSgParameter(allParameters)) || resolveSpecificGravity(savedResults, seq, findSgParameter(allParameters)) || anySg(liveResults, seq) || anySg(savedResults, seq),
-    isFullAccess
-      ? undefined
-      : (seq) => {
-          const item = petition.items?.find((candidate) => candidate.seq === seq);
-          return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
-        },
-  ).map((page) => ({ ...page, analystName: name(page.analystName) || user?.name || '', labHeadName: name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร' })).filter(hasCalculationFields);
-  // ซ่อนตัวอย่างที่ยังไม่ได้กรอกผล; ถ้ายังไม่มีตัวไหนกรอกเลย ให้พิมพ์ฟอร์มเปล่าได้
-  const calculatedPages = calculationFieldPages.filter(hasCalculationData);
-  const calculationPages = calculatedPages.length > 0 ? calculatedPages : calculationFieldPages;
   const hasLabOwnedParams = paramsLoaded && labItems.some((item) =>
     matchLabParametersForItem(petition, item, allParameters, idsFor(item), densitySources).some((param) => param.scope === 'lab'),
   );
@@ -1486,6 +1472,33 @@ export default function LabTestingDetailPage() {
   const activeLabItem = visibleLabItems.find((it) => it.seq === activeItemSeq) ?? routedLabItem ?? defaultLabItem;
   const activeSlip = activeLabItem ? slipOf(activeLabItem) : '';
   const activeSlipItems = labItems.filter((it) => slipOf(it) === activeSlip);
+  // หลายใบนำส่ง: ใบคำนวณพิมพ์เฉพาะใบนำส่งที่เปิดอยู่ (L282 ไม่พ่วง L281)
+  const calcPetition = multiSlip && activeSlip ? { ...petition, items: (petition.items ?? []).filter((it) => slipOf(it) === activeSlip) } : petition;
+  const calculationGroups = buildApprovalGroups(calcPetition, allParameters, liveResults, groupMembership, { includeResultOnlyFields: true });
+  // ผู้วิเคราะห์ = คนที่บันทึกผล Lab ของรายการนั้นจริง ไม่ใช่คนที่ถูก assign ล่าสุดของคำร้อง
+  const labParamIds = new Set(allParameters.filter((p) => p.scope === 'lab').map((p) => String(p._id)));
+  const recorderOf = (seq?: number | string) => name(savedResults.find((r) => Number(r.itemSeq) === Number(seq) && labParamIds.has(String(r.parameterId)) && (r.enteredBy?.name || r.updatedBy?.name))?.enteredBy?.name);
+  const calculationFieldPages = buildLabCalculationPages(
+    calcPetition,
+    buildLabReportPages(calcPetition, [], calculationGroups).map((page, index) => {
+      const recorder = recorderOf(calcPetition.items?.[index]?.seq);
+      return recorder ? { ...page, analystName: fullThaiTitle(recorder), substanceAnalystNames: undefined } : page;
+    }),
+    calculationGroups,
+    (seq) => resolveSpecificGravity(liveResults, seq, findSgParameter(allParameters)) || resolveSpecificGravity(savedResults, seq, findSgParameter(allParameters)) || anySg(liveResults, seq) || anySg(savedResults, seq),
+    isFullAccess
+      ? undefined
+      : (seq) => {
+          const item = petition.items?.find((candidate) => candidate.seq === seq);
+          return item ? itemSubstanceKeysForAssignee(petition, item, user) : new Set();
+        },
+  ).map((page) => {
+    const analystName = name(page.analystName) || user?.name || '';
+    return { ...page, analystName, labHeadName: approverNotAnalyst(name(page.labHeadName) || 'นางสาวนุชจรินทร์ ดวงเนตร', analystName) };
+  }).filter(hasCalculationFields);
+  // ซ่อนตัวอย่างที่ยังไม่ได้กรอกผล; ถ้ายังไม่มีตัวไหนกรอกเลย ให้พิมพ์ฟอร์มเปล่าได้
+  const calculatedPages = calculationFieldPages.filter(hasCalculationData);
+  const calculationPages = calculatedPages.length > 0 ? calculatedPages : calculationFieldPages;
   const activeSlipPendingDensity = activeSlipItems.some((item) => isItemDensityPending(petition, item));
   // QC ยังไม่ยืนยันค่า ถพ.: กรอก/บันทึกร่างได้ แต่ส่งบันทึกผลและพิมพ์ใบคำนวณไม่ได้
   const sgPendingAll = labSgPendingItems(petition, labItems.map((it) => Number(it.seq)));
@@ -1538,7 +1551,8 @@ export default function LabTestingDetailPage() {
   const handleReasonConfirm = async (reason: string) => {
     const action = reasonDialog === 'clear' ? 'clear' : 'edit-start';
     try {
-      const updated = await api.labResultAction(petition._id, action, reason);
+      const completedSlip = (petition.labCompletedSlips ?? []).find((entry) => entry.slip === activeSlip);
+      const updated = await api.labResultAction(petition._id, action, reason, completedSlip ? { slip: completedSlip.slip, itemSeqs: completedSlip.itemSeqs } : undefined);
       setRequestedPetition(updated);
       if (action === 'clear') {
         await loadResults(petition._id);
@@ -1621,7 +1635,8 @@ export default function LabTestingDetailPage() {
   // ผล Lab ที่ออกแล้วแก้ไขได้จนกว่าคำร้องจะปิด Final Result; การกด
   // "แก้ไขผล Lab" จากหน้ารายการจึงต้องเปิดช่องกรอกจริงตามชื่อปุ่ม.
   // หัวหน้า Lab แก้ไขผลที่บันทึกแล้วได้ทุกช่วง (หลังออกผล/หลัง Final Result) ผ่าน "แก้ไข" + เหตุผล
-  const labHeadOverride = isFullAccess && !!petition.labCompletedAt && petition.status !== 'rejected';
+  const completedActiveSlip = (petition.labCompletedSlips ?? []).find((entry) => entry.slip === activeSlip);
+  const labHeadOverride = isFullAccess && (!!petition.labCompletedAt || !!completedActiveSlip) && petition.status !== 'rejected';
   const isLocked = (!labHeadOverride && (['approved', 'rejected'].includes(petition.status) || !!petition.labApprovedAt)) || !isAssigned || !!pendingSample;
   const clearLocked = ['approved', 'rejected', 'success'].includes(petition.status) || !!petition.labApprovedAt;
   const hasActionBar = hasLabOwnedParams && !isLocked;
@@ -1631,8 +1646,15 @@ export default function LabTestingDetailPage() {
   const activeCalcIndex = activeLabItem ? Math.min(calcSampleIndex[activeLabItem.seq] ?? 0, Math.max(calcSampleCount - 1, 0)) : 0;
   const setCalcIndexFor = (seq: number) => (index: number) => setCalcSampleIndex((prev) => (prev[seq] === index ? prev : { ...prev, [seq]: index }));
   const showCalcNav = hasActionBar && calcSampleCount > 1;
-  const hasSubmittedLab = !!petition.labCompletedAt;
-  const isEditingSubmitted = hasSubmittedLab && !!petition.labEditSession;
+  const hasSubmittedLab = !!petition.labCompletedAt || !!completedActiveSlip;
+  const editSessionCoversActiveSlip = !!petition.labEditSession && (
+    !petition.labEditSession.itemSeqs?.length
+    || activeSlipItems.some((item) => petition.labEditSession?.itemSeqs?.map(Number).includes(Number(item.seq)))
+  );
+  const editSessionAllowsItem = (item: PetitionItem) => !petition.labEditSession?.itemSeqs?.length
+    || petition.labEditSession.itemSeqs.map(Number).includes(Number(item.seq));
+  const editSessionLocksItem = (item: PetitionItem) => !!petition.labEditSession?.itemSeqs?.length && !editSessionAllowsItem(item);
+  const isEditingSubmitted = hasSubmittedLab && editSessionCoversActiveSlip;
   // บันทึกผลแล้ว = ดูอย่างเดียว จนกว่าจะกด "แก้ไข"
   const viewOnly = hasSubmittedLab && !isEditingSubmitted;
   // หมายเหตุต่อ parameter ต่อตัวอย่าง → QCTestResult.remark (ไม่พิมพ์ใน COA)
@@ -1970,7 +1992,7 @@ export default function LabTestingDetailPage() {
                             )}
                           </div>
                           {(() => {
-                            const fieldDisabled = isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
+                            const fieldDisabled = isLocked || !canEditItem(item) || viewOnly || editSessionLocksItem(item) || (isSlipSaved(item) && !editSessionAllowsItem(item)) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
 
                             // Render a single editable render-unit. `srcValues` is the
                             // value-object to read/display from; `onUnitChange` persists a
@@ -2535,7 +2557,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                           })()}
                           <ParameterRemarkField
                             value={remarkOf(item, param)}
-                            disabled={isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey}
+                            disabled={isLocked || !canEditItem(item) || viewOnly || editSessionLocksItem(item) || (isSlipSaved(item) && !editSessionAllowsItem(item)) || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey}
                             onSave={(remark) => saveRemark(item, param, remark)}
                           />
                         </div>
