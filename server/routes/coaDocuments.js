@@ -1935,7 +1935,7 @@ router.post('/:id/approve', async (req, res) => {
     const actor = await actorFromRequest(req.body);
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
-    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะ QC Head' });
+    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะผู้สร้างเอกสารหรือ QC Head' });
     if (doc.sourceType === 'erpManual') {
       const submittedEmail = String(doc.approval?.submittedBy?.email || '').trim().toLowerCase();
       const approverEmail = String(actor.email || '').trim().toLowerCase();

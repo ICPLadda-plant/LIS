@@ -23,11 +23,12 @@ describe("coaStatus", () => {
     expect(allowedCoaActions("printed", true)).toEqual(["print", "revise", "cancel"]);
   });
 
-  it("allows QC Head only to review a pending COA", () => {
+  it("allows the document creator and QC Head to review a pending COA", () => {
     const doc = { createdBy: { email: "creator@example.com" } };
     expect(isCoaQcHead({ role: "qc-head" })).toBe(true);
     expect(isCoaCreator({ email: "CREATOR@example.com" }, doc)).toBe(true);
-    expect(canReviewCoa({ email: "creator@example.com", role: "lab-staff" }, doc)).toBe(false);
+    expect(canReviewCoa({ email: "creator@example.com", role: "lab-staff" }, doc)).toBe(true);
+    expect(canReviewCoa({ email: "head@example.com", role: "qc-head" }, doc)).toBe(true);
     expect(canReviewCoa({ email: "other@example.com", role: "lab-staff" }, doc)).toBe(false);
   });
 });

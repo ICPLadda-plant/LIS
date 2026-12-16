@@ -93,7 +93,7 @@ function isCoaCreator(user = {}, doc = {}) {
 }
 
 function canReviewCoa(user = {}, doc = {}) {
-  return isQcHead(user);
+  return isQcHead(user) || isCoaCreator(user, doc);
 }
 
 function valueText(value) {

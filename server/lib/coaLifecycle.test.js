@@ -63,10 +63,10 @@ test('QC Line detection accepts line roles only', () => {
   assert.equal(isQcLine({ role: 'lab-staff' }), false);
 });
 
-test('COA review access allows QC Head only', () => {
+test('COA review access allows the document creator and QC Head', () => {
   const doc = { createdBy: { email: 'creator@example.com' } };
   assert.equal(isCoaCreator({ email: 'CREATOR@example.com' }, doc), true);
-  assert.equal(canReviewCoa({ email: 'creator@example.com', role: 'lab-staff' }, doc), false);
+  assert.equal(canReviewCoa({ email: 'creator@example.com', role: 'lab-staff' }, doc), true);
   assert.equal(canReviewCoa({ email: 'head@example.com', role: 'qc-head' }, doc), true);
   assert.equal(canReviewCoa({ email: 'other@example.com', role: 'lab-staff' }, doc), false);
 });
