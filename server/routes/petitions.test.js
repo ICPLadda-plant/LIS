@@ -5,6 +5,8 @@ const Petition = require('../models/Petition');
 const DocumentNumberConfig = require('../models/DocumentNumberConfig');
 const User = require('../models/User');
 const LabFreeAssign = require('../models/LabFreeAssign');
+const PetitionAuditLog = require('../models/PetitionAuditLog');
+const QCTestResult = require('../models/QCTestResult');
 const { createLisSessionCookieValue } = require('../lib/lisSessionCookie');
 
 function handler(path, method) {
@@ -51,6 +53,55 @@ async function withLabUser(user, freeUntil, run) {
 
 const LAB_HEAD = { _id: 'u-head', email: 'head@lab.test', name: 'Lab Head', roles: ['lab-head'], status: 'active' };
 const ANALYST = { _id: 'u-a', email: 'a@lab.test', name: 'Analyst A', employeeId: 'E77', roles: ['lab-analyze'], status: 'active' };
+
+test('clear ถูกปฏิเสธก่อน write เมื่อมี scoped Lab edit session ค้าง', async () => {
+  const originals = {
+    findById: Petition.findById,
+    auditCreate: PetitionAuditLog.create,
+    resultFind: QCTestResult.find,
+    resultDelete: QCTestResult.deleteMany,
+    resultInsert: QCTestResult.insertMany,
+  };
+  const results = [
+    { _id: 'r-a', petitionId: 'p1', parameterId: 'lab', itemSeq: 1, values: { result: 'A' } },
+    { _id: 'r-b', petitionId: 'p1', parameterId: 'lab', itemSeq: 2, values: { result: 'B' } },
+    { _id: 'r-c', petitionId: 'p1', parameterId: 'lab', itemSeq: 3, values: { result: 'C' } },
+  ];
+  let writes = 0;
+  const doc = {
+    _id: 'p1', petitionNo: 'P-1', status: 'inProgress', items: [{ seq: 1 }, { seq: 2 }, { seq: 3 }],
+    labCompletedSlips: [
+      { slip: 'A', itemSeqs: [1] },
+      { slip: 'B', itemSeqs: [2] },
+    ],
+    labEditSession: { slip: 'A', itemSeqs: [1], snapshot: [results[0]] },
+    markModified() {},
+    async save() { writes += 1; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async () => { writes += 1; };
+  QCTestResult.find = () => ({ lean: async () => results });
+  QCTestResult.deleteMany = async () => { writes += 1; };
+  QCTestResult.insertMany = async () => { writes += 1; };
+  try {
+    await withLabUser(LAB_HEAD, undefined, async (headers) => {
+      for (const identity of [{ slip: 'A', itemSeqs: [1] }, { slip: 'B', itemSeqs: [2] }]) {
+        const res = await invoke('/:id/lab-result-action', 'post', {
+          params: { id: 'p1' }, body: { action: 'clear', reason: 'แก้ข้อมูล', ...identity }, headers,
+        });
+        assert.equal(res.statusCode, 409);
+      }
+    });
+    assert.equal(writes, 0, 'ต้องปฏิเสธก่อน restore, clear, save และ audit');
+    assert.deepEqual(results.map((row) => row.values.result), ['A', 'B', 'C']);
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.auditCreate;
+    QCTestResult.find = originals.resultFind;
+    QCTestResult.deleteMany = originals.resultDelete;
+    QCTestResult.insertMany = originals.resultInsert;
+  }
+});
 
 test('sample number options route is registered before the petition id route', () => {
   const paths = router.stack.filter((entry) => entry.route).map((entry) => entry.route.path);

@@ -1506,7 +1506,8 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
         }
       }
     } else {
-      if (session) await restoreLabResults(doc._id, session.snapshot);
+      // ห้าม clear ซ้อนระหว่าง edit session: restore + clear เป็นคนละ DB writes และอาจแตะผล sibling
+      if (session) return res.status(409).json({ error: { message: 'มีการแก้ไขผลค้างอยู่ กรุณาบันทึกหรือยกเลิกก่อนล้างค่า' } });
       const before = await clearLabResults(doc._id, itemSeqs.length ? itemSeqs : undefined);
       doc.labEditSession = null;
       if (exactSlip) {
