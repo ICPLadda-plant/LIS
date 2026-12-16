@@ -374,7 +374,8 @@ function SingleMachinePicker({ machines, selectedId, onSelect, slotLabel, substa
   );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    // modal: Popover portals outside Dialog, so Dialog's scroll lock swallows wheel events on the list.
+    <Popover modal open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
           type="button"

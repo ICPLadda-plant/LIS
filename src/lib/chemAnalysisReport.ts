@@ -1,6 +1,6 @@
 import type { Petition, PetitionItem, PetitionItemApproval, QCTestResult } from "@/types/petition.types";
 import type { LabReportPage, LabReportRow } from "@/lib/labReport";
-import { buddhistDate } from "@/lib/labReport";
+import { buddhistDate, labRunNoForItem } from "@/lib/labReport";
 import { itemRequiresSide } from "@/lib/itemApprovals";
 import { labApprovedAny } from "@/lib/petitionPrintability";
 import { mediaUrlsFromText } from "@/lib/mediaUrls";
@@ -229,7 +229,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
 
     sheets.push({
-      runNo: clean(petition.labDailyRunNo),
+      runNo: unique(chunk.map(({ item }) => clean(labRunNoForItem(petition, item)))).join(", "),
       customer: {
         recipientName: clean(first.customer.name),
         department: clean(first.customer.department),

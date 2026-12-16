@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildLabReportPages, buddhistDate, labReportPagesWithResults } from "@/lib/labReport";
+import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 import type { Petition } from "@/types/petition.types";
 import type { LabRequest } from "@/types/labRequest.types";
 import type { ApprovalItemGroup } from "@/lib/qcApprovalRows";
@@ -104,6 +105,16 @@ describe("buildLabReportPages", () => {
     expect(p.reportNo).toBe("LR-001");
     expect(buildLabReportPages({ ...petition, labDailyRunNo: "03" }, labRequests, groups)[0].reportNo)
       .toBe(`03${buddhistDate(petition.labReceivedAt).replace(/\//g, "")}`);
+    // รับหลายป้ายข้ามวัน: ใช้วันที่รับป้ายแรก (วันที่ออกเลขรัน)
+    const split = { ...petition, labDailyRunNo: "06", labReceivedAt: "2026-12-15T01:30:55.646Z", labelReceipts: [
+      { key: "b", side: "lab" as const, receivedAt: "2026-12-15T01:30:55.646Z" },
+      { key: "a", side: "lab" as const, receivedAt: "2026-12-14T04:22:02.772Z" },
+    ] };
+    expect(buildLabReportPages(split, labRequests, groups)[0].reportNo).toBe("0614122569");
+    // ป้าย L ที่มีเลขลำดับของตัวเอง: ใช้เลขนั้น + วันที่รับป้ายนั้น
+    const ownKey = sampleLabelGroupKey(petition.items[0]);
+    const own = { ...split, labelReceipts: [...split.labelReceipts, { key: ownKey, side: "lab" as const, receivedAt: "2026-12-15T01:30:55.646Z", runNo: "07" }] };
+    expect(buildLabReportPages(own, labRequests, groups)[0].reportNo).toBe("0715122569");
     expect(p.reportDate).toBe("15/01/2569");
     expect(p.customer.name).toBe("คุณเอ"); // reportCustomerName ว่าง → requester.fullName
     expect(p.customer.company).toBe("บริษัท ไอ ซี พี ลัดดา จำกัด");
