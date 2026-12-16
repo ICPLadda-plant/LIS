@@ -46,7 +46,7 @@ const { sendProductionCancel, notifyProductionOnEvent } = require('../lib/produc
 const labSlipAbnormal = require('../lib/labSlipAbnormal');
 const { sampleIdsFromPetition, softDeletePetitionTree } = require('../lib/petitionSoftDelete');
 const { recordQcHandlerFromRequest } = require('../lib/qcHandlers');
-const { nextLabReportNos, nextLabDailyRunNo } = require('../lib/labReportNumber');
+const { nextLabReportNos, nextLabDailyRunNo, bangkokDateKey } = require('../lib/labReportNumber');
 const User = require('../models/User');
 const { withHiddenPetitionsExcluded } = require('../lib/petitionResultVisibility');
 
@@ -1959,11 +1959,14 @@ async function receivePetition(req, res) {
     const receiveGroups = labelPlan ? labelPlan.keys.map((key, i) => ({ key, label: labelPlan.labels[i] })) : sideLabelGroups(before, side);
     const notSent = undeliveredLabelKeys(before, receiveGroups.map((group) => group.key));
     if (notSent.length) return res.status(409).json({ error: { message: `ป้าย ${receiveGroups.filter((group) => notSent.includes(group.key)).map((group) => group.label).join(', ')} ยังไม่ได้สแกนส่ง กรุณาส่งตัวอย่างก่อนรับ`, code: 'LABEL_NOT_SENT' } });
-    const labelPush = labelPlan ? { $push: { labelReceipts: { $each: labelPlan.keys.map((key) => ({ key, side, receivedAt: now, receivedBy: actor })) } } } : {};
     const labelNote = labelPlan ? ` ป้าย ${labelPlan.labels.join(', ')} (${labelPlan.receivedCount}/${labelPlan.total})` : '';
-    // เลขรันมุมขวาได้ตั้งแต่ Lab รับป้ายแรก (ไม่ต้องรอครบทุกป้าย)
+    // เลขรันมุมขวาตามวันที่ Lab กดรับ: รับทีละป้าย L — ป้ายที่รับวันเดียวกันใช้เลขเดียวกัน คนละวันออกเลขใหม่ (ไม่ใช้เลขของวันก่อน)
     // ponytail: ถ้าบันทึกชนกัน (409) เลขที่จองไว้จะข้าม — ยอมรับได้ ถ้าต้องไม่ข้ามเลยค่อยย้ายไปจองหลังบันทึกสำเร็จ
-    const runNo = side === 'lab' && !before.labDailyRunNo ? await nextLabDailyRunNo(now) : null;
+    const today = bangkokDateKey(now);
+    const sameDayRunNo = (before.labelReceipts || []).find((r) => r.side === 'lab' && r.runNo && r.receivedAt && bangkokDateKey(new Date(r.receivedAt)) === today)?.runNo;
+    const labelRunNo = side === 'lab' && labelPlan ? sameDayRunNo || await nextLabDailyRunNo(now) : null;
+    const runNo = side === 'lab' && !before.labDailyRunNo ? labelRunNo || await nextLabDailyRunNo(now) : null;
+    const labelPush = labelPlan ? { $push: { labelReceipts: { $each: labelPlan.keys.map((key) => ({ key, side, receivedAt: now, receivedBy: actor, ...(labelRunNo ? { runNo: labelRunNo } : {}) })) } } } : {};
     if (labelPlan && !labelPlan.complete) {
       const doc = await Petition.findOneAndUpdate(versionGuard, { ...labelPush, ...(runNo ? { $set: { labDailyRunNo: runNo } } : {}), $inc: { __v: 1 } }, { new: true });
       if (!doc) return res.status(409).json({ error: { message: 'คำขอเปลี่ยนแปลงแล้ว กรุณาโหลดใหม่' } });
@@ -2018,6 +2021,37 @@ const queuedReceivePetition = serializePetitionWrite(receivePetition);
 
 // PATCH /api/petitions/:id/receive  → QC/Lab รับตัวอย่าง (scan รับ)
 router.patch('/:id/receive', queuedReceivePetition);
+
+// PATCH /api/petitions/:id/lab-run-no { key?, runNo } → Lab แก้เลขลำดับรายวันเอง (จำไว้ใช้ออกใบรายงาน/COA)
+// key = ป้าย L ที่รับแยก (labelReceipts); ไม่ส่ง key = เลขระดับคำร้อง (labDailyRunNo)
+router.patch('/:id/lab-run-no', serializePetitionWrite(async (req, res) => {
+  try {
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: { message: 'กรุณาเข้าสู่ระบบ' } });
+    if (!canClaimLabWork(user)) return res.status(403).json({ error: { message: 'เฉพาะเจ้าหน้าที่ Lab ที่แก้เลขลำดับได้' } });
+    const raw = String(req.body?.runNo ?? '').trim();
+    if (!/^\d{1,3}$/.test(raw) || Number(raw) < 1) return res.status(400).json({ error: { message: 'เลขลำดับต้องเป็นตัวเลข 1-999' } });
+    const runNo = raw.padStart(2, '0');
+    const key = req.body?.key ? String(req.body.key) : '';
+    const doc = await Petition.findOne(petitionQuery(req.params.id));
+    if (!doc || (doc.adminOnly && !isLabAssignHead(user))) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    let before = doc.labDailyRunNo || '';
+    if (key) {
+      const receipts = (doc.labelReceipts || []).filter((r) => r.side === 'lab' && r.key === key);
+      if (!receipts.length) return res.status(404).json({ error: { message: 'ไม่พบป้ายที่ Lab รับ' } });
+      before = receipts[0].runNo || before;
+      receipts.forEach((r) => { r.runNo = runNo; });
+      doc.markModified('labelReceipts');
+    } else {
+      doc.labDailyRunNo = runNo;
+    }
+    await doc.save();
+    logAudit(doc, { event: 'updated', toStatus: doc.status, actor: user.name || user.employeeId || '', note: `แก้เลขลำดับ ${before || '-'} → ${runNo}`, metadata: { type: 'labRunNo', key, runNo } });
+    res.json(doc);
+  } catch (err) {
+    res.status(400).json({ error: { message: err.message } });
+  }
+}));
 
 const RECEIVE_BATCH_MAX = 50;
 
