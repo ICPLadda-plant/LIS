@@ -4,7 +4,7 @@ import { format } from 'date-fns';
 import { th } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -118,6 +118,10 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
     // เรียงตามเลขรันมุมขวาบน (01, 02, ...) — ยังไม่มีเลขไว้ท้ายสุด
     .sort((a, b) => (Number(a.petition.labDailyRunNo) || Infinity) - (Number(b.petition.labDailyRunNo) || Infinity)), [petitions, recentData?.items, dayKey, singlePetitionOnly, itemSeqs]);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  // เลขลำดับที่ผู้ใช้พิมพ์แก้เอง (ต่อคำร้อง) — ใช้เฉพาะตอนพิมพ์ใบนี้
+  // ponytail: ไม่บันทึกลงคำร้อง ปิด dialog แล้วกลับเป็นเลขระบบ ถ้าต้องจำค่าให้เพิ่ม API แก้ labDailyRunNo
+  const [runNos, setRunNos] = useState<Record<string, string>>({});
+  const runNoOf = (petition: Petition) => runNos[petition._id] ?? petition.labDailyRunNo ?? '';
   const [loading, setLoading] = useState(false);
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
 
@@ -140,11 +144,12 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
       const built = await Promise.all(rows.map(async ({ petition, items }) => {
         const keep = (petition.items ?? []).map((item) => items.includes(item) && !unchecked.has(itemKey(petition, item.seq)));
         if (!keep.some(Boolean)) return [];
+        const printed = { ...petition, labDailyRunNo: runNoOf(petition) };
         const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
-        const pages = buildLabResultReportPages({ petition, labRequests, parameters, qcResults, groupMembership });
+        const pages = buildLabResultReportPages({ petition: printed, labRequests, parameters, qcResults, groupMembership });
         // สร้างทีละตัวอย่าง แล้วค่อยรวมข้ามคำร้อง เฉพาะยาเดียวกัน % เดียวกัน
         return (petition.items ?? []).flatMap((item, index) => keep[index]
-          ? buildChemAnalysisSheets({ ...petition, items: [item] }, [pages[index]], qcResults).map((sheet) => ({ key: drugKey(item), sheet }))
+          ? buildChemAnalysisSheets({ ...printed, items: [item] }, [pages[index]], qcResults).map((sheet) => ({ key: drugKey(item), sheet }))
           : []);
       }));
       const byDrug = new Map<string, ChemReportSheet[]>();
@@ -217,7 +222,18 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
                 <div key={petition._id} className="rounded-lg border bg-card p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground">{petition.petitionNo}</p>
-                    <Badge variant="secondary">ลำดับ {petition.labDailyRunNo || '-'}</Badge>
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                      ลำดับ
+                      <Input
+                        aria-label={`ลำดับ ${petition.petitionNo}`}
+                        inputMode="numeric"
+                        maxLength={3}
+                        className="h-7 w-14 text-center text-sm"
+                        value={runNoOf(petition)}
+                        onChange={(e) => setRunNos((prev) => ({ ...prev, [petition._id]: e.target.value.replace(/\D/g, '') }))}
+                        onBlur={(e) => { const v = e.target.value; if (v) setRunNos((prev) => ({ ...prev, [petition._id]: v.padStart(2, '0') })); }}
+                      />
+                    </label>
                   </div>
                   <div className="mt-2 space-y-2">
                     {items.map((item) => {
