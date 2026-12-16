@@ -84,7 +84,9 @@ async function resultRoundContext(req, res, parameter) {
   const sampleRoundId = requiredSampleRoundId(petition, side, req.body.itemSeq);
   // ผล Lab ที่บันทึกแล้วเป็นโหมดดูอย่างเดียว — แก้ได้เฉพาะหลังกด "แก้ไข" (มี labEditSession);
   // หลังออกผลแล้วมีแต่หัวหน้า Lab ที่เปิด labEditSession ได้ (ดู lab-result-action)
-  if (side === 'lab' && !petition.labEditSession && (petition.labApprovedAt || petition.labCompletedAt)) {
+  const completedSlip = side === 'lab' && (petition.labCompletedSlips || []).some((slip) => (slip.itemSeqs || []).map(Number).includes(Number(item.seq)));
+  const editCoversItem = side === 'lab' && petition.labEditSession && (!petition.labEditSession.itemSeqs?.length || petition.labEditSession.itemSeqs.map(Number).includes(Number(item.seq)));
+  if (side === 'lab' && !editCoversItem && (petition.labApprovedAt || petition.labCompletedAt || completedSlip)) {
     res.status(409).json({ error: 'ผล Lab บันทึกแล้ว กรุณากด "แก้ไข" และระบุเหตุผลก่อนแก้ค่า' });
     return null;
   }

@@ -1435,6 +1435,8 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
     const action = String(req.body?.action || '').trim();
     if (!['edit-start', 'edit-save', 'edit-cancel', 'clear'].includes(action)) return badRequest(res, 'action ไม่ถูกต้อง');
     const reason = String(req.body?.reason || '').trim();
+    const requestedSeqs = [...new Set((Array.isArray(req.body?.itemSeqs) ? req.body.itemSeqs : []).map(Number).filter(Number.isFinite))];
+    const requestedSlip = String(req.body?.slip || '').trim();
     if (['edit-start', 'clear'].includes(action) && !reason) return badRequest(res, 'กรุณาระบุเหตุผล');
     if (reason.length > 2000) return badRequest(res, 'เหตุผลยาวเกินไป');
 
@@ -1445,11 +1447,24 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
     if (!canTestSide(user, doc, 'lab')) return res.status(403).json({ error: { message: 'ไม่มีสิทธิ์แก้ไขผล Lab นี้' } });
     // หัวหน้า Lab แก้ไขผลได้ทุกช่วง (หลังออกผล/หลัง Final Result) — ต้องมีเหตุผลและเก็บ log; ล้างค่ายังทำได้เฉพาะก่อนออกผล
     const isLabHeadUser = normalizeRoles(user).some((role) => role === 'admin' || role === 'lab-head');
+    if (!isLabHeadUser) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab หรือ Admin ที่แก้ไขผล Lab ได้' } });
     if (['success', 'approved', 'rejected'].includes(doc.status) || doc.labApprovedAt) {
       const headOverride = isLabHeadUser && doc.status !== 'rejected' && action !== 'clear';
       if (!headOverride) return res.status(409).json({ error: { message: 'ผล Lab ออกผลแล้ว ไม่สามารถแก้ไขหรือล้างค่าได้' } });
     }
-    if (!doc.labCompletedAt) return res.status(409).json({ error: { message: 'ยังไม่ได้บันทึกผล Lab' } });
+    const completedSlip = requestedSlip
+      ? (doc.labCompletedSlips || []).find((entry) => entry.slip === requestedSlip)
+      : null;
+    const itemSeqs = requestedSeqs.length ? requestedSeqs : (completedSlip?.itemSeqs || []).map(Number);
+    const exactSlip = itemSeqs.length
+      ? (doc.labCompletedSlips || []).find((entry) => {
+        const seqs = (entry.itemSeqs || []).map(Number);
+        return seqs.length === itemSeqs.length && seqs.every((seq) => itemSeqs.includes(seq)) && (!requestedSlip || entry.slip === requestedSlip);
+      })
+      : null;
+    if ((requestedSlip || requestedSeqs.length) && !exactSlip) return res.status(409).json({ error: { message: 'ใบนำส่งหรือรายการยังไม่ได้บันทึกผล Lab' } });
+    if (!doc.labCompletedAt && !exactSlip) return res.status(409).json({ error: { message: 'ยังไม่ได้บันทึกผล Lab ของใบนำส่งนี้' } });
+    if (itemSeqs.length && itemSeqs.some((seq) => !(doc.items || []).some((item) => Number(item.seq) === seq))) return badRequest(res, 'รายการตัวอย่างไม่ตรงกับคำร้อง');
 
     const actor = user.name || user.email;
     const now = new Date();
@@ -1462,17 +1477,17 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
 
     if (action === 'edit-start') {
       if (session) return res.status(409).json({ error: { message: 'มีการแก้ไขผลค้างอยู่ กรุณาบันทึกหรือยกเลิกก่อน' } });
-      const before = snapshotOf(await labResultDocs(doc._id));
-      doc.labEditSession = { startedAt: now, startedBy: actor, reason, snapshot: before };
-      note = `เริ่มแก้ไขผล Lab: ${reason}`;
-      metadata = { side: 'lab', action, reason };
+      const before = snapshotOf(await labResultDocs(doc._id, itemSeqs.length ? itemSeqs : undefined));
+      doc.labEditSession = { startedAt: now, startedBy: actor, reason, slip: exactSlip?.slip, itemSeqs, snapshot: before };
+      note = `เริ่มแก้ไขผล Lab${exactSlip?.slip ? ` ใบนำส่ง ${exactSlip.slip}` : ''}: ${reason}`;
+      metadata = { side: 'lab', action, reason, slip: exactSlip?.slip, itemSeqs };
     } else if (action === 'edit-save' || action === 'edit-cancel') {
       if (!session) return res.status(409).json({ error: { message: 'ไม่มีการแก้ไขผลที่เปิดอยู่' } });
-      if (action === 'edit-cancel') await restoreLabResults(doc._id, session.snapshot);
-      const after = action === 'edit-save' ? snapshotOf(await labResultDocs(doc._id)) : session.snapshot;
+      if (action === 'edit-cancel') await restoreLabResults(doc._id, session.snapshot, session.itemSeqs?.length ? session.itemSeqs : undefined);
+      const after = action === 'edit-save' ? snapshotOf(await labResultDocs(doc._id, session.itemSeqs?.length ? session.itemSeqs : undefined)) : session.snapshot;
       doc.labEditSession = null;
       note = action === 'edit-save' ? `บันทึกการแก้ไขผล Lab: ${session.reason}` : `ยกเลิกการแก้ไขผล Lab: ${session.reason}`;
-      metadata = { side: 'lab', action, reason: session.reason, startedAt: session.startedAt, startedBy: session.startedBy, before: session.snapshot, after };
+      metadata = { side: 'lab', action, reason: session.reason, slip: session.slip, itemSeqs: session.itemSeqs, startedAt: session.startedAt, startedBy: session.startedBy, before: session.snapshot, after };
       // หัวหน้า Lab แก้ไข = อนุมัติรายการที่แก้ทันที (ไม่ย้อนกลับไปรออนุมัติ)
       if (action === 'edit-save' && isLabHeadUser) {
         headApprovedSeqs = changedLabResultSeqs(session.snapshot, after)
@@ -1492,10 +1507,19 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
       }
     } else {
       if (session) await restoreLabResults(doc._id, session.snapshot);
-      const before = await clearLabResults(doc._id);
+      const before = await clearLabResults(doc._id, itemSeqs.length ? itemSeqs : undefined);
       doc.labEditSession = null;
-      doc.labCompletedAt = null;
-      doc.labCompletedBy = undefined;
+      if (exactSlip) {
+        doc.labCompletedSlips = (doc.labCompletedSlips || []).filter((entry) => entry !== exactSlip);
+        const seqs = new Set(itemSeqs);
+        slipAssignmentEntries(doc, (doc.items || []).filter((item) => seqs.has(Number(item.seq))), exactSlip.slip)
+          .forEach((entry) => { entry.completedAt = undefined; entry.completedBy = undefined; });
+        doc.markModified('labCompletedSlips');
+        doc.markModified('substanceAssignments');
+      } else {
+        doc.labCompletedAt = null;
+        doc.labCompletedBy = undefined;
+      }
       note = `ล้างค่าผล Lab: ${reason}`;
       metadata = { side: 'lab', action, reason, before, after: [], assignedTo: doc.assignedTo || null };
     }
