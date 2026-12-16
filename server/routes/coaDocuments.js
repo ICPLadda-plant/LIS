@@ -64,6 +64,10 @@ const COA_REQUESTS_WEBHOOK_TIMEOUT_MS = Number(process.env.COA_REQUESTS_WEBHOOK_
 const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
+const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
+  // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
+  ['SO26110167\u000010000', { batchNo: '014', productionDate: '2026-12-14' }],
+]);
 let legacyAutoApprovalRepairDone = false;
 
 async function repairLegacyAutoApprovedCoas() {
@@ -495,10 +499,13 @@ function externalCoaRowToDocument(row) {
   const itemNo = firstExternalValue(row, ['ItemNo']);
   const tradeName = firstExternalValue(row, ['TradeName']);
   const commonName = firstExternalValue(row, ['CommonName']);
-  const batchNo = firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
+  const correction = EXTERNAL_COA_SOURCE_CORRECTIONS.get(`${saleOrderNo}\u0000${itemSeq}`);
+  const batchNo = correction?.batchNo
+    || firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
   const lotDescription = externalCoaLotDescription(row);
   const lotNo = firstExternalValue(row, ['LotNo', 'Lot No.', 'lot_no', 'Lot']) || lotDescription;
-  const productionDate = externalCoaProductionDate(row)
+  const productionDate = correction?.productionDate
+    || externalCoaProductionDate(row)
     || lotSnapshot(lotNo).productionDate
     || lotSnapshot(lotDescription).productionDate
     || '';

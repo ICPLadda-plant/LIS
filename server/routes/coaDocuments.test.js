@@ -588,6 +588,29 @@ test('externalCoaRowsToDocuments keeps the production date supplied by ERP', () 
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-12');
 });
 
+test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO26110167', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26110167', Line: 10000, ItemNo: 'FC-SMURF-1X12',
+    TradeName: 'Smurf', CommonName: 'CLOMAZONE 12%+PROPANIL 27% W/V EC',
+    ShipmentDate: '2026-12-17', remark: 'COA',
+  }]);
+
+  assert.equal(doc.sampleSnapshots[0].batchNo, '014');
+  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-12-14');
+
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [],
+    mfRows: [{ item_no: 'FC-SMURF-1X12', create_date: '2026-12-14' }],
+  }, [{
+    items: [{
+      itemNo: 'RS-CMZ12-PPN27', commonName: 'CLOMAZONE 12%+PROPANIL 27% W/V EC',
+      batchNo: '26S-CMZ12+PPN27-016', productionDate: '2026-12-03',
+    }],
+  }]);
+  assert.equal(enriched.sampleSnapshots[0].batchNo, '014');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-14');
+});
+
 test('ERP enrichment keeps each requested Batch production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
