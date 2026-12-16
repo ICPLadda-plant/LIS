@@ -324,7 +324,7 @@ interface PetitionBase {
     basis: Array<{ code: string; name?: string; minutes: number; source: "standard" | "default"; standardTimeId?: string; estimatedSource?: string }>;
   } | null;
   /** มีค่าเมื่อผู้รับผิดชอบกด "แก้ไข" ผล Lab ที่บันทึกแล้วและยังไม่กดบันทึก/ยกเลิก */
-  labEditSession?: { startedAt: string; startedBy?: string; reason: string } | null;
+  labEditSession?: { startedAt: string; startedBy?: string; reason: string; slip?: string; itemSeqs?: number[] } | null;
   qcCompletedSlips?: { key: string; slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string }[];
   labCompletedSlips?: { slip: string; itemSeqs: number[]; completedAt: string; completedBy?: string; approvedAt?: string; approvedBy?: string; abnormal?: boolean; abnormalNote?: string }[];
   /** ออกผล Lab ทั้งคำร้องแบบผลผิดปกติ (อนุมัติตามค่าที่ได้ — ไม่ใช่ตัดสินว่าผ่าน) */
