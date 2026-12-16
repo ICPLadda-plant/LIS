@@ -10,6 +10,7 @@ const mockCompleteLabSlip = vi.hoisted(() => vi.fn());
 const mockCompletePetitionTrack = vi.hoisted(() => vi.fn());
 const mockRefreshPetition = vi.hoisted(() => vi.fn());
 const mockAuthRoles = vi.hoisted(() => ({ roles: ["admin"] as string[] }));
+const mockLocation = vi.hoisted(() => ({ search: "" }));
 
 const fixtures = vi.hoisted(() => {
   const petition: Petition = {
@@ -135,7 +136,7 @@ const mockState = vi.hoisted(() => ({
 vi.mock("react-router-dom", () => ({
   useParams: () => ({ id: "petition-1" }),
   useNavigate: () => mockNavigate,
-  useLocation: () => ({ state: null }),
+  useLocation: () => ({ state: null, search: mockLocation.search }),
 }));
 
 vi.mock("@/components/lis/AppLayout", () => ({
@@ -218,6 +219,7 @@ describe("LabTestingDetailPage", () => {
     mockNavigate.mockClear();
     mockRefreshPetition.mockClear();
     mockAuthRoles.roles = ["admin"];
+    mockLocation.search = "";
     mockState.activeFixtures = fixtures;
     mockState.parametersError = false;
     mockState.includeActivePetitionInWorklist = false;
@@ -922,6 +924,64 @@ describe("LabTestingDetailPage", () => {
     expect((await screen.findAllByRole("spinbutton"))[0]).not.toBeDisabled();
     expect(screen.getByRole("button", { name: /บันทึก/ })).toBeEnabled();
     expect(screen.getByRole("button", { name: "ยกเลิก" })).toBeEnabled();
+  });
+
+  it.each(["admin", "lab-head"])("role %s เปิดแก้และบันทึกได้เฉพาะ itemSeqs ของใบนำส่งใน session", async (role) => {
+    mockAuthRoles.roles = [role];
+    const base = { ...fixtures.petition.items[0], sendToLab: true };
+    mockState.activeFixtures = {
+      ...fixtures,
+      parameters: [{
+        ...fixtures.parameters[0],
+        valueFields: [
+          { label: "% Sample 1", type: "number" },
+          { label: "% Sample 2", type: "number" },
+          { label: "% Sample 3", type: "number" },
+        ],
+      }],
+      petition: {
+        ...fixtures.petition,
+        items: [
+          { ...base, seq: 1, batchNo: "A1" },
+          { ...base, seq: 2, batchNo: "A2" },
+          { ...base, seq: 3, batchNo: "A3" },
+        ],
+        sampleLabelNumbers: { year: 2569, groups: [
+          { key: "A1|", lab: "L303" },
+          { key: "A2|", lab: "L304" },
+          { key: "A3|", lab: "L305" },
+        ] },
+        labCompletedSlips: [
+          { slip: "L303/69", itemSeqs: [1], completedAt: "2026-07-13T03:00:00.000Z" },
+          { slip: "L304/69", itemSeqs: [2], completedAt: "2026-07-13T03:05:00.000Z" },
+        ],
+        labEditSession: { startedAt: "2026-07-13T03:10:00.000Z", reason: "ใส่ค่าผิด", slip: "L303/69", itemSeqs: [1] },
+      } as Petition,
+      results: [{ ...fixtures.results[0], values: { "% Sample 1": "1.80", "% Sample 2": "1.81", "% Sample 3": "1.79" } }],
+    };
+
+    mockLocation.search = "?slip=L303%2F69";
+    const { unmount } = render(<LabTestingDetailPage />);
+
+    const target = (await screen.findAllByRole("spinbutton"))[0];
+    expect(target).toBeEnabled();
+    fireEvent.change(target, { target: { value: "1.95" } });
+    fireEvent.blur(target);
+    await waitFor(() => expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 1 })));
+
+    unmount();
+    mockLocation.search = "?slip=L304%2F69";
+    const siblingView = render(<LabTestingDetailPage />);
+    const sibling = (await screen.findAllByRole("spinbutton"))[0];
+    expect(sibling).toBeDisabled();
+    mockSaveQCResult.mockClear();
+    fireEvent.change(sibling, { target: { value: "2.05" } });
+    expect(mockSaveQCResult).not.toHaveBeenCalledWith(expect.objectContaining({ itemSeq: 2 }));
+
+    siblingView.unmount();
+    mockLocation.search = "?slip=L305%2F69";
+    render(<LabTestingDetailPage />);
+    expect((await screen.findAllByRole("spinbutton"))[0]).toBeDisabled();
   });
 
   it("locks Lab results after Lab approval for analysts", async () => {
