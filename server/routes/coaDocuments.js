@@ -67,6 +67,7 @@ const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
   // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
   ['SO26110167\u000010000', { batchNo: '014', productionDate: '2026-12-14' }],
+  ['SO26110077\u000010000', { batchNo: '20261106', productionDate: '2026-12-15' }],
 ]);
 let legacyAutoApprovalRepairDone = false;
 

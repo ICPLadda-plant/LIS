@@ -611,6 +611,16 @@ test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO2
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-14');
 });
 
+test('externalCoaRowsToDocuments applies the confirmed production date for SO26110077', () => {
+  const [document] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26110077', Line: 10000, ItemNo: 'F-THDMR-1000X12',
+    TradeName: 'Thunder Mor', CommonName: 'EMAMECTIN BENZOATE 2.0% W/V ME', remark: 'COA',
+  }]);
+
+  assert.equal(document.sampleSnapshots[0].batchNo, '20261106');
+  assert.equal(document.sampleSnapshots[0].productionDate, '2026-12-15');
+});
+
 test('ERP enrichment keeps each requested Batch production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
