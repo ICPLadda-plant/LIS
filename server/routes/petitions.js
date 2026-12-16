@@ -1452,6 +1452,16 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
       const headOverride = isLabHeadUser && doc.status !== 'rejected' && action !== 'clear';
       if (!headOverride) return res.status(409).json({ error: { message: 'ผล Lab ออกผลแล้ว ไม่สามารถแก้ไขหรือล้างค่าได้' } });
     }
+    const session = doc.labEditSession || null;
+    const closesSession = action === 'edit-save' || action === 'edit-cancel';
+    if (closesSession && !session) return res.status(409).json({ error: { message: 'ไม่มีการแก้ไขผลที่เปิดอยู่' } });
+    if (closesSession && requestedSlip && requestedSlip !== String(session.slip || '')) return res.status(409).json({ error: { message: 'ใบนำส่งไม่ตรงกับการแก้ไขที่เปิดอยู่' } });
+    if (closesSession && requestedSeqs.length) {
+      const sessionSeqs = (session.itemSeqs || []).map(Number);
+      if (requestedSeqs.length !== sessionSeqs.length || requestedSeqs.some((seq) => !sessionSeqs.includes(seq))) {
+        return res.status(409).json({ error: { message: 'รายการตัวอย่างไม่ตรงกับการแก้ไขที่เปิดอยู่' } });
+      }
+    }
     const completedSlip = requestedSlip
       ? (doc.labCompletedSlips || []).find((entry) => entry.slip === requestedSlip)
       : null;
@@ -1462,13 +1472,12 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
         return seqs.length === itemSeqs.length && seqs.every((seq) => itemSeqs.includes(seq)) && (!requestedSlip || entry.slip === requestedSlip);
       })
       : null;
-    if ((requestedSlip || requestedSeqs.length) && !exactSlip) return res.status(409).json({ error: { message: 'ใบนำส่งหรือรายการยังไม่ได้บันทึกผล Lab' } });
-    if (!doc.labCompletedAt && !exactSlip) return res.status(409).json({ error: { message: 'ยังไม่ได้บันทึกผล Lab ของใบนำส่งนี้' } });
-    if (itemSeqs.length && itemSeqs.some((seq) => !(doc.items || []).some((item) => Number(item.seq) === seq))) return badRequest(res, 'รายการตัวอย่างไม่ตรงกับคำร้อง');
+    if (!closesSession && (requestedSlip || requestedSeqs.length) && !exactSlip) return res.status(409).json({ error: { message: 'ใบนำส่งหรือรายการยังไม่ได้บันทึกผล Lab' } });
+    if (!closesSession && !doc.labCompletedAt && !exactSlip) return res.status(409).json({ error: { message: 'ยังไม่ได้บันทึกผล Lab ของใบนำส่งนี้' } });
+    if (!closesSession && itemSeqs.length && itemSeqs.some((seq) => !(doc.items || []).some((item) => Number(item.seq) === seq))) return badRequest(res, 'รายการตัวอย่างไม่ตรงกับคำร้อง');
 
     const actor = user.name || user.email;
     const now = new Date();
-    const session = doc.labEditSession || null;
     const batchesBefore = approvedBatchNos(doc);
     const statusBeforeAction = doc.status;
     let headApprovedSeqs = [];
@@ -1482,7 +1491,6 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
       note = `เริ่มแก้ไขผล Lab${exactSlip?.slip ? ` ใบนำส่ง ${exactSlip.slip}` : ''}: ${reason}`;
       metadata = { side: 'lab', action, reason, slip: exactSlip?.slip, itemSeqs };
     } else if (action === 'edit-save' || action === 'edit-cancel') {
-      if (!session) return res.status(409).json({ error: { message: 'ไม่มีการแก้ไขผลที่เปิดอยู่' } });
       if (action === 'edit-cancel') await restoreLabResults(doc._id, session.snapshot, session.itemSeqs?.length ? session.itemSeqs : undefined);
       const after = action === 'edit-save' ? snapshotOf(await labResultDocs(doc._id, session.itemSeqs?.length ? session.itemSeqs : undefined)) : session.snapshot;
       doc.labEditSession = null;
