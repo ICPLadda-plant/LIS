@@ -7,6 +7,8 @@ test('extractDensityBatch: builds the Batch column value from Sample name', () =
   assert.equal(extractDensityBatch('095'), '095');
   assert.equal(extractDensityBatch('PLAIN'), 'PLAIN');
   assert.equal(extractDensityBatch('Pyraclostrobin 25% EC B.YN2026WM201-P2'), 'B.YN2026WM201');
+  assert.equal(extractDensityBatch('Emamectin benzoate 2% ME B. 20261106'), '20261106');
+  assert.equal(extractDensityBatch('Emamectin benzoate 2% ME B.20261106-P 3'), '20261106');
   assert.equal(extractDensityBatch('Acetmiprid 2.85% EC 2026061001 P2'), '2026061001');
   assert.equal(extractDensityBatch(''), null);
   assert.equal(extractDensityBatch(null), null);

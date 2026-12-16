@@ -1292,18 +1292,21 @@ router.get('/', async (req, res) => {
       !sample.batchNo && !sample.lotNo
     )));
     const legacyRows = missingBatchRows.length ? await LegacyLabResult.find({}).lean() : [];
-    const legacyFamilies = [...new Set(missingBatchRows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => {
+    const densityPatterns = missingBatchRows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => {
       if (sample.batchNo || sample.lotNo) return [];
       const sampleSource = { ...row, sampleSnapshots: [sample] };
       const legacy = findBestLegacyLabResult(legacyRows, sampleSource, { ...sample, batchNo: '', lotNo: '' });
       const family = legacy?.matchKind === 'productHistory' ? densityBatchFamily(legacy.batchNo) : '';
-      return family ? [family] : [];
-    })))];
-    const densityRows = legacyFamilies.length
+      if (legacy?.matchKind !== 'productHistory') return [];
+      return family
+        ? [new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i')]
+        : commonNameRegexes(sample.commonName);
+    }));
+    const uniqueDensityPatterns = densityPatterns
+      .filter((pattern, index, rows) => rows.findIndex((row) => String(row) === String(pattern)) === index);
+    const densityRows = uniqueDensityPatterns.length
       ? await ResultDensity.find({
-        $or: legacyFamilies.map((family) => ({
-          'Sample name': new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i'),
-        })),
+        $or: uniqueDensityPatterns.map((pattern) => ({ 'Sample name': pattern })),
       }).sort({ _id: -1 }).limit(5000).lean()
       : [];
     const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(dedupeExternalCoaSamples(
@@ -1482,9 +1485,13 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     let densityIdentityRows = [];
     if ((!authoritativeBatch || /^FG\d/i.test(authoritativeBatch)) && legacyHistoryMatch?.matchKind === 'productHistory') {
       const family = densityBatchFamily(legacyHistoryMatch.batchNo);
-      if (family) {
-        const pattern = new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i');
-        densityIdentityRows = await ResultDensity.find({ 'Sample name': pattern })
+      const identityPatterns = family
+        ? [new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i')]
+        : commonNameRegexes(sample.commonName);
+      if (identityPatterns.length) {
+        densityIdentityRows = await ResultDensity.find({
+          $or: identityPatterns.map((pattern) => ({ 'Sample name': pattern })),
+        })
           .sort({ _id: -1 }).limit(5000).lean();
         densityBatchMatch = findBestDensityBatch(densityIdentityRows, sampleSource, legacyHistoryMatch.batchNo);
         if (densityBatchMatch) {

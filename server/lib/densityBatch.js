@@ -34,6 +34,17 @@ function extractDensityBatch(sampleName) {
 
   if (tokens.length === 1) return stripRepeatSuffix(tokens[0]) || null;
 
+  const labeledIndex = tokens.findIndex((token) => /^B\.$/i.test(token));
+  if (labeledIndex >= 0 && batchLikeToken(tokens[labeledIndex + 1])) {
+    return stripRepeatSuffix(tokens[labeledIndex + 1]);
+  }
+  const labeledBatch = tokens.find((token) => /^B\.[A-Z0-9-]+(?:-P\d*)?$/i.test(token));
+  if (labeledBatch) {
+    const cleaned = labeledBatch.replace(/-P\d*$/i, '');
+    const withoutPrefix = stripBatchPrefix(cleaned);
+    return /^\d+$/.test(withoutPrefix) ? withoutPrefix : cleaned;
+  }
+
   for (let i = tokens.length - 1; i >= 0; i -= 1) {
     const token = tokens[i];
     if (/^P\d+$/i.test(token) && i > 0) {

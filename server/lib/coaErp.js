@@ -322,6 +322,17 @@ function densityBatchFamily(value) {
   return (batch.match(/^(.+)-\d+$/) || [])[1] || '';
 }
 
+function densityProductMatches(row, source) {
+  const expected = text(source?.sampleSnapshots?.[0]?.commonName || source?.externalCoaRequest?.commonName);
+  const actual = text(row?.['Sample name']);
+  if (!expected || !actual) return false;
+  const tokenKey = (token) => /^\d+(?:\.\d+)?$/.test(token) ? String(Number(token)) : token.toLowerCase();
+  const expectedTokens = (expected.match(/[A-Za-z]+|\d+(?:\.\d+)?/g) || [])
+    .filter((token) => !/^(?:w|v)$/i.test(token)).map(tokenKey);
+  const actualTokens = new Set((actual.match(/[A-Za-z]+|\d+(?:\.\d+)?/g) || []).map(tokenKey));
+  return expectedTokens.every((token) => actualTokens.has(token));
+}
+
 function densityProductionDate(row) {
   const value = text(row?.['Date & time'] || row?.['Date & time of report']);
   const match = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s|$)/);
@@ -336,7 +347,6 @@ function densityProductionDate(row) {
 
 function findBestDensityBatch(rows, source, seedBatch) {
   const family = densityBatchFamily(seedBatch);
-  if (!family) return null;
   const normalizedFamily = normalizeBatch(family);
   const seedBatchValue = (text(seedBatch).match(/-([^-]+)$/) || [])[1] || text(seedBatch);
   const seedDigitSignature = seedBatchValue.replace(/\D/g, '').split('').sort().join('');
@@ -349,7 +359,8 @@ function findBestDensityBatch(rows, source, seedBatch) {
   for (const row of rows || []) {
     const batchNo = text(densityBatchForRow(row));
     const productionDate = densityProductionDate(row);
-    if (!batchNo || !productionDate || normalizeBatch(densityBatchFamily(batchNo)) !== normalizedFamily) continue;
+    const sameFamily = normalizedFamily && normalizeBatch(densityBatchFamily(batchNo)) === normalizedFamily;
+    if (!batchNo || !productionDate || (!sameFamily && !densityProductMatches(row, source))) continue;
     const key = `${normalizeBatch(batchNo)}|${productionDate}`;
     if (seen.has(key)) continue;
     seen.add(key);

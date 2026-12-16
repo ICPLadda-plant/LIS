@@ -477,6 +477,20 @@ test('density history selects the matching batch family nearest the shipment dat
   });
 });
 
+test('density history identifies an ERP batch by product when the legacy batch has no family', () => {
+  const result = findBestDensityBatch([
+    { 'Sample name': 'Emamectin benzoate 2% ME B. 20261106', 'Date & time': '11/13/2026 12:48 PM' },
+    { 'Sample name': 'Emamectin benzoate 2.0% ME B.20261201', 'Date & time': '12/12/2026 10:44 AM' },
+    { 'Sample name': 'Unrelated product B.999', 'Date & time': '11/18/2026 10:00 AM' },
+  ], {
+    sampleSnapshots: [{ commonName: 'EMAMECTIN BENZOATE 2.0% W/V ME' }],
+    externalCoaRequest: { shipmentDate: '2026-11-19T00:00:00.000Z' },
+  }, '20260430');
+
+  assert.equal(result.batchNo, '20261106');
+  assert.equal(result.productionDate, '2026-11-13');
+});
+
 test('ERP Lot Description supplies the batch and its trailing date', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [10000],
