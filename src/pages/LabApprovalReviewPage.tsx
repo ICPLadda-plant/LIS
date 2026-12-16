@@ -1,3 +1,4 @@
+import { fullThaiTitle } from "@/lib/labReport";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useRealtimeTick } from '@/lib/realtime';
 import { useParams, useNavigate } from "react-router-dom";
@@ -379,8 +380,8 @@ export default function LabApprovalReviewPage() {
               {showActions && !abnormalPending && (
                 <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap justify-end gap-3 lg:static lg:z-auto lg:flex-col lg:p-0 lg:border-0 lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
                   {slipMode && waitingSlips.map((s) => (
+                    <div key={s.slip} className="flex flex-col gap-1 lg:w-full">
                     <Button
-                      key={s.slip}
                       variant="primary"
                       onClick={() => runApproveSlip(s.slip)}
                       disabled={submitting || ownSlip(s.completedBy) || slipBlocked(s.completedBy)}
@@ -390,6 +391,8 @@ export default function LabApprovalReviewPage() {
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
                       ออกผล Lab {s.slip}
                     </Button>
+                    <p className="text-xs text-muted-foreground">บันทึกผล {fmtDate(s.completedAt)}{s.completedBy ? ` โดย ${fullThaiTitle(s.completedBy)}` : ""} · ยังไม่ออกผล</p>
+                    </div>
                   ))}
                   {wholeBlocked && !isOwnAnalysis && (
                     <p className="text-sm text-muted-foreground">{slipBlockReason(petition.labCompletedBy)}</p>

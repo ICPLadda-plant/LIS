@@ -479,6 +479,15 @@ describe("lab analyze worklist helpers", () => {
     expect(buildLabWorklist([split], "assignedToMe", { employeeId: "E9", name: "Z" }, NOW).map((p) => p._id)).toEqual(["split"]);
   });
 
+  it("buildLabWorklist drops work reassigned away from the main assignee", () => {
+    const p = pet({ _id: "moved", status: "inProgress", assignedTo: { employeeId: "E1", name: "A" }, substanceAssignments: [
+      { groupKey: "old", employeeId: "E1", name: "A", completedAt: "2026-12-15T00:00:00Z" },
+      { groupKey: "new", employeeId: "E2", name: "B" },
+    ] as Petition["substanceAssignments"] });
+    expect(buildLabWorklist([p], "assignedToMe", { employeeId: "E1", name: "A" }, NOW)).toEqual([]);
+    expect(buildLabWorklist([p], "assignedToMe", { employeeId: "E2", name: "B" }, NOW).map((x) => x._id)).toEqual(["moved"]);
+  });
+
   it("treats น.ส. and นางสาว as the same person", () => {
     const p = pet({ _id: "ns", status: "pending", assignedTo: { name: "น.ส.แก้ววิศา วาระเพียง" } as Petition["assignedTo"] });
     expect(buildLabWorklist([p], "assignedToMe", { name: "นางสาวแก้ววิศา วาระเพียง" }, NOW).map((x) => x._id)).toEqual(["ns"]);
