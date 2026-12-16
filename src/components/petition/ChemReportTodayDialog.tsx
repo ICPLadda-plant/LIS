@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
-import { CalendarIcon, Eraser, Loader2, Printer } from 'lucide-react';
+import { CalendarIcon, Eraser, Loader2, Pencil, Printer, Save } from 'lucide-react';
 import { format } from 'date-fns';
 import { th } from 'date-fns/locale';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
+import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -14,7 +14,7 @@ import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from '@/componen
 import { api, type ParameterItem } from '@/lib/api';
 import { fetchLabRequestsByPetition, usePetitionList } from '@/hooks/usePetition';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
-import { buddhistDate } from '@/lib/labReport';
+import { buddhistDate, labReceiptForItem, labRunNoForItem } from '@/lib/labReport';
 import { buildChemAnalysisSheets, CHEM_REPORT_SAMPLES_PER_SHEET, joinSentTimes, type ChemReportSheet } from '@/lib/chemAnalysisReport';
 import { itemRequiresSide } from '@/lib/itemApprovals';
 import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
@@ -31,6 +31,12 @@ const joinUnique = (values: Array<string | undefined>) => [...new Set(values.fla
 const sameDept = (values: string[]) => [...new Map(values.filter(Boolean).map((v) => [v.replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ''), v.replace(/\b0+(\d)/g, '$1')])).values()].join(', ');
 // dd/mm/yyyy → yyyymmdd สำหรับหาวันส่งที่เก่าสุด
 const dateSortKey = (d: string) => d.split('/').reverse().join('');
+// ponytail: แทน Map.groupBy (ต้อง lib ES2024) เปลี่ยนเป็น Map.groupBy เมื่อ tsconfig อัปเป็น ES2024
+function groupBy<T>(list: T[], keyOf: (value: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  list.forEach((value) => groups.set(keyOf(value), [...(groups.get(keyOf(value)) ?? []), value]));
+  return groups;
+}
 
 /** รวมใบละ 1 ตัวอย่าง (อาจมาจากหลายคำร้อง) เป็นใบละไม่เกิน CHEM_REPORT_SAMPLES_PER_SHEET ตัวอย่าง */
 function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
@@ -110,16 +116,39 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   const [dayKey, setDayKey] = useState(todayKey);
   const [dayOpen, setDayOpen] = useState(false);
   const dayDate = new Date(`${dayKey}T12:00:00+07:00`);
+  // คำร้องที่แก้เลขลำดับแล้ว (ค่าจาก server) ทับข้อมูลเดิม
+  const [saved, setSaved] = useState<Petition[]>([]);
   // รายการจากหลายสถานะอาจซ้ำกัน — กันซ้ำด้วย _id
-  const rows = useMemo(() => [...new Map([...(singlePetitionOnly ? [] : recentData?.items ?? []), ...petitions].map((petition) => [petition._id, petition])).values()]
+  const rows = useMemo(() => [...new Map([...(singlePetitionOnly ? [] : recentData?.items ?? []), ...petitions, ...saved].map((petition) => [petition._id, petition])).values()]
     // โหมดคำร้องเดียว: แสดงทุกยาที่ต้องตรวจฝั่ง lab ของคำร้องนั้น ไม่ตัดด้วยเงื่อนไข "วันนี้"
     .map((petition) => ({ petition, items: (petition.items ?? []).filter((item) => itemRequiresSide(petition, item, 'lab') && (singlePetitionOnly || numberedOn(petition, item, dayKey)) && (!itemSeqs || itemSeqs.includes(item.seq))) }))
-    .filter((row) => row.items.length > 0)
+    // P เดียวกันแต่คนละป้าย L ที่ Lab รับแยก = คนละการ์ด คนละเลขลำดับ
+    .flatMap(({ petition, items }) => [...groupBy(items, (item) => labReceiptForItem(petition, item)?.key ?? '')]
+      .map(([labelKey, groupItems]) => ({ petition, labelKey, items: groupItems, runNo: labRunNoForItem(petition, groupItems[0]) })))
     // เรียงตามเลขรันมุมขวาบน (01, 02, ...) — ยังไม่มีเลขไว้ท้ายสุด
-    .sort((a, b) => (Number(a.petition.labDailyRunNo) || Infinity) - (Number(b.petition.labDailyRunNo) || Infinity)), [petitions, recentData?.items, dayKey, singlePetitionOnly, itemSeqs]);
+    .sort((a, b) => (Number(a.runNo) || Infinity) - (Number(b.runNo) || Infinity)), [petitions, saved, recentData?.items, dayKey, singlePetitionOnly, itemSeqs]);
   const [unchecked, setUnchecked] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState<{ cardKey: string; value: string } | null>(null);
+  const [savingRunNo, setSavingRunNo] = useState(false);
   const [loading, setLoading] = useState(false);
   const [sheets, setSheets] = useState<ChemReportSheet[] | null>(null);
+
+  // บันทึกเลขลำดับที่พิมพ์เอง — จำไว้ในคำร้องเพื่อใช้ออกใบรายงาน/COA ครั้งต่อไป
+  async function saveRunNo(petition: Petition, labelKey: string, value: string) {
+    const runNo = value.trim();
+    if (!/^\d{1,3}$/.test(runNo) || Number(runNo) < 1) { toast.error('เลขลำดับต้องเป็นตัวเลข 1-999'); return; }
+    setSavingRunNo(true);
+    try {
+      const doc = (await api.patch<Petition>(`/petitions/${petition._id}/lab-run-no`, { runNo, ...(labelKey ? { key: labelKey } : {}) })).data.data;
+      setSaved((prev) => [...prev.filter((p) => p._id !== doc._id), doc]);
+      setEditing(null);
+      toast.success('บันทึกเลขลำดับแล้ว');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'บันทึกเลขลำดับไม่สำเร็จ');
+    } finally {
+      setSavingRunNo(false);
+    }
+  }
 
   const selectedCount = rows.reduce((sum, row) => sum + row.items.filter((item) => !unchecked.has(itemKey(row.petition, item.seq))).length, 0);
   function clearAll() {
@@ -137,7 +166,9 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
   async function preview(): Promise<boolean> {
     setLoading(true);
     try {
-      const built = await Promise.all(rows.map(async ({ petition, items }) => {
+      // การ์ดแยกตามป้าย L แต่ข้อมูลรายงานสร้างทีละคำร้อง
+      const byPetition = [...groupBy(rows, (row) => row.petition._id).values()].map((group) => ({ petition: group[0].petition, items: group.flatMap((row) => row.items) }));
+      const built = await Promise.all(byPetition.map(async ({ petition, items }) => {
         const keep = (petition.items ?? []).map((item) => items.includes(item) && !unchecked.has(itemKey(petition, item.seq)));
         if (!keep.some(Boolean)) return [];
         const [labRequests, qcResults] = await Promise.all([fetchLabRequestsByPetition(petition._id), api.getQCResults(petition._id)]);
@@ -213,11 +244,41 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
             <p className="text-sm text-muted-foreground">{singlePetitionOnly ? 'คำร้องนี้ยังไม่มีรายการที่ต้องตรวจฝั่ง Lab' : 'วันที่เลือกยังไม่มีตัวอย่างที่ใส่เลขตัวอย่าง'}</p>
           ) : (
             <div className="space-y-3">
-              {rows.map(({ petition, items }) => (
-                <div key={petition._id} className="rounded-lg border bg-card p-3">
+              {rows.map(({ petition, labelKey, items, runNo }) => {
+                const cardKey = petition._id + labelKey;
+                const isEditing = editing?.cardKey === cardKey;
+                return (
+                <div key={cardKey} className="rounded-lg border bg-card p-3">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-semibold text-foreground">{petition.petitionNo}</p>
-                    <Badge variant="secondary">ลำดับ {petition.labDailyRunNo || '-'}</Badge>
+                    <div className="flex items-center gap-1 text-xs text-muted-foreground">
+                      ลำดับ
+                      {isEditing ? (
+                        <>
+                          <Input
+                            autoFocus
+                            onFocus={(e) => e.currentTarget.select()}
+                            aria-label={`ลำดับ ${petition.petitionNo}`}
+                            inputMode="numeric"
+                            maxLength={3}
+                            className="h-7 w-14 text-center text-sm"
+                            value={editing.value}
+                            onChange={(e) => setEditing({ cardKey, value: e.target.value.replace(/\D/g, '') })}
+                            onKeyDown={(e) => { if (e.key === 'Enter') void saveRunNo(petition, labelKey, editing.value); if (e.key === 'Escape') setEditing(null); }}
+                          />
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="บันทึกเลขลำดับ" disabled={savingRunNo} onClick={() => void saveRunNo(petition, labelKey, editing.value)}>
+                            {savingRunNo ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                          </Button>
+                        </>
+                      ) : (
+                        <>
+                          <span className="font-semibold text-foreground">{runNo || '-'}</span>
+                          <Button type="button" variant="ghost" size="icon" className="h-7 w-7" aria-label="แก้เลขลำดับ" onClick={() => setEditing({ cardKey, value: runNo ?? '' })}>
+                            <Pencil className="h-4 w-4" />
+                          </Button>
+                        </>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-2 space-y-2">
                     {items.map((item) => {
@@ -236,7 +297,8 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
                     })}
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
           <div className="flex justify-end gap-2">

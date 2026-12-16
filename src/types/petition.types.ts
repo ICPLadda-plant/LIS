@@ -297,7 +297,7 @@ interface PetitionBase {
   qcReceivedAt?: string | null;
   qcReceivedBy?: string;
   /** รับตัวอย่างทีละป้าย: key = กลุ่มใน sampleLabelNumbers.groups; ฝั่งนั้นนับว่ารับแล้วเมื่อครบทุกป้าย */
-  labelReceipts?: Array<{ key: string; side: 'qc' | 'lab'; receivedAt?: string; receivedBy?: string }>;
+  labelReceipts?: Array<{ key: string; side: 'qc' | 'lab'; receivedAt?: string; receivedBy?: string; runNo?: string }>;
   /** ส่งตัวอย่างทีละใบนำส่ง: key = กลุ่มใน sampleLabelNumbers.groups; sampleSentAt ตั้งเมื่อส่งครบทุกใบ */
   labelDeliveries?: Array<{ key: string; sentAt?: string; sentBy?: string; deliveredBy?: string }>;
   labCompletedAt?: string | null;
