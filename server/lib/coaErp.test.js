@@ -17,6 +17,7 @@ const {
   mergeResultRows,
   normalizeIsoDate,
   physicalFromQc,
+  productionDateForDensityBatch,
   isAfterDryingLabItem,
   resultRowsFromLegacyLab,
   resultRowsFromLegacyLabs,
@@ -132,8 +133,8 @@ test('invalid numeric request date falls back to the nearest ERP MF date', () =>
   }]);
 
   assert.equal(result.sample.batchNo, '20260430');
-  assert.equal(result.sample.productionDate, '2026-11-17');
-  assert.equal(result.mfCandidates[0].productionDate, '2026-11-17');
+  assert.equal(result.sample.productionDate, '2026-11-16');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
 });
 
 test('closed ERP MF date wins over current MF and generic Stock dates', () => {
@@ -149,8 +150,8 @@ test('closed ERP MF date wins over current MF and generic Stock dates', () => {
     item_no: 'ITEM-A', prod_order_no: 'MF-CLOSED', create_date: '2026-11-17T00:00:00.000Z', __mfClosed: true,
   }]);
 
-  assert.equal(result.sample.productionDate, '2026-11-17');
-  assert.equal(result.mfCandidates[0].productionDate, '2026-11-17');
+  assert.equal(result.sample.productionDate, '2026-11-16');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
 });
 
 test('legacy Lab matching handles reversed substances and historical spelling', () => {
@@ -858,6 +859,15 @@ test('uses the ERP MF production date without mistaking its order number for Bat
   assert.equal(result.sample.productionDate, '2026-05-18');
   assert.equal(result.mfCandidates.length, 1);
   assert.equal(result.mfCandidates[0].batchNo, '');
+});
+
+test('density Batch reads production day from the matching closed MF position', () => {
+  const productionDate = productionDateForDensityBatch([{
+    __mfClosed: true, item_no: 'F-THDMR-1000X12', prod_order_no: 'MF26120240',
+    create_date: '2026-12-16T00:00:00.000Z',
+  }], 'F-THDMR-1000X12', '2026-12-12');
+
+  assert.equal(productionDate, '2026-12-15');
 });
 
 test('uses the nearest ERP MF production date even when it is just after shipment', () => {

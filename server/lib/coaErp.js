@@ -168,7 +168,11 @@ function productionDateFromRow(row, fallback = '') {
   const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
   const registeringDate = pick(row, ['registering_date', 'registeringDate']);
-  const productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
+  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
+  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && !batchFromRow(row) && createdDate && productionDate) {
+    productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
+      .toISOString().slice(0, 10);
+  }
   // ponytail: LIS production data is modern; widen this if pre-2000 records are imported intentionally.
   return productionDate && Number(productionDate.slice(0, 4)) >= 2000 ? productionDate : '';
 }
@@ -199,6 +203,15 @@ function bestMfProductionDate(rows, targetDate, requestedBatch = '') {
     || right.productionDate.localeCompare(left.productionDate)
     || left.index - right.index);
   return selectable[0] || null;
+}
+
+function productionDateForDensityBatch(rows, itemNo, targetDate) {
+  const normalizedItemNo = itemCode(itemNo);
+  const match = bestMfProductionDate(
+    (rows || []).filter((row) => rowMatchesItem(row, normalizedItemNo)), targetDate,
+  );
+  if (!match) return '';
+  return match.productionDate;
 }
 
 function suffixDatedLotFromRow(row) {
@@ -1350,6 +1363,7 @@ module.exports = {
   normalizeIsoDate,
   normalizeText,
   physicalFromQc,
+  productionDateForDensityBatch,
   isAfterDryingLabItem,
   isExcludedAiSubmitter: isExcludedResultSubmitter,
   isExcludedResultSubmitter,

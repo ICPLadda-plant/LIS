@@ -36,6 +36,7 @@ const {
   lotSnapshot,
   mergeResultRows,
   normalizeIsoDate,
+  productionDateForDensityBatch,
   resultRowsFromLegacyLab,
   resultRowsFromLegacyLabs,
   resultRowsFromQc,
@@ -67,7 +68,6 @@ const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
   // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
   ['SO26110167\u000010000', { batchNo: '014', productionDate: '2026-12-14' }],
-  ['SO26110077\u000010000', { batchNo: '20261106', productionDate: '2026-12-15' }],
 ]);
 let legacyAutoApprovalRepairDone = false;
 
@@ -836,13 +836,24 @@ function enrichExternalCoaDocumentsWithHistoricalBatches(documents, references, 
       const batchNo = density?.batchNo || legacy.batchNo;
       if (!batchNo) return sample;
       const resolved = sampleFromSources(
-        { ...sampleSource, sampleSnapshots: [{ ...sample, batchNo }] },
+        {
+          ...sampleSource,
+          sampleSnapshots: [{ ...sample, batchNo, productionDate: '' }],
+          externalCoaRequest: {
+            ...sampleSource.externalCoaRequest,
+            shipmentDate: density?.productionDate || sampleSource.externalCoaRequest?.shipmentDate,
+          },
+        },
         references.stockRows || [], references.mfRows || [],
       ).sample;
+      const densityProductionDate = density?.productionDate
+        ? productionDateForDensityBatch(references.mfRows, sample.sampleId, density.productionDate)
+        : '';
       return {
         ...sample,
         batchNo,
-        ...(resolved.productionDate ? { productionDate: resolved.productionDate } : {}),
+        ...(densityProductionDate || resolved.productionDate
+          ? { productionDate: densityProductionDate || resolved.productionDate } : {}),
       };
     }),
   }));
@@ -1497,6 +1508,17 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
         densityBatchMatch = findBestDensityBatch(densityIdentityRows, sampleSource, legacyHistoryMatch.batchNo);
         if (densityBatchMatch) {
           sample.batchNo = densityBatchMatch.batchNo;
+          const resolvedProductionDate = sampleFromSources({
+            ...sampleSource,
+            sampleSnapshots: [{ ...sample, productionDate: '' }],
+            externalCoaRequest: {
+              ...sampleSource.externalCoaRequest,
+              shipmentDate: densityBatchMatch.productionDate,
+            },
+          }, references.stockRows, references.mfRows).sample.productionDate;
+          sample.productionDate = productionDateForDensityBatch(
+            references.mfRows, sample.sampleId, densityBatchMatch.productionDate,
+          ) || resolvedProductionDate;
           authoritativeBatch = densityBatchMatch.batchNo;
           legacyLookupSample = sample;
           legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
