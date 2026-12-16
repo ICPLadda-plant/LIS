@@ -217,7 +217,9 @@ export function buildLabReportPages(
 
   const reportedDate = buddhistDate(petition.labApprovedAt);
   // เลขที่รายงาน 10 หลัก = เลขรันมุมขวาใบรายงานผลการวิเคราะห์ (2 หลัก) + วันที่ Lab รับ ddmmyyyy (พ.ศ.)
-  const receivedDate = buddhistDate(labReceivedAt(petition)).replace(/\//g, "");
+  // วันที่ต้องเป็นวันที่ Lab รับป้ายแรก (วันที่ออกเลขรัน) — ใช้วันรับครบจะชนกับใบอื่นที่ได้เลขเดียวกันในวันนั้น
+  const firstLabReceipt = (petition.labelReceipts ?? []).filter((r) => r.side === "lab" && r.receivedAt).map((r) => r.receivedAt as string).sort()[0];
+  const receivedDate = buddhistDate(firstLabReceipt || labReceivedAt(petition)).replace(/\//g, "");
   const dailyReportNo = petition.labDailyRunNo && receivedDate ? `${petition.labDailyRunNo}${receivedDate}` : "";
   // ผู้วิเคราะห์: คนที่กดเสร็จ ถ้ายังไม่เสร็จใช้คนที่ได้รับ assign
   const analystName = fullThaiTitle(petition.assignedTo?.name || petition.labCompletedBy) || DASH;
