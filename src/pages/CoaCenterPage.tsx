@@ -127,9 +127,9 @@ function replaceDemoResult(rows: CoaDocument["resultSnapshots"], testItem: strin
 function makeBromadioloneDemoCoa(status: CoaDocument["status"] = "requested"): CoaDocument {
   return {
     _id: BROMADIOLONE_DEMO_COA_ID,
-    coaNo: status === "requested" ? null : BROMADIOLONE_DEMO_COA_NO,
+    coaNo: status === "approved" ? BROMADIOLONE_DEMO_COA_NO : null,
     coaYear: 2026,
-    sequence: status === "requested" ? undefined : BROMADIOLONE_DEMO_SEQUENCE,
+    sequence: status === "approved" ? BROMADIOLONE_DEMO_SEQUENCE : undefined,
     revision: 0,
     status,
     petitionId: "demo-petition-bromadiolone-0005",
@@ -749,8 +749,8 @@ export default function CoaCenterPage() {
     if (isDemoCoaDocument(doc)) {
       setDemoCoa({
         ...doc,
-        coaNo: doc.coaNo || BROMADIOLONE_DEMO_COA_NO,
-        sequence: doc.sequence || BROMADIOLONE_DEMO_SEQUENCE,
+        coaNo: null,
+        sequence: undefined,
         status: "draft",
         updatedBy: actor,
         updatedAt: new Date().toISOString(),
