@@ -96,22 +96,28 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheet.lab.samples[0].ai).toEqual(["", "3.26"]);
   });
 
-  it("ใช้เวลาที่ Lab สแกนรับเป็นเวลาส่งตัวอย่างบนใบรายงาน", () => {
+  it("ใช้วันเวลา Scanner V ของใบนำส่ง ไม่ใช้วันผลิตหรือเวลา Lab รับ", () => {
+    const base = petition(1);
     const p = {
-      ...petition(1),
+      ...base,
       sampleSentAt: "2026-11-02T08:15:00",
-      labReceivedAt: "2026-11-02T09:45:00",
+      labReceivedAt: "2026-11-03T09:45:00+07:00",
+      labelDeliveries: [{ key: sampleLabelGroupKey(base.items[0]), sentAt: "2026-11-02T16:23:00Z" }],
     } as unknown as Petition;
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1")]);
-    expect(sheet.customer.sentTime).toBe("09.45 น.");
+    expect(sheet.lab.samples[0].productionDate).toBe("01/11/2569");
+    expect(sheet.customer.sentDate).toBe("02/11/2569");
+    expect(sheet.customer.sentTime).toBe("23.23 น.");
   });
 
-  it("หลายตัวอย่างรับคนละเวลา: แสดงเวลาส่งครบทุกตัวอย่าง", () => {
+  it("หลายใบนำส่งแสดงเวลาสแกนส่งครบโดยจับคู่เฉพาะใบในรายงาน", () => {
     const base = petition(2);
     const p = {
       ...base,
-      labReceivedAt: "2026-11-02T08:34:00",
-      labelReceipts: base.items.map((item, i) => ({ key: sampleLabelGroupKey(item), side: "lab", receivedAt: i ? "2026-11-02T10:05:00" : "2026-11-02T08:34:00" })),
+      labelDeliveries: [
+        ...base.items.map((item, i) => ({ key: sampleLabelGroupKey(item), sentAt: i ? "2026-11-02T03:05:00Z" : "2026-11-02T01:34:00Z" })),
+        { key: "OTHER|#ROUND", sentAt: "2026-11-02T05:00:00Z" },
+      ],
     } as unknown as Petition;
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1"), page("B2", "35.2")]);
     expect(sheet.customer.sentTime).toBe("08.34, 10.05 น.");
@@ -125,18 +131,22 @@ describe("buildChemAnalysisSheets", () => {
 
 describe("sheetSentAt", () => {
   const items = [{ seq: 1, batchNo: "B1" }, { seq: 2, batchNo: "B2", part: "บน" }] as Petition["items"];
-  it("ใช้ sampleSentAt ถ้ามี", () => {
-    expect(sheetSentAt({ sampleSentAt: "2026-12-04T08:00:00", items } as Petition, items)).toBe("2026-12-04T08:00:00");
+  it("ไม่มีหลักฐานสแกนส่งให้ว่าง แม้มี sampleSentAt และเวลา Lab รับ", () => {
+    const p = { sampleSentAt: "2026-12-04T08:00:00Z", labReceivedAt: "2026-12-04T09:00:00Z", items } as Petition;
+    expect(sheetSentAt(p, items)).toBeUndefined();
+    const [sheet] = buildChemAnalysisSheets(p, items.map((item) => page(item.batchNo, "35")));
+    expect(sheet.customer.sentDate).toBe("");
+    expect(sheet.customer.sentTime).toBe("");
   });
   it("ส่งทีละใบนำส่งยังไม่ครบ: ใช้เวลาส่งใบของรายการในใบนี้", () => {
     const p = { items, labelDeliveries: [{ key: "B2|บน", sentAt: "2026-12-04T09:00:00" }, { key: "B1|", sentAt: "2026-12-04T10:00:00" }] } as Petition;
     expect(sheetSentAt(p, [items[0]])).toBe("2026-12-04T10:00:00");
     expect(sheetSentAt(p, [items[1]])).toBe("2026-12-04T09:00:00");
   });
-  it("รายการที่ส่งรอบหลัง (วันส่งตามแผนเลยวันส่งคำร้อง): ใช้เวลา Lab รับ", () => {
-    const later = [{ seq: 3, batchNo: "B3", labelSampledDate: "2026-12-03" }] as Petition["items"];
-    const p = { items: later, sampleSentAt: "2026-12-02T04:31:55Z", labReceivedAt: "2026-12-03T01:27:46Z" } as Petition;
-    expect(sheetSentAt(p, later)).toBe("2026-12-03T01:27:46Z");
+  it("จับคู่รอบจาก labelGroup และไม่ยืมเวลารอบอื่น", () => {
+    const later = [{ seq: 3, batchNo: "B3", labelGroup: "round-2" }] as Petition["items"];
+    const p = { items: later, labelDeliveries: [{ key: "B3|", sentAt: "2026-12-02T04:31:55Z" }] } as Petition;
+    expect(sheetSentAt(p, later)).toBeUndefined();
   });
 });
 

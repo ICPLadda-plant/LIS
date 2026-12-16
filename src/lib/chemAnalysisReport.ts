@@ -6,31 +6,18 @@ import { labApprovedAny } from "@/lib/petitionPrintability";
 import { mediaUrlsFromText } from "@/lib/mediaUrls";
 import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
 import { isSgValueKey } from "@/lib/densitySync";
-import { labReceivedAt } from "@/lib/receiveStatus";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
 import { matchSubstanceKey, parseSubstances } from "@/lib/substances";
 import { productionItemNote } from "@/lib/samplePart";
-// วันที่ส่งตัวอย่าง: คำขอที่ส่งทีละใบนำส่งจะมี sampleSentAt เมื่อส่งครบทุกใบเท่านั้น
-// ถ้ายังไม่มี ใช้เวลาส่งใบนำส่งแรกของรายการในใบนี้
-export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | null | undefined {
+// วันและเวลาส่งใน F-CHM-01-01 ต้องมาจาก Scanner V ของใบนำส่ง/รอบนี้เท่านั้น
+export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | undefined {
   const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
   const times = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key) && d.sentAt).map((d) => d.sentAt as string).sort();
-  if (times[0]) return times[0];
-  // วันส่งตามแผนของรายการ (labelSampledDate) เลยวันที่ส่งของคำร้อง = ส่งรอบหลัง ไม่ใช่รอบแรก
-  // ponytail: ไม่มีเวลาส่งรายใบ จึงใช้เวลา Lab รับแทน ถ้าไม่มีใช้วันส่งตามแผน
-  const planned = items.map((item) => item.labelSampledDate?.slice(0, 10)).filter(Boolean).sort().at(-1);
-  if (petition.sampleSentAt && !(planned && planned > bangkokDay(petition.sampleSentAt))) return petition.sampleSentAt;
-  if (planned) {
-    const received = labReceivedAt(petition);
-    return received && bangkokDay(received) >= planned ? received : planned;
-  }
-  return petition.sampleSentAt ?? (petition.labelDeliveries ?? []).map((d) => d.sentAt).filter(Boolean).sort()[0];
+  return times[0];
 }
-
-const bangkokDay = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "Asia/Bangkok" });
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
 export const CHEM_REPORT_SAMPLES_PER_SHEET = 7;
@@ -181,7 +168,12 @@ function timeOf(iso?: string | null): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return `${String(date.getHours()).padStart(2, "0")}.${String(date.getMinutes()).padStart(2, "0")}`;
+  return new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Bangkok",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).format(date).replace(":", ".");
 }
 
 // รวมเวลาส่งหลายตัวอย่าง: "08.34 น." + "10.05, 08.34 น." → "08.34, 10.05 น."
@@ -190,12 +182,11 @@ export function joinSentTimes(times: string[]): string {
   return all.length ? `${all.join(", ")} น.` : "";
 }
 
-// เวลาส่งของแต่ละตัวอย่าง = เวลา Lab รับป้ายนั้น ถ้าไม่มีใช้เวลา Lab รับของคำร้อง
 function sheetSentTimes(petition: Petition, items: PetitionItem[]): string {
-  return joinSentTimes(items.map((item) => timeOf(
-    petition.labelReceipts?.find((r) => r.side === "lab" && r.key === sampleLabelGroupKey(item))?.receivedAt
-      || labReceivedAt(petition),
-  )));
+  const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
+  return joinSentTimes((petition.labelDeliveries ?? [])
+    .filter((delivery) => keys.has(delivery.key))
+    .map((delivery) => timeOf(delivery.sentAt)));
 }
 
 /**
