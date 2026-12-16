@@ -257,6 +257,7 @@ export default function ChemReportTodayDialog({ open, onOpenChange, petitions, p
                         <>
                           <Input
                             autoFocus
+                            onFocus={(e) => e.currentTarget.select()}
                             aria-label={`ลำดับ ${petition.petitionNo}`}
                             inputMode="numeric"
                             maxLength={3}
