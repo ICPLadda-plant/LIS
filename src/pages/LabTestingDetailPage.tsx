@@ -1651,6 +1651,9 @@ export default function LabTestingDetailPage() {
     !petition.labEditSession.itemSeqs?.length
     || activeSlipItems.some((item) => petition.labEditSession?.itemSeqs?.map(Number).includes(Number(item.seq)))
   );
+  const editSessionAllowsItem = (item: PetitionItem) => !petition.labEditSession?.itemSeqs?.length
+    || petition.labEditSession.itemSeqs.map(Number).includes(Number(item.seq));
+  const editSessionLocksItem = (item: PetitionItem) => !!petition.labEditSession?.itemSeqs?.length && !editSessionAllowsItem(item);
   const isEditingSubmitted = hasSubmittedLab && editSessionCoversActiveSlip;
   // บันทึกผลแล้ว = ดูอย่างเดียว จนกว่าจะกด "แก้ไข"
   const viewOnly = hasSubmittedLab && !isEditingSubmitted;
@@ -1989,7 +1992,7 @@ export default function LabTestingDetailPage() {
                             )}
                           </div>
                           {(() => {
-                            const fieldDisabled = isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
+                            const fieldDisabled = isLocked || !canEditItem(item) || viewOnly || editSessionLocksItem(item) || (isSlipSaved(item) && !editSessionAllowsItem(item)) || phaseLocked || labelPending || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey;
 
                             // Render a single editable render-unit. `srcValues` is the
                             // value-object to read/display from; `onUnitChange` persists a
@@ -2554,7 +2557,7 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                           })()}
                           <ParameterRemarkField
                             value={remarkOf(item, param)}
-                            disabled={isLocked || !canEditItem(item) || viewOnly || isSlipSaved(item) || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey}
+                            disabled={isLocked || !canEditItem(item) || viewOnly || editSessionLocksItem(item) || (isSlipSaved(item) && !editSessionAllowsItem(item)) || additionalSampleOpen || submitting || loadedResultsKey !== resultsKey}
                             onSave={(remark) => saveRemark(item, param, remark)}
                           />
                         </div>
