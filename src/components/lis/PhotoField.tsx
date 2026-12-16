@@ -42,22 +42,28 @@ export function PhotoField({ field, value, onChange, disabled = false }: PhotoFi
   const canAdd = !disabled && value.length < maxPhotos;
 
   async function handleFiles(files: FileList | null) {
-    if (!files || files.length === 0) return;
+    if (!files || files.length === 0 || !canAdd || uploading || deletingUrl) return;
     const picked = Array.from(files).slice(0, maxPhotos - value.length);
     if (files.length > picked.length) toast.warning(`เลือกได้อีก ${picked.length} ไฟล์ ไฟล์ที่เกินจะถูกข้าม`);
     setUploading(true);
     const urls = [...value];
     try {
       for (const file of picked) {
-        const { url } = await uploadQcPhoto(file);
-        urls.push(url);
-        saveToDevice(file);
+        try {
+          const { url } = await uploadQcPhoto(file);
+          urls.push(url);
+        } catch (err: unknown) {
+          toast.error(`${file.name}: ${errorMessage(err, 'อัปโหลดล้มเหลว')}`);
+          continue;
+        }
+        try {
+          saveToDevice(file);
+        } catch {
+          toast.warning(`อัปโหลด ${file.name} สำเร็จ แต่บันทึกลงอุปกรณ์ไม่ได้`);
+        }
       }
-    } catch (err: unknown) {
-      toast.error(errorMessage(err, 'อัปโหลดล้มเหลว'));
-    } finally {
-      // keep files uploaded before a failure
       if (urls.length > value.length) onChange(urls);
+    } finally {
       setUploading(false);
       if (inputRef.current) inputRef.current.value = '';
     }
@@ -116,7 +122,7 @@ export function PhotoField({ field, value, onChange, disabled = false }: PhotoFi
                   <button
                     type="button"
                     onClick={() => handleDelete(url)}
-                    disabled={deletingUrl === url}
+                    disabled={uploading || !!deletingUrl}
                     className={cn(
                       'absolute -top-1.5 -right-1.5 bg-red-500 text-white rounded-full w-5 h-5',
                       'flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity',
@@ -139,7 +145,7 @@ export function PhotoField({ field, value, onChange, disabled = false }: PhotoFi
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          disabled={uploading}
+          disabled={uploading || !!deletingUrl}
           className={cn(
             'flex items-center gap-1.5 px-3 py-1.5 rounded-md text-sm border border-dashed',
             'border-pink-300 text-pink-600 bg-pink-50 hover:bg-pink-100 transition-colors',
