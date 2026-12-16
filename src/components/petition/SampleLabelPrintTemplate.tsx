@@ -433,7 +433,7 @@ export default function SampleLabelPrintTemplate({ petition, additionalSampleReq
     const item = petition.items.find((entry) => entry.seq === selected.itemSeq);
     const weights = additionalSampleWeights(selected);
     return item ? [{ ...item, sampleQuantity: weights.length, labelQuantities: weights.map((weight) => `${weight} g`) }] : [];
-  }) : petition.items;
+  }) : petition.items.filter((item) => item.sendToQc !== false || item.sendToLab === true); // ใบนำส่งที่ยกเลิกแล้ว (ไม่เหลือฝั่งไหน) ไม่พิมพ์
   const printRows = expandItemsBySampleQuantity(items);
   return (
     <>
