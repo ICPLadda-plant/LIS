@@ -15,7 +15,7 @@ import { api, type ParameterItem } from '@/lib/api';
 import { fetchLabRequestsByPetition, usePetitionList } from '@/hooks/usePetition';
 import { buildLabResultReportPages } from '@/lib/labResultReport';
 import { buddhistDate, labReceiptForItem, labRunNoForItem } from '@/lib/labReport';
-import { buildChemAnalysisSheets, CHEM_REPORT_SAMPLES_PER_SHEET, joinSentTimes, type ChemReportSheet } from '@/lib/chemAnalysisReport';
+import { buildChemAnalysisSheets, CHEM_REPORT_SAMPLES_PER_SHEET, type ChemReportSheet } from '@/lib/chemAnalysisReport';
 import { itemRequiresSide } from '@/lib/itemApprovals';
 import { formatLabSampleNo, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { labReceivedAt } from '@/lib/receiveStatus';
@@ -29,8 +29,6 @@ const drugKey = (item: PetitionItem) => (item.commonName || item.sampleName || '
 const joinUnique = (values: Array<string | undefined>) => [...new Set(values.flatMap((v) => (v ?? '').split(', ')).filter(Boolean))].join(', ');
 // "ผลิต 02" กับ "ผลิต 2" คือหน่วยงานเดียวกัน — เทียบโดยตัดเลข 0 นำหน้า
 const sameDept = (values: string[]) => [...new Map(values.filter(Boolean).map((v) => [v.replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ''), v.replace(/\b0+(\d)/g, '$1')])).values()].join(', ');
-// dd/mm/yyyy → yyyymmdd สำหรับหาวันส่งที่เก่าสุด
-const dateSortKey = (d: string) => d.split('/').reverse().join('');
 // ponytail: แทน Map.groupBy (ต้อง lib ES2024) เปลี่ยนเป็น Map.groupBy เมื่อ tsconfig อัปเป็น ES2024
 function groupBy<T>(list: T[], keyOf: (value: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -39,14 +37,15 @@ function groupBy<T>(list: T[], keyOf: (value: T) => string): Map<string, T[]> {
 }
 
 /** รวมใบละ 1 ตัวอย่าง (อาจมาจากหลายคำร้อง) เป็นใบละไม่เกิน CHEM_REPORT_SAMPLES_PER_SHEET ตัวอย่าง */
-function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
+// eslint-disable-next-line react-refresh/only-export-components -- export เพื่อทดสอบว่าพรีวิว Today ไม่จับคู่วันกับเวลาคนละ scan
+export function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
   const merged: ChemReportSheet[] = [];
   for (let start = 0; start < single.length; start += CHEM_REPORT_SAMPLES_PER_SHEET) {
     const chunk = single.slice(start, start + CHEM_REPORT_SAMPLES_PER_SHEET);
     const [first] = chunk;
     const join = (get: (sheet: ChemReportSheet) => string | undefined) => joinUnique(chunk.map(get));
-    // วันที่ส่งตัวอย่าง = วันที่ตัวอย่างถูกส่งครั้งแรก (ใบที่ส่งเก่าสุด), เวลาส่งแสดงครบทุกตัวอย่าง
-    const earliestSent = chunk.filter((s) => s.customer.sentDate).sort((a, b) => dateSortKey(a.customer.sentDate).localeCompare(dateSortKey(b.customer.sentDate)))[0] ?? first;
+    // วันที่และเวลาต้องมาจาก Scanner V เหตุการณ์เดียวกันที่เก่าสุดในแผ่น
+    const earliestSent = chunk.filter((s) => s.customer.sentAt).sort((a, b) => String(a.customer.sentAt).localeCompare(String(b.customer.sentAt)))[0] ?? first;
     merged.push({
       runNo: join((s) => s.runNo),
       customer: {
@@ -55,8 +54,9 @@ function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
         sampleName: first.customer.sampleName,
         sampleCount: String(chunk.length),
         submissionNo: join((s) => s.customer.submissionNo),
+        sentAt: earliestSent.customer.sentAt,
         sentDate: earliestSent.customer.sentDate,
-        sentTime: joinSentTimes(chunk.map((s) => s.customer.sentTime)),
+        sentTime: earliestSent.customer.sentTime,
         importDate: join((s) => s.customer.importDate),
         batchNo: join((s) => s.customer.batchNo),
         testRound: join((s) => s.customer.testRound),

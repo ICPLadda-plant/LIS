@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Petition } from "@/types/petition.types";
 import type { LabReportPage } from "@/lib/labReport";
-import { buildChemAnalysisSheets, canPrintChemAnalysisReport, joinSentTimes, noteTestRound, sheetSentAt } from "./chemAnalysisReport";
+import { buildChemAnalysisSheets, canPrintChemAnalysisReport, noteTestRound, sheetSentAt } from "./chemAnalysisReport";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
 
 describe("noteTestRound", () => {
@@ -110,21 +110,19 @@ describe("buildChemAnalysisSheets", () => {
     expect(sheet.customer.sentTime).toBe("23.23 น.");
   });
 
-  it("หลายใบนำส่งแสดงเวลาสแกนส่งครบโดยจับคู่เฉพาะใบในรายงาน", () => {
+  it("หลายใบนำส่งใช้ scan เก่าสุดค่าเดียวแม้ input ไม่เรียงและข้ามเที่ยงคืนไทย", () => {
     const base = petition(2);
     const p = {
       ...base,
       labelDeliveries: [
-        ...base.items.map((item, i) => ({ key: sampleLabelGroupKey(item), sentAt: i ? "2026-11-02T03:05:00Z" : "2026-11-02T01:34:00Z" })),
+        { key: sampleLabelGroupKey(base.items[1]), sentAt: "2026-12-15T17:05:00Z" },
+        { key: sampleLabelGroupKey(base.items[0]), sentAt: "2026-12-15T16:55:00Z" },
         { key: "OTHER|#ROUND", sentAt: "2026-11-02T05:00:00Z" },
       ],
     } as unknown as Petition;
     const [sheet] = buildChemAnalysisSheets(p, [page("B1", "35.1"), page("B2", "35.2")]);
-    expect(sheet.customer.sentTime).toBe("08.34, 10.05 น.");
-  });
-
-  it("รวมใบจากหลายคำร้อง: แสดงเวลาส่งทุกใบ", () => {
-    expect(joinSentTimes(["10.05 น.", "08.34 น.", "", "08.34, 09.00 น."])).toBe("08.34, 09.00, 10.05 น.");
+    expect(sheet.customer.sentDate).toBe("15/12/2569");
+    expect(sheet.customer.sentTime).toBe("23.55 น.");
   });
 });
 

@@ -44,6 +44,8 @@ export interface ChemReportSheet {
     sampleName: string;
     sampleCount: string;
     submissionNo: string;
+    /** Scanner V timestamp ที่ใช้สร้าง sentDate/sentTime คู่เดียวกัน */
+    sentAt?: string;
     sentDate: string;
     sentTime: string;
     importDate: string;
@@ -176,19 +178,6 @@ function timeOf(iso?: string | null): string {
   }).format(date).replace(":", ".");
 }
 
-// รวมเวลาส่งหลายตัวอย่าง: "08.34 น." + "10.05, 08.34 น." → "08.34, 10.05 น."
-export function joinSentTimes(times: string[]): string {
-  const all = unique(times.flatMap((t) => t.replace(/\s*น\.$/, "").split(", "))).sort();
-  return all.length ? `${all.join(", ")} น.` : "";
-}
-
-function sheetSentTimes(petition: Petition, items: PetitionItem[]): string {
-  const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
-  return joinSentTimes((petition.labelDeliveries ?? [])
-    .filter((delivery) => keys.has(delivery.key))
-    .map((delivery) => timeOf(delivery.sentAt)));
-}
-
 /**
  * ประกอบข้อมูลฟอร์ม F-CHM-01-01 จากหน้ารายงานผล Lab (เรียงตาม petition.items)
  * ใช้เฉพาะรายการที่ส่ง Lab และแบ่งใบละ 7 ตัวอย่างตามช่องในฟอร์ม
@@ -227,6 +216,7 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     const chunkApprovals = chunk.flatMap(({ item }) => approvalsFor(petition, item.seq));
     const qcHead = latest(chunkApprovals.filter((entry) => entry.side === "qc")) ?? latest(chunkApprovals);
     const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
+    const sentAt = sheetSentAt(petition, chunk.map(({ item }) => item));
 
     sheets.push({
       runNo: unique(chunk.map(({ item }) => clean(labRunNoForItem(petition, item)))).join(", "),
@@ -236,8 +226,9 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
         sampleName: unique(chunk.map(({ page }) => displayDrugName(page.sample.name))).join(", "),
         sampleCount: String(chunk.length),
         submissionNo: unique(chunk.map(({ page }) => page.sample.submissionNo)).join(", "),
-        sentDate: buddhistDate(sheetSentAt(petition, chunk.map(({ item }) => item))),
-        sentTime: sheetSentTimes(petition, chunk.map(({ item }) => item)),
+        sentAt,
+        sentDate: buddhistDate(sentAt),
+        sentTime: sentAt ? `${timeOf(sentAt)} น.` : "",
         importDate: petition.dept === "rm" ? buddhistDate(petition.receivedAt) : "",
         batchNo: petition.dept === "rm" ? unique(samples.map((sample) => sample.batchNo)).join(", ") : "",
         testRound: petition.dept === "rm" ? unique(samples.map((sample) => sample.testRound)).join(", ") : "",
