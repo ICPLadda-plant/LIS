@@ -13,6 +13,7 @@ const {
   findBestRequestItem,
   formKindForCommonName,
   legacyProductMatchScore,
+  latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
   normalizeIsoDate,
@@ -490,6 +491,14 @@ test('density history identifies an ERP batch by product when the legacy batch h
 
   assert.equal(result.batchNo, '20261106');
   assert.equal(result.productionDate, '2026-11-13');
+});
+
+test('production lookup uses the latest Density reading of the selected Batch', () => {
+  assert.equal(latestDensityProductionDate([
+    { 'Sample name': 'Product B. 20261106', 'Date & time': '11/13/2026 12:48 PM' },
+    { 'Sample name': 'Product B.20261106-P1', 'Date & time': '12/12/2026 9:12 AM' },
+    { 'Sample name': 'Product B.OTHER', 'Date & time': '12/15/2026 9:12 AM' },
+  ], '20261106'), '2026-12-12');
 });
 
 test('ERP Lot Description supplies the batch and its trailing date', () => {

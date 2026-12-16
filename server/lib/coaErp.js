@@ -358,6 +358,11 @@ function densityProductionDate(row) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+function latestDensityProductionDate(rows, batchNo) {
+  return (rows || []).filter((row) => batchMatches(batchNo, row))
+    .map(densityProductionDate).filter(Boolean).sort().at(-1) || '';
+}
+
 function findBestDensityBatch(rows, source, seedBatch) {
   const family = densityBatchFamily(seedBatch);
   const normalizedFamily = normalizeBatch(family);
@@ -1358,6 +1363,7 @@ module.exports = {
   findBestRequestItem,
   formKindForCommonName,
   legacyProductMatchScore,
+  latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
   normalizeIsoDate,

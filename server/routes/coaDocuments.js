@@ -33,6 +33,7 @@ const {
   findBestRequestItem,
   formKindForCommonName,
   isAfterDryingLabItem,
+  latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
   normalizeIsoDate,
@@ -846,8 +847,9 @@ function enrichExternalCoaDocumentsWithHistoricalBatches(documents, references, 
         },
         references.stockRows || [], references.mfRows || [],
       ).sample;
-      const densityProductionDate = density?.productionDate
-        ? productionDateForDensityBatch(references.mfRows, sample.sampleId, density.productionDate)
+      const densityDate = latestDensityProductionDate(densityRows, batchNo) || density?.productionDate;
+      const densityProductionDate = densityDate
+        ? productionDateForDensityBatch(references.mfRows, sample.sampleId, densityDate)
         : '';
       return {
         ...sample,
@@ -1517,7 +1519,9 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
             },
           }, references.stockRows, references.mfRows).sample.productionDate;
           sample.productionDate = productionDateForDensityBatch(
-            references.mfRows, sample.sampleId, densityBatchMatch.productionDate,
+            references.mfRows, sample.sampleId,
+            latestDensityProductionDate(densityIdentityRows, densityBatchMatch.sourceBatchNo)
+              || densityBatchMatch.productionDate,
           ) || resolvedProductionDate;
           authoritativeBatch = densityBatchMatch.batchNo;
           legacyLookupSample = sample;
