@@ -696,7 +696,9 @@ export default function CoaCenterPage() {
     onSuccess: (_data, id) => {
       void invalidateCoaDocuments();
       setPreviewDoc((current) => (current?._id === id ? null : current));
+      toast.success("อนุมัติ COA แล้ว");
     },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "อนุมัติ COA ไม่สำเร็จ"),
   });
   const reject = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => api.rejectCoaDocument(id, { reason, _user: actor }),
@@ -705,7 +707,9 @@ export default function CoaCenterPage() {
       setPreviewDoc((current) => (current?._id === variables.id ? null : current));
       setRejectDoc(null);
       setRejectReason("");
+      toast.success("ส่ง COA กลับให้แก้ไขแล้ว");
     },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "ไม่อนุมัติ COA ไม่สำเร็จ"),
   });
   const deleteCoa = useMutation({
     mutationFn: (id: string) => api.deleteCoaDocument(id, { _user: actor }),

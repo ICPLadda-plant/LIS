@@ -1938,12 +1938,8 @@ router.post('/:id/approve', async (req, res) => {
     if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะผู้สร้างเอกสารหรือ QC Head' });
     if (doc.sourceType === 'erpManual') {
       const submittedEmail = String(doc.approval?.submittedBy?.email || '').trim().toLowerCase();
-      const approverEmail = String(actor.email || '').trim().toLowerCase();
       if (!doc.approval?.submittedAt || !submittedEmail) {
         return res.status(409).json({ error: 'COA จาก ERP ต้องผ่าน QC Line ก่อนอนุมัติ' });
-      }
-      if (submittedEmail === approverEmail) {
-        return res.status(409).json({ error: 'ผู้ตรวจสอบ QC Line และผู้อนุมัติ QC Head ต้องเป็นคนละคน' });
       }
     }
     assertCanTransition(doc.status, 'approve', actor, doc);
