@@ -407,6 +407,7 @@ export interface QCTestResult {
 
 export interface SaveQCResultPayload {
   sampleRoundId?: string;
+  groupKey?: string;
   petitionId: string;
   petitionNo?: string;
   itemSeq: number;

@@ -29,6 +29,7 @@ const { qcResultAuditEvent, qcResultNote } = require('../lib/auditEvents');
 const { pendingAdditionalSamples, requiredSampleRoundId } = require('../lib/additionalSamples');
 const { currentUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
+const { canWriteLabResult } = require('../lib/resultWriteAccess');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { serializePetitionWrite } = require('../lib/petitionWriteQueue');
 const { sampleIdentityKey } = require('../lib/sampleIdentity');
@@ -65,8 +66,19 @@ async function resultRoundContext(req, res, parameter) {
     return null;
   }
   const side = parameter.scope === 'lab' ? 'lab' : 'qc';
-  if (!Number.isInteger(req.body.itemSeq) || !petition.items?.some(item => item.seq === req.body.itemSeq)) {
+  const item = petition.items?.find(candidate => candidate.seq === req.body.itemSeq);
+  if (!Number.isInteger(req.body.itemSeq) || !item) {
     res.status(400).json({ error: 'ไม่พบรายการตัวอย่างในคำขอนี้' });
+    return null;
+  }
+  const user = await currentUser(req);
+  if (!user) {
+    res.status(401).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
+    return null;
+  }
+  const allowed = side === 'lab' ? canWriteLabResult(user, petition, item, req.body.groupKey) : canTestSide(user, petition, side);
+  if (!allowed) {
+    res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     return null;
   }
   const sampleRoundId = requiredSampleRoundId(petition, side, req.body.itemSeq);
@@ -81,11 +93,6 @@ async function resultRoundContext(req, res, parameter) {
     return null;
   }
   if (petition.additionalSampleRequests?.length) {
-    const user = await currentUser(req);
-    if (!user || !canTestSide(user, petition, side)) {
-      res.status(user ? 403 : 401).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
-      return null;
-    }
     const sideIsClosed = side === 'qc'
       ? Boolean(petition.qcCompletedAt)
       : false;
@@ -109,7 +116,7 @@ async function resultRoundContext(req, res, parameter) {
     }
   }
   const allowedRoundIds = new Set(['', ...(petition.additionalSampleRequests || []).filter(round => round.side === side && round.status === 'received' && round.items.some(item => item.itemSeq === Number(req.body.itemSeq))).map(round => String(round._id))]);
-  return { sampleRoundId, allowedRoundIds };
+  return { sampleRoundId, allowedRoundIds, user };
 }
 
 // ค่า ถพ. ถูกแก้หลัง QC กดยืนยันแล้ว → บันทึก audit (ค่าใหม่ไหลไป Lab เองเพราะ Lab อ่านจากผล QC)
@@ -295,6 +302,7 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
     const STD2 = "PBZ Std 2 wt/mg";
     const commonName = String(req.query.commonName || "").trim();
     const excludePetitionId = String(req.query.excludePetitionId || "").trim();
+    const excludeItemSeq = Number(req.query.excludeItemSeq);
     const filter = { $or: [{ [`values.${STD1}`]: { $nin: [null, ""] } }, { [`values.${STD2}`]: { $nin: [null, ""] } }] };
     if (mongoose.isValidObjectId(excludePetitionId)) filter.petitionId = { $ne: excludePetitionId };
     const StockUnit = require("../models/StockUnit");
@@ -307,10 +315,21 @@ router.get("/paclobutrazol-std-weights", async (req, res) => {
     const IS_KEYS = ["Std 1", "Std 2"].flatMap((row) => ["Peak area 1", "Internal std 1", "Peak area 2", "Internal std 2"].map((col) => `PBZ ${row} ${col}`));
     const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
     const dayStart = new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
+    // รวมคำร้องเดียวกันด้วย (ใบนำส่งคนละใบในคำร้องเดียวกันใช้ Std วันเดียวกัน)
     const isFilter = { updatedAt: { $gte: dayStart }, $or: IS_KEYS.map((k) => ({ [`values.${k}`]: { $nin: [null, ""] } })) };
-    if (commonName) isFilter.commonName = commonName;
-    if (filter.petitionId) isFilter.petitionId = filter.petitionId;
-    const isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values").limit(50).lean();
+    // ผลเก่าบางรายการไม่มี commonName; รับไว้ด้วย แต่กันเฉพาะรายการปัจจุบัน ไม่กันทั้งใบคำขอ
+    if (commonName) isFilter.$and = [{ $or: [{ commonName }, { commonName: "" }, { commonName: { $exists: false } }] }];
+    if (mongoose.isValidObjectId(excludePetitionId) && Number.isFinite(excludeItemSeq)) {
+      isFilter.$nor = [{ petitionId: excludePetitionId, itemSeq: excludeItemSeq }];
+    }
+    let isDocs = await QCTestResult.find(isFilter).sort({ updatedAt: -1 }).select("values commonName petitionId itemSeq").limit(50).lean();
+    if (commonName) {
+      // ผลฝั่ง Lab มักไม่ได้บันทึก commonName → ดึงจากรายการในคำร้องแทน
+      const ids = [...new Set(isDocs.filter((d) => !d.commonName && d.petitionId).map((d) => String(d.petitionId)))].filter((id) => mongoose.isValidObjectId(id));
+      const petitions = ids.length ? await Petition.find({ _id: { $in: ids } }).select("items.seq items.commonName").lean() : [];
+      const names = new Map(petitions.flatMap((p) => (p.items || []).map((i) => [`${p._id}:${i.seq}`, i.commonName])));
+      isDocs = isDocs.filter((d) => (d.commonName || names.get(`${d.petitionId}:${d.itemSeq}`)) === commonName);
+    }
     // เลือกค่าล่าสุดของวันนี้แยกทีละช่อง
     const internalStd = {};
     for (const k of IS_KEYS) {
@@ -370,6 +389,8 @@ router.get("/daily-calibration", async (req, res) => {
 router.post("/daily-calibration/clear", async (req, res) => {
   try {
     const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
+    if (!canTestSide(user, {}, 'qc')) return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     const entries = Array.isArray(req.body?.entries) ? req.body.entries.slice(0, 50) : [];
     const commonName = String(req.body?.commonName || "");
     const now = new Date();
@@ -448,7 +469,6 @@ router.put("/", serializePetitionWrite(async (req, res) => {
       parameterId, parameterName,
       fieldLabel, value, entryIndex,
       expectedValue,
-      enteredBy,
       overrideReason,
       phase, // 1 = Phase 1 (default), 2 = Phase 2 (after)
       autoFilled, // true = หน้าเว็บเติมค่าประจำวัน/เลขที่ Standard ให้เอง ไม่ใช่คนกรอก
@@ -482,6 +502,7 @@ router.put("/", serializePetitionWrite(async (req, res) => {
     }
     const roundContext = await resultRoundContext(req, res, paramForCheck);
     if (!roundContext) return;
+    const enteredBy = Object.fromEntries(Object.entries({ name: roundContext.user.name || roundContext.user.email, email: roundContext.user.email, employeeId: roundContext.user.employeeId }).filter(([, value]) => value != null));
     const fieldDef = paramForCheck?.valueFields?.find((f) => f.label === fieldLabel);
     if (fieldDef?.type === 'reference') {
       return res.status(400).json({ error: "ช่องนี้ดึงค่าจาก parameter อื่นโดยอัตโนมัติ — บันทึกไม่ได้" });
@@ -619,7 +640,7 @@ router.put("/entries", serializePetitionWrite(async (req, res) => {
   try {
     const {
       petitionId, petitionNo, itemSeq, sampleId, sampleName, commonName,
-      parameterId, parameterName, entries, enteredBy, overrideReason,
+      parameterId, parameterName, entries, overrideReason,
     } = req.body;
     if (!petitionId || itemSeq == null || !parameterId || !Array.isArray(entries)) {
       return res.status(400).json({ error: "petitionId, itemSeq, parameterId, entries[] required" });
@@ -638,6 +659,7 @@ router.put("/entries", serializePetitionWrite(async (req, res) => {
     if (isClosed && !String(overrideReason || '').trim()) return res.status(400).json({ error: 'กรุณาระบุเหตุผลการแก้ไขผล' });
     const roundContext = await resultRoundContext(req, res, parameter);
     if (!roundContext) return;
+    const enteredBy = Object.fromEntries(Object.entries({ name: roundContext.user.name || roundContext.user.email, email: roundContext.user.email, employeeId: roundContext.user.employeeId }).filter(([, value]) => value != null));
     const filter = { petitionId, itemSeq, parameterId };
     const now = new Date();
     const existing = await QCTestResult.findOne(filter);
@@ -700,7 +722,7 @@ router.put("/remark", serializePetitionWrite(async (req, res) => {
   try {
     const {
       petitionId, petitionNo, sampleId, sampleName, commonName,
-      parameterId, parameterName, remark, enteredBy,
+      parameterId, parameterName, remark,
     } = req.body;
     const itemSeq = Number(req.body.itemSeq);
     if (!petitionId || !Number.isInteger(itemSeq) || !parameterId) {
@@ -714,12 +736,19 @@ router.put("/remark", serializePetitionWrite(async (req, res) => {
     if (!petition || !parameter) return res.status(404).json({ error: 'ไม่พบคำขอหรือหัวข้อทดสอบ' });
     if (!petition.items?.some((item) => item.seq === itemSeq)) return res.status(400).json({ error: 'ไม่พบรายการตัวอย่างในคำขอนี้' });
     const side = parameter.scope === 'lab' ? 'lab' : 'qc';
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
+    const item = petition.items.find((candidate) => candidate.seq === itemSeq);
+    if (!(side === 'lab' ? canWriteLabResult(user, petition, item, req.body.groupKey) : canTestSide(user, petition, side))) {
+      return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
+    }
+    const enteredBy = Object.fromEntries(Object.entries({ name: user.name || user.email, email: user.email, employeeId: user.employeeId }).filter(([, value]) => value != null));
     // กฎเดียวกับการแก้ค่าผล Lab: บันทึกแล้วต้องเปิด "แก้ไข" (labEditSession) ก่อน
     if (side === 'lab' && !petition.labEditSession && (petition.labApprovedAt || petition.labCompletedAt)) {
       return res.status(409).json({ error: 'ผล Lab บันทึกแล้ว กรุณากด "แก้ไข" และระบุเหตุผลก่อนแก้หมายเหตุ' });
     }
     if (['approved', 'rejected'].includes(petition.status)) {
-      const roles = normalizeRoles(await currentUser(req));
+      const roles = normalizeRoles(user);
       if (!roles.includes('admin') && !roles.includes(`${side}-head`)) {
         return res.status(403).json({ error: 'แก้ไขหมายเหตุของงานที่ปิดแล้วได้เฉพาะหัวหน้า' });
       }

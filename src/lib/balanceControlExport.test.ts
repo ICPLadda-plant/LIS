@@ -39,7 +39,7 @@ const failRecord = {
   checkedAt: "2026-09-05T01:00:00.000Z",
 } as DailyCheckRecord;
 
-const scale = BALANCE_SCALES[3];
+const scale = BALANCE_SCALES.find((s) => s.code === "LD-047")!;
 const config = getBalanceControlConfig([], "scale-4");
 const series = buildMonthlySeries([record, failRecord], "2026-09");
 const limits = computeLimits(100, 0.0001);

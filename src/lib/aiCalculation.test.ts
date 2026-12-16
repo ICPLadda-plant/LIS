@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { GLYPHOSATE_FACTOR, aiReportsTwoDecimals, aiSubstanceFactor, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, isSharedDailyAiField } from './aiCalculation';
+import { GLYPHOSATE_FACTOR, aiReportsTwoDecimals, aiSubstanceFactor, calculateAi, calculateCcs, calculatedAiFieldKind, ccsDifference, controlRangeFor, findAiDensity, formatCalculatedAi, formatCorrelationInput, isSharedDailyAiField } from './aiCalculation';
+
+describe('formatCorrelationInput', () => {
+  it('auto inserts decimal point and pads 5 decimals on blur', () => {
+    expect(formatCorrelationInput('1')).toBe('1');
+    expect(formatCorrelationInput('099999')).toBe('0.99999');
+    expect(formatCorrelationInput('0.999')).toBe('0.999');
+    expect(formatCorrelationInput('1', true)).toBe('1.00000');
+    expect(formatCorrelationInput('0999', true)).toBe('0.99900');
+    expect(formatCorrelationInput('', true)).toBe('');
+  });
+});
 
 describe('controlRangeFor', () => {
   it('matches by substance name only, ignoring % and formulation', () => {
@@ -7,6 +18,7 @@ describe('controlRangeFor', () => {
     expect(controlRangeFor('bromadiolone')).toEqual(['0.24692', '0.27363']);
     expect(controlRangeFor('Cartap HCl 4% GR')).toEqual(['3.62', '4.51']);
     expect(controlRangeFor('CARTAP HYDROCHLORIDE 4% GR')).toEqual(['3.62', '4.51']);
+    expect(controlRangeFor('cartap')).toEqual(['3.62', '4.51']);
     expect(controlRangeFor('GLUFOSINATE AMMONIUM 15% SL')).toEqual(['14.32', '14.82']);
     expect(controlRangeFor('PACLOBUTRAZOL 25% SC')).toBeUndefined();
   });
@@ -22,6 +34,8 @@ describe('calculateAi', () => {
   });
 
   it('divides the sample average by the number of filled samples', () => {
+    const zero = calculateAi({ '% Sample 1': '0.304644', '% Sample 2': '0.300615', '% Sample 3': '0' });
+    expect(zero.sampleAverage).toBeCloseTo(0.30263, 5);
     const result = calculateAi({ '% Sample 1': '45.998766', '% Sample 2': '46.659601', '% Sample 3': '' });
     expect(result.sampleAverage).toBeCloseTo((45.998766 + 46.659601) / 2);
   });
@@ -105,6 +119,9 @@ describe('isSharedDailyAiField', () => {
     expect(isSharedDailyAiField('CCS Result')).toBe(false);
     expect(isSharedDailyAiField('% Sample 1')).toBe(false);
     expect(isSharedDailyAiField('%AI')).toBe(false);
+    expect(isSharedDailyAiField('PBZ Std 1 Peak area 1')).toBe(true);
+    expect(isSharedDailyAiField('PBZ Std 2 Internal std 2')).toBe(true);
+    expect(isSharedDailyAiField('PBZ Sample 1 Peak area 1')).toBe(false);
   });
 
 });

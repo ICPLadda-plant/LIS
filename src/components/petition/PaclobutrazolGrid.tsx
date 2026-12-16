@@ -10,6 +10,7 @@ type Props = {
   onChange: (key: string, value: unknown) => void;
   disabled?: boolean;
   petitionId?: string;
+  itemSeq?: number;
   density?: number | null;
   header?: PaclobutrazolSheetHeader;
   analyst?: string;
@@ -21,7 +22,7 @@ type Props = {
 
 const DEFAULT_DILUTION = "50";
 
-export function PaclobutrazolGrid({ values, onChange, disabled, petitionId, density, header, analyst, mobileIndex, onMobileIndexChange, mobileInlineNav }: Props) {
+export function PaclobutrazolGrid({ values, onChange, disabled, petitionId, itemSeq, density, header, analyst, mobileIndex, onMobileIndexChange, mobileInlineNav }: Props) {
   const prefilled = useRef(false);
   const std1Key = pbzKey("Std 1", "wt/mg");
   const std2Key = pbzKey("Std 2", "wt/mg");
@@ -37,7 +38,7 @@ export function PaclobutrazolGrid({ values, onChange, disabled, petitionId, dens
     const isKeys = (["Std 1", "Std 2"] as const).flatMap((row) => (["Peak area 1", "Internal std 1", "Peak area 2", "Internal std 2"] as const).map((col) => pbzKey(row, col)));
     const missingIs = isKeys.filter((key) => !String(values[key] ?? ""));
     if (hasWeights && hasPct && !missingIs.length) return;
-    api.getPaclobutrazolStdWeights(petitionId ?? "", header?.commonName ?? "")
+    api.getPaclobutrazolStdWeights(petitionId ?? "", itemSeq ?? 0, header?.commonName ?? "")
       .then((res) => {
         if (!hasWeights && res.std1) onChange(std1Key, res.std1);
         if (!hasWeights && res.std2) onChange(std2Key, res.std2);
@@ -46,7 +47,7 @@ export function PaclobutrazolGrid({ values, onChange, disabled, petitionId, dens
         missingIs.forEach((key) => { const v = res.internalStd?.[key]; if (v) onChange(key, v); });
       })
       .catch(() => undefined);
-  }, [disabled, header?.commonName, onChange, petitionId, std1Key, std2Key, values]);
+  }, [disabled, header?.commonName, itemSeq, onChange, petitionId, std1Key, std2Key, values]);
 
   const handle = (key: string, val: string) => {
     onChange(key, val);

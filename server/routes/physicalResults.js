@@ -3,6 +3,9 @@ const router = express.Router();
 const PhysicalResult = require('../models/PhysicalResult');
 const Petition = require('../models/Petition');
 const PetitionAuditLog = require('../models/PetitionAuditLog');
+const { currentUser, canTestSide } = require('./additionalSamples');
+
+const WRITABLE_FIELDS = ['density', 'densityStatus', 'dissolutionValue', 'dissolutionStatus', 'physicalStatus', 'colorMatch', 'colorNote', 'photoUrl', 'status', 'completedAt'];
 
 router.get('/', async (req, res) => {
   try {
@@ -28,8 +31,15 @@ router.get('/:sampleId', async (req, res) => {
 
 router.post('/', async (req, res) => {
   try {
-    const { sampleId, actor, ...updates } = req.body;
+    const sampleId = String(req.body?.sampleId || '').trim();
     if (!sampleId) return res.status(400).json({ error: 'sampleId required' });
+    const user = await currentUser(req);
+    if (!user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
+    const petition = await Petition.findOne({ 'items.sampleId': sampleId });
+    if (!petition) return res.status(404).json({ error: 'ไม่พบคำร้องหรือตัวอย่าง' });
+    if (!canTestSide(user, petition, 'qc')) return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
+    const updates = Object.fromEntries(WRITABLE_FIELDS.filter((key) => Object.hasOwn(req.body, key)).map((key) => [key, req.body[key]]));
+    const actor = user.name || user.email;
     const result = await PhysicalResult.findOneAndUpdate(
       { sampleId },
       { sampleId, ...updates },
@@ -37,7 +47,6 @@ router.post('/', async (req, res) => {
     );
 
     // Bump petition pendingReview → inProgress on first result entry
-    const petition = await Petition.findOne({ 'items.sampleId': sampleId });
     if (petition && petition.status === 'pendingReview') {
       const prevStatus = petition.status;
       petition.status = 'inProgress';

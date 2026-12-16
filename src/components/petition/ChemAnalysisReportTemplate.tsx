@@ -26,8 +26,9 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-grow { flex: 1 1 45mm; }
 .ca-label { white-space: nowrap; }
 .ca-val { flex: 1 1 auto; min-width: 22mm; min-height: 5.5mm; padding: 0 1mm; border-bottom: 0.8pt dotted #000; overflow-wrap: anywhere; }
-.ca-criteria { margin-top: 6mm; }
-.ca-criteria-notes { display: flex; flex: 0 1 auto; flex-direction: column; padding-left: 3mm; font-size: 12pt !important; }
+.ca-criteria { margin-top: 6mm; flex-wrap: wrap; }
+.ca-criteria .ca-val { white-space: nowrap; }
+.ca-criteria-notes { display: flex; flex: 1 0 100%; flex-direction: column; margin-top: 1mm; font-size: 12pt !important; }
 .ca-criteria-notes * { font-size: 12pt !important; }
 .ca-criteria-notes span { overflow-wrap: anywhere; }
 .ca-criteria + .ca-sign { margin-top: 6mm; }

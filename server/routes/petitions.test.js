@@ -1681,12 +1681,8 @@ test('AC4: lab-slip-complete สารผสมคนละ method คนละ�
     });
     await withLabUser(LAB_HEAD, undefined, async (headers) => {
       const head = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
-      assert.equal(head.statusCode, 409);
-      assert.equal(head.body.error.code, 'ASSIGNMENTS_PENDING');
-    });
-    await withLabUser({ ...ANALYST, email: 'b@lab.test', name: 'Analyst B', employeeId: 'E88' }, undefined, async (headers) => {
-      const last = await invoke('/:id/lab-slip-complete', 'post', { params: { id: 'slipmix' }, body, headers });
-      assert.equal(last.statusCode, 200, JSON.stringify(last.body));
+      assert.equal(head.statusCode, 200, JSON.stringify(head.body));
+      assert.equal(doc.substanceAssignments[1].completedBy, 'Lab Head');
       assert.deepEqual(doc.labCompletedSlips.map((s) => s.slip), ['L1/69']);
       assert.equal(doc.substanceAssignments[2].completedAt, undefined, 'งานของรายการอื่นไม่เกี่ยว');
     });
@@ -1744,6 +1740,44 @@ test('POST /:id/complete แยกส่งรายสารและปิด 
       assert.ok(doc.labCompletedAt);
       assert.ok(doc.substanceAssignments.every((entry) => entry.completedAt));
     });
+  } finally {
+    Petition.findById = originals.findById;
+    PetitionAuditLog.create = originals.audit;
+  }
+});
+
+test('หัวหน้า Lab บันทึกผลทั้งใบแทนผู้รับได้และบันทึกชื่อผู้ทำจริง', async () => {
+  const PetitionAuditLog = require('../models/PetitionAuditLog');
+  const originals = { findById: Petition.findById, audit: PetitionAuditLog.create };
+  const audits = [];
+  const doc = {
+    _id: 'head-complete', status: 'inProgress', items: [], additionalSampleRequests: [],
+    substanceAssignments: [{ groupKey: 'sample||mix$$0', employeeId: 'E77', name: 'Analyst A' }],
+    markModified() {}, async save() { return this; },
+  };
+  Petition.findById = async () => doc;
+  PetitionAuditLog.create = async (entry) => { audits.push(entry); return entry; };
+  try {
+    const denied = await withLabUser({ ...ANALYST, employeeId: 'E88', name: 'Other Analyst', email: 'other@lab.test' }, undefined, (headers) =>
+      invoke('/:id/complete', 'post', { params: { id: 'head-complete' }, body: { side: 'lab', groupKeys: ['sample||mix$$0'] }, headers }));
+    assert.equal(denied.statusCode, 403);
+
+    const completed = await withLabUser(LAB_HEAD, undefined, (headers) =>
+      invoke('/:id/complete', 'post', { params: { id: 'head-complete' }, body: { side: 'lab', groupKeys: ['sample||mix$$0'] }, headers }));
+    assert.equal(completed.statusCode, 200, JSON.stringify(completed.body));
+    assert.ok(doc.substanceAssignments[0].completedAt);
+    assert.equal(doc.substanceAssignments[0].completedBy, 'Lab Head');
+    assert.match(audits.at(-1).note, /หัวหน้า Lab บันทึกผลแทน Analyst A/);
+
+    doc.substanceAssignments = [];
+    doc.assignedTo = { employeeId: 'E77', name: 'Analyst A' };
+    doc.labCompletedAt = undefined;
+    doc.labCompletedBy = undefined;
+    const assignedToCompleted = await withLabUser(LAB_HEAD, undefined, (headers) =>
+      invoke('/:id/complete', 'post', { params: { id: 'head-complete' }, body: { side: 'lab' }, headers }));
+    assert.equal(assignedToCompleted.statusCode, 200, JSON.stringify(assignedToCompleted.body));
+    assert.equal(doc.labCompletedBy, 'Lab Head');
+    assert.match(audits.at(-1).note, /หัวหน้า Lab บันทึกผลแทน Analyst A/);
   } finally {
     Petition.findById = originals.findById;
     PetitionAuditLog.create = originals.audit;

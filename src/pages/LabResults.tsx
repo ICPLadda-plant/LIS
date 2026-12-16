@@ -12,9 +12,12 @@ import { formatLabSampleNo, labLabelNumbersForItems } from "@/lib/petitionSample
 import { ResponsiveDataTable, useViewportBand, type ResponsiveDataTableColumn } from "@/components/lis/ResponsiveDataTable";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
-const resultItems = (petition: Petition) => (petition.items ?? [])
-  .filter((item) => shouldSendItemToLab(item) && item.sampleId?.trim())
-  .sort((a, b) => (Number(a.sampleId) || 0) - (Number(b.sampleId) || 0));
+// ออกผลทั้งคำร้อง = ทุกรายการ; ไม่งั้นเฉพาะรายการในใบ L ที่หัวหน้า Lab ออกผลแล้ว
+const approvedSeqs = (petition: Petition) => petition.labApprovedAt ? null
+  : new Set((petition.labCompletedSlips ?? []).filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs ?? []).map(Number));
+const resultItems = (petition: Petition) => { const seqs = approvedSeqs(petition); return (petition.items ?? [])
+  .filter((item) => shouldSendItemToLab(item) && item.sampleId?.trim() && (!seqs || seqs.has(Number(item.seq))))
+  .sort((a, b) => (Number(a.sampleId) || 0) - (Number(b.sampleId) || 0)); };
 
 // เลขที่ตัวอย่างล่าสุดของคำร้อง ใช้เรียงแถวใหม่สุดขึ้นก่อน
 const maxSampleNo = (petition: Petition) => Math.max(0, ...resultItems(petition).map((item) => Number(item.sampleId) || 0));

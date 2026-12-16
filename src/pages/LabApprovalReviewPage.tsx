@@ -40,7 +40,7 @@ export default function LabApprovalReviewPage() {
   const pendingApproveRef = useRef(false); // review dialog opened via the Approve button (vs the standalone edit button)
   const approveAfterSaveRef = useRef(false);
 
-  const { data: petition, loading, error } = usePetition(id);
+  const { data: petition, loading, error, refresh: refreshPetition } = usePetition(id);
   const groupMembership = useItemGroupMembership();
   const [parameters, setParameters] = useState<ParameterItem[]>([]);
   const [results, setResults] = useState<QCTestResult[]>([]);
@@ -86,6 +86,12 @@ export default function LabApprovalReviewPage() {
   const abnormalPending = abnormalSlip !== undefined;
   const isAbnormalDecisionError = (error: unknown) =>
     (error as { response?: { data?: { error?: { code?: string } } } })?.response?.data?.error?.code === "LAB_ABNORMAL_DECISION_REQUIRED";
+  // ออกผลรายใบแล้วยังมีใบนำส่งอื่นรอออกผล → อยู่หน้าเดิมให้กดใบถัดไปต่อ
+  const afterSlipDone = (slip: string) => {
+    const othersWaiting = (petition?.labCompletedSlips ?? []).some((s) => !s.approvedAt && s.slip !== slip);
+    if (othersWaiting) refreshPetition();
+    else navigate("/lab-approval");
+  };
 
   const runApprove = useCallback(async () => {
     if (!petition) return;
@@ -113,7 +119,8 @@ export default function LabApprovalReviewPage() {
       if (abnormalSlip) await api.labApproveSlip(petition._id, abnormalSlip, { confirmAbnormal: true });
       else await api.labApprovePetition(petition._id, user?.name ?? "system", { confirmAbnormal: true });
       toast.success("อนุมัติตามค่าที่ได้แล้ว");
-      navigate("/lab-approval");
+      if (abnormalSlip) { setAbnormalSlip(undefined); afterSlipDone(abnormalSlip); }
+      else navigate("/lab-approval");
     } catch (error) {
       toast.error(error instanceof Error && error.message ? error.message : "ออกผลไม่สำเร็จ");
     } finally {
@@ -221,7 +228,7 @@ export default function LabApprovalReviewPage() {
     try {
       await api.labApproveSlip(petition._id, slip);
       toast.success(`ออกผล Lab ใบนำส่ง ${slip} เรียบร้อย`);
-      navigate("/lab-approval");
+      afterSlipDone(slip);
     } catch (error) {
       if (isAbnormalDecisionError(error)) { setAbnormalSlip(slip); return; }
       toast.error(error instanceof Error && error.message ? error.message : "ออกผลไม่สำเร็จ");
