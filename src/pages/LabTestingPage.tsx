@@ -87,7 +87,8 @@ export const isCardLabApproved = (petition: Petition) => !!petition.labApprovedA
 const cardStatusBadge = (petition: Petition, saved = isCardLabSaved(petition)) => {
   if (!petition.labCompletedAt && !petition.labApprovedAt && petition.status !== 'approved' && petition.status !== 'rejected') {
     if (isCardLabApproved(petition)) return toneBadge('warning', 'Lab ออกผลแล้ว');
-    if (saved) return toneBadge('warning', petition.labCompletedAt ? 'เจ้าหน้าที่บันทึกผลแล้วรออนุมัติ' : 'บันทึกสารที่รับผิดชอบแล้ว รอสารอื่น');
+    // บันทึกครบทั้งการ์ด (ทั้งคำร้องหรือรายใบนำส่ง) = รอหัวหน้า Lab ออกผล; บันทึกแค่สารของตัวเอง = รอสารอื่น
+    if (saved) return toneBadge('warning', isCardLabSaved(petition) ? 'เจ้าหน้าที่บันทึกผลแล้วรออนุมัติ' : 'บันทึกสารที่รับผิดชอบแล้ว รอสารอื่น');
   }
   return labTrackStatusBadge(petition);
 };
