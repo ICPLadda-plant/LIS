@@ -45,6 +45,16 @@ describe("LabCalculationForm", () => {
     expect(field(container, "sampleNo")).toBe("3455/69");
   });
 
+  it("averages raw %Sample values so Average matches Report (no double rounding 0.275 → 0.28)", () => {
+    const base = page([
+      row("% Sample 1", "0.269267"), row("% Sample 2", "0.276108"), row("% Sample 3", "0.278799"),
+      row("% Sample Average", "0.275"), row("%AI::fipronil", "0.27"),
+    ]);
+    const { container } = render(<LabCalculationForm page={{ ...base, sample: { ...base.sample, name: "FIPRONIL 0.3% GR" } }} />);
+    expect(field(container, "average")).toBe("0.27");
+    expect(field(container, "report")).toBe("0.27");
+  });
+
   it("prints Control Sample, its acceptance range and the pass result", () => {
     const { container } = render(<LabCalculationForm page={page([
       row("Control Sample", "0.24949"),

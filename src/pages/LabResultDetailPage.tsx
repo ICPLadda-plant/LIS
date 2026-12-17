@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRealtimeTick } from '@/lib/realtime';
-import { useParams, useNavigate } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams } from "react-router-dom";
 import { Calculator, ChevronDown, FileCheck2, FileText, FlaskConical, Loader2, Printer, type LucideIcon } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
@@ -17,7 +17,7 @@ import { findSgParameter, resolveSpecificGravityForItem } from "@/lib/formSpecif
 import { labReportPagesWithResults } from "@/lib/labReport";
 import { canPrintLabResult, labApprovedAny, withApprovedLabItems } from "@/lib/petitionPrintability";
 import { petitionDepartmentLabel } from "@/lib/petitionDepartment";
-import { itemSubmissionNoText } from "@/lib/petitionSampler";
+import { formatLabSampleNo, itemSubmissionNoText } from "@/lib/petitionSampler";
 import LabResultGroups from "@/components/petition/LabResultGroups";
 import LabResultReportTemplate, { LAB_REPORT_CSS } from "@/components/petition/LabResultReportTemplate";
 import ChemAnalysisReportTemplate, { CHEM_ANALYSIS_REPORT_CSS } from "@/components/petition/ChemAnalysisReportTemplate";
@@ -49,6 +49,8 @@ function isLabReportSourceParameter(parameter: ParameterItem): boolean {
 
 export default function LabResultDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const itemSeq = searchParams.get("itemSeq");
   const navigate = useNavigate();
   const { user } = useAuth();
   const canSeeRestrictedStandards = normalizeRoles(user).some((role) => role === "admin" || role === "qc-head");
@@ -139,6 +141,15 @@ export default function LabResultDetailPage() {
         (seq) => resolveSpecificGravityForItem(results, printPetition.items, seq, findSgParameter(parameters)),
       ).filter(hasCalculationData)
     : [];
+  const selectedIndex = itemSeq === null ? -1 : (printPetition?.items ?? []).findIndex((item) => String(item.seq) === itemSeq);
+  const selectedItem = printPetition?.items?.[selectedIndex];
+  const visibleGroups = itemSeq === null ? groups : groups.filter((group) => group.seq === selectedItem?.seq);
+  const visibleCalcPages = itemSeq === null ? calcPages : selectedItem && printPetition && pages[selectedIndex]
+    ? buildLabCalculationPages(
+        { ...printPetition, items: [selectedItem] }, [pages[selectedIndex]], visibleGroups,
+        (seq) => resolveSpecificGravityForItem(results, printPetition.items, seq, findSgParameter(parameters)),
+      ).filter(hasCalculationData)
+    : [];
   // พิมพ์ได้ทันทีที่ Lab ออกผล ไม่ต้องรอ QC อนุมัติ
   // QC ยังไม่ยืนยันค่า ถพ. → ยังพิมพ์ใบคำนวณไม่ได้
   const sgPendingText = labSgPendingMessage(labSgPendingItems(petition));
@@ -219,7 +230,7 @@ export default function LabResultDetailPage() {
               <DropdownMenu modal={false}>
                 <DropdownMenuTrigger asChild>
                   <Button variant="primary-outline" disabled={!anyPrintable} className="gap-2">
-                    <Printer className="h-4 w-4" /> พิมพ์เอกสาร
+                    <Printer className="h-4 w-4" /> {selectedItem ? "พิมพ์เอกสารทั้งคำร้อง" : "พิมพ์เอกสาร"}
                     <ChevronDown className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
@@ -241,6 +252,7 @@ export default function LabResultDetailPage() {
         />
 
         <div className="flex flex-wrap items-center gap-2">
+          {selectedItem && <Badge variant="outline">เลขที่ตัวอย่าง: {formatLabSampleNo(petition, selectedItem.sampleId)}</Badge>}
           <Badge variant="blue-soft">{petitionDepartmentLabel(petition)}</Badge>
           <Badge variant="gray-soft" className="font-normal">
             ผู้นำส่ง: {petition.submittedBy?.name ?? "-"}
@@ -251,17 +263,17 @@ export default function LabResultDetailPage() {
           <div className="flex items-center justify-center py-16 text-grey-400">
             <Loader2 className="mr-2 h-5 w-5 animate-spin" /> กำลังโหลด…
           </div>
-        ) : calcPages.length > 0 ? (
+        ) : visibleCalcPages.length > 0 ? (
           // ponytail: แสดงเฉพาะรายการที่มีค่าคำนวณจริง (Area Inj / % Sample) ในรูปใบคำนวณ; รายการที่มีแค่ ถพ. ถูกรวมเข้าใบคำนวณแล้ว
           <div className="space-y-6 overflow-x-auto">
-            {calcPages.map((page, i) => (
+            {visibleCalcPages.map((page, i) => (
               <LabCalculationForm key={`${page.reportNo}-${i}`} page={page} standardOptions={standardNumbersForSubstance(standardsInUse, page.sample.name)} />
             ))}
           </div>
-        ) : groups.length === 0 ? (
+        ) : visibleGroups.length === 0 ? (
           <div className="py-12 text-center text-grey-400">ไม่มีรายการทดสอบ</div>
         ) : (
-          <LabResultGroups groups={groups} />
+          <LabResultGroups groups={visibleGroups} />
         )}
       </div>
 
