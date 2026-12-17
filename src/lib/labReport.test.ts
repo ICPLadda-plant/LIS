@@ -106,14 +106,14 @@ describe("buildLabReportPages", () => {
     expect(buildLabReportPages({ ...petition, labDailyRunNo: "03" }, labRequests, groups)[0].reportNo)
       .toBe(`03${buddhistDate(petition.labReceivedAt).replace(/\//g, "")}`);
     // รับหลายป้ายข้ามวัน: ใช้วันที่รับป้ายแรก (วันที่ออกเลขรัน)
+    const ownKey = sampleLabelGroupKey(petition.items[0]);
     const split = { ...petition, labDailyRunNo: "06", labReceivedAt: "2026-12-15T01:30:55.646Z", labelReceipts: [
-      { key: "b", side: "lab" as const, receivedAt: "2026-12-15T01:30:55.646Z" },
+      { key: ownKey, side: "lab" as const, receivedAt: "2026-12-15T01:30:55.646Z" },
       { key: "a", side: "lab" as const, receivedAt: "2026-12-14T04:22:02.772Z" },
     ] };
     expect(buildLabReportPages(split, labRequests, groups)[0].reportNo).toBe("0614122569");
     // ป้าย L ที่มีเลขลำดับของตัวเอง: ใช้เลขนั้น + วันที่รับป้ายนั้น
-    const ownKey = sampleLabelGroupKey(petition.items[0]);
-    const own = { ...split, labelReceipts: [...split.labelReceipts, { key: ownKey, side: "lab" as const, receivedAt: "2026-12-15T01:30:55.646Z", runNo: "07" }] };
+    const own = { ...split, labelReceipts: split.labelReceipts.map((receipt) => receipt.key === ownKey ? { ...receipt, runNo: "07" } : receipt) };
     expect(buildLabReportPages(own, labRequests, groups)[0].reportNo).toBe("0715122569");
     expect(p.reportDate).toBe("15/01/2569");
     expect(p.customer.name).toBe("คุณเอ"); // reportCustomerName ว่าง → requester.fullName
@@ -127,6 +127,18 @@ describe("buildLabReportPages", () => {
     expect(p.sample.condition).toBe("ปกติ");
     expect(p.analystName).toBe("นางสาวแก้ววิศา วาระเพียง");
     expect(p.labHeadName).toBe("นายนคร อ่อนคง");
+  });
+
+  it("ใช้วันที่รับและวันที่อนุมัติของใบ L แม้คำร้องยังไม่มีวันที่รวม", () => {
+    const seq = petition.items[0].seq;
+    const split = { ...petition, labReceivedAt: null, receivedAt: null, sampleSentAt: null, labApprovedAt: null,
+      labelReceipts: [{ key: sampleLabelGroupKey(petition.items[0]), side: "lab" as const, receivedAt: "2026-12-14T04:00:00Z" }],
+      labCompletedSlips: [{ slip: "317", itemSeqs: [seq], completedAt: "2026-12-15T04:00:00Z", approvedAt: "2026-12-16T04:00:00Z" }],
+    };
+    const [first, second] = buildLabReportPages(split, labRequests, groups);
+    expect(first.sample).toMatchObject({ receivedDate: "14/12/2569", reportedDate: "16/12/2569" });
+    expect(first.reportDate).toBe("16/12/2569");
+    expect(second.sample.reportedDate).toBe("");
   });
 
   it("เติมปี พ.ศ. แบบย่อให้เลขตัวอย่างที่เลือกตอน Assign", () => {
