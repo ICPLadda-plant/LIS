@@ -667,6 +667,24 @@ test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137',
   ]);
 });
 
+test('persisted ERP cache removes guessed Batches and keeps confirmed SO Batches', async () => {
+  const model = {
+    findOne: () => ({ lean: async () => ({ documents: [{
+      petitionNoSnapshot: 'SO26120137',
+      sampleSnapshots: [
+        { itemSeq: 10000, batchNo: '26S-CY25-LS-003', productionDate: '2026-12-09' },
+        { itemSeq: 20000, batchNo: '26S-BRM0.005-GMP(R)-272', productionDate: '2026-12-03' },
+      ],
+    }] }) }),
+  };
+
+  const [doc] = await router.loadPersistedExternalCoaDocuments(model, true);
+  assert.equal(doc.sampleSnapshots[0].batchNo, '26S-CY25-LS-003');
+  assert.equal(doc.sampleSnapshots[0].batchSource, 'so');
+  assert.equal(doc.sampleSnapshots[1].batchNo, undefined);
+  assert.equal(doc.sampleSnapshots[1].productionDate, undefined);
+});
+
 test('ERP enrichment keeps each requested Batch production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
