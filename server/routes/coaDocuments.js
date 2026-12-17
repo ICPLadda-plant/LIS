@@ -607,8 +607,9 @@ function externalCoaRowsToDocuments(payload) {
   });
   const groups = new Map();
   for (const doc of documents) {
+    const tradeName = doc.sampleSnapshots?.[0]?.sampleName;
     const key = [doc.petitionNoSnapshot, doc.customerSnapshot?.name, doc.customerSnapshot?.company,
-      normalizeIsoDate(doc.externalCoaRequest?.shipmentDate)]
+      tradeName, normalizeIsoDate(doc.externalCoaRequest?.shipmentDate)]
       .map((value) => manualText(value).toLowerCase()).join('\u0000');
     if (!groups.has(key)) groups.set(key, [[]]);
     const partitions = groups.get(key);

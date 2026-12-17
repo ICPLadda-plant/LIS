@@ -996,6 +996,21 @@ test('externalCoaRowsToDocuments groups different Batch lines for the same custo
   assert.deepEqual(docs[0].sampleSnapshots.map((sample) => sample.batchNo), ['026', '029']);
 });
 
+test('externalCoaRowsToDocuments separates trade names and groups only the same trade name and date', () => {
+  const docs = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-TRADE', Line: 10000, TradeName: 'อะเคสซี่', ShipmentDate: '2026-12-15', remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE', Line: 20000, TradeName: 'อะเคสซี่', ShipmentDate: '2026-12-15', remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE', Line: 30000, TradeName: 'โฟตี้การ์ด', ShipmentDate: '2026-12-15', remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE', Line: 40000, TradeName: 'อะเคสซี่', ShipmentDate: '2026-12-16', remark: 'COA' },
+  ]);
+
+  assert.equal(docs.length, 3);
+  assert.deepEqual(
+    docs.map((doc) => doc.sampleSnapshots.map((sample) => sample.itemSeq)),
+    [[10000, 20000], [30000], [40000]],
+  );
+});
+
 test('ERP COA groups many Batches on one production date and splits one Batch across dates', () => {
   const grouped = router.groupExternalCoaDocumentsByProductionDate([{
     _id: 'external-coa-request-SO1-group',
