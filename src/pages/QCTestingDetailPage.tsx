@@ -380,6 +380,7 @@ export default function QCTestingDetailPage() {
   // นับทุกครั้งที่ผู้ใช้แก้ค่าในหน้า — ผลที่โหลดหลัง autosave ใช้เช็กว่ามีค่าที่พิมพ์ใหม่กว่าหรือไม่
   const localEditVersion = useRef(0);
   const pendingLocalEdits = useRef(new Set<string>());
+  const latestEntryEdits = useRef(new Map<string, number>());
   const confirmedValues = useRef<Record<string, unknown>>({});
   const currentPetitionPhase = petition?.currentPhase ?? 1;
   const [selectedRoundPhases, setSelectedRoundPhases] = useState<Record<string, PetitionPhase>>({});
@@ -686,8 +687,10 @@ export default function QCTestingDetailPage() {
     ) => {
       if (pendingAdditionalSample(petition, 'qc') || additionalSampleOpen || submitting) return;
       const k = resultKey(item.seq, param._id!);
-      const expectedValue = entriesByKey[k]?.[entryIndex]?.[fieldLabel] ?? null;
-      localEditVersion.current += 1;
+      const debounceKey = `${k}__entry${entryIndex}__${fieldLabel}`;
+      if (!(debounceKey in confirmedValues.current)) confirmedValues.current[debounceKey] = entriesByKey[k]?.[entryIndex]?.[fieldLabel] ?? null;
+      const editVersion = ++localEditVersion.current;
+      latestEntryEdits.current.set(debounceKey, editVersion);
       advanceToInProgress();
 
       setEntriesByKey((prev) => {
@@ -697,10 +700,8 @@ export default function QCTestingDetailPage() {
         return { ...prev, [k]: list };
       });
 
-      const debounceKey = `${k}__entry${entryIndex}__${fieldLabel}`;
       pendingLocalEdits.current.add(debounceKey);
       autosaves.schedule(debounceKey, async () => {
-        const editVersion = localEditVersion.current;
         try {
           await api.saveQCResult({
             petitionId: petition._id!,
@@ -714,17 +715,21 @@ export default function QCTestingDetailPage() {
             parameterName: param.name,
             fieldLabel,
             value: newVal,
-            expectedValue,
+            expectedValue: confirmedValues.current[debounceKey],
             entryIndex,
             enteredBy: { name: user?.name ?? 'Unknown', email: user?.email ?? '' },
             overrideReason: overrideReason || undefined,
           });
-          if (id) await loadResults(id, editVersion);
+          confirmedValues.current[debounceKey] = newVal;
+          if (id && latestEntryEdits.current.size === 1 && latestEntryEdits.current.get(debounceKey) === editVersion) await loadResults(id, localEditVersion.current);
         } catch (error) {
           toast.error((error as { status?: number }).status === 409 ? 'ค่านี้ถูกแก้ไขโดยผู้ใช้อื่น กรุณาโหลดหน้าใหม่' : 'บันทึกค่าไม่สำเร็จ');
           throw error;
         } finally {
-          pendingLocalEdits.current.delete(debounceKey);
+          if (latestEntryEdits.current.get(debounceKey) === editVersion) {
+            latestEntryEdits.current.delete(debounceKey);
+            pendingLocalEdits.current.delete(debounceKey);
+          }
         }
       }, k);
     },
