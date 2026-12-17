@@ -355,12 +355,6 @@ const bkkDayStart = () => {
   const bkkNow = new Date(Date.now() + 7 * 3600 * 1000);
   return new Date(Date.UTC(bkkNow.getUTCFullYear(), bkkNow.getUTCMonth(), bkkNow.getUTCDate()) - 7 * 3600 * 1000);
 };
-// ค่าประจำวันที่กรอก/เติมก่อนวันนี้ (เวลาไทย) ถือว่าเก่า; ผลเก่าที่ไม่มี stamp ใช้เวลา enteredAt แทน
-const isStaleCalib = (doc, label, dayStart) => {
-  const stamp = (doc.calibStamps || []).find((s) => s.label === label);
-  const at = stamp?.at ?? doc.enteredAt;
-  return !at || new Date(at) < dayStart;
-};
 // ค่าประจำวัน (r / Mid-level / CCS Conc. / Area Inj / Control Sample / เลขที่ Standard) ของ "วันนี้" (เวลาไทย) เท่านั้น
 // = ค่าล่าสุดที่คนกรอกวันนี้และยังไม่ถูกกดล้าง (server/lib/dailyCalibration.js) — ไม่มีค่าวันนี้ = ว่าง ให้กรอกเอง
 // คืน { [label]: { any, bySubstance: { [สาร]: ค่า } } }
@@ -442,19 +436,9 @@ router.get("/by-petitions", async (req, res) => {
 router.get("/:petitionId", async (req, res) => {
   try {
     const results = await QCTestResult.find({ petitionId: req.params.petitionId }).lean();
-    const petition = await Petition.findById(req.params.petitionId).select("status").lean().catch(() => null);
-    const open = petition && !["approved", "rejected"].includes(petition.status);
-    const dayStart = bkkDayStart();
-    // คำร้องที่ยังไม่ปิด: ซ่อนค่าประจำวันที่เป็นของวันก่อน ๆ เพื่อให้หน้าเว็บเติมค่าของวันนี้แทน (หรือเว้นว่างให้กรอก)
-    const freshValues = (result) => {
-      const values = flattenLegacyDottedValues(result.values) || {};
-      if (!open) return values;
-      for (const key of Object.keys(values)) if (isCalibLabel(key) && isStaleCalib(result, key, dayStart)) delete values[key];
-      return values;
-    };
     res.json(results.map((result) => ({
       ...result,
-      values: freshValues(result),
+      values: flattenLegacyDottedValues(result.values),
       valuesPhase2: flattenLegacyDottedValues(result.valuesPhase2),
     })));
   } catch (err) {

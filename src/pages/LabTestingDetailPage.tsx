@@ -2544,13 +2544,14 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                                 .map((unit) => (pbzItem && isPbzAreaFieldLabel(field.label) ? field.label : unit.key))))]
                               : [];
                             const dailyKeys = aiUnitKeys.filter((key) => DAILY_CALIBRATION_LABELS.includes(key.split('::', 1)[0]));
+                            const savedResult = dailyKeys.length ? savedResults.find((result) => result.itemSeq === item.seq && result.parameterId === param._id) : undefined;
                             const areaDerivedKeys = aiUnitKeys.flatMap((key) => {
                               const kind = calculatedAiFieldKind(key.split('::', 1)[0]);
                               return kind === 'areaAverage' || kind === 'areaRsd' ? [{ key, kind }] : [];
                             });
                             return (
                               <>
-                                {dailyKeys.length > 0 && <DailyCalibrationPrefill keys={dailyKeys} values={phaseValues[k] ?? {}} onChange={onScalarChange} commonName={item.commonName ?? ''} areaDerivedKeys={areaDerivedKeys} storageKey={`${petition._id}:${k}`} />}
+                                {dailyKeys.length > 0 && <DailyCalibrationPrefill keys={dailyKeys} values={phaseValues[k] ?? {}} savedValues={effectivePhase === 2 ? savedResult?.valuesPhase2 : savedResult?.values} onChange={onScalarChange} commonName={item.commonName ?? ''} areaDerivedKeys={areaDerivedKeys} storageKey={`${petition._id}:${k}`} />}
                                 {renderEditGrid(phaseValues[k] ?? {}, onScalarChange, phaseSaves[k], true)}
                               </>
                             );
