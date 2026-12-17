@@ -50,7 +50,7 @@ export default function LabApprovalReviewPage() {
 
   const { data: labRequests, refresh: refreshLabRequests } = useLabRequestsByPetition(id);
   const [reviewDialogOpen, setReviewDialogOpen] = useState(false);
-  const [recheckOpen, setRecheckOpen] = useState(false);
+  const [recheckTarget, setRecheckTarget] = useState<string | null>(); // null = ระดับคำร้อง
   const [savedReview, setSavedReview] = useState<LabAgreementReview | null>(null);
   const currentReview = savedReview ?? currentAgreementReview(labRequests, petition?.labAgreementReview);
 
@@ -142,17 +142,23 @@ export default function LabApprovalReviewPage() {
     }
   };
 
-  const handleRecheck = useCallback(async (reason: string) => {
-    if (!petition) return;
+  const handleRecheck = async (reason: string) => {
+    if (!petition || recheckTarget === undefined) return;
     try {
-      await api.requestPetitionRecheck(petition._id, reason);
-      toast.success("ส่ง Re-check แล้ว — งานกลับเข้าคิวรอมอบหมาย");
-      navigate("/lab-approval");
+      if (recheckTarget !== null) {
+        await api.labApproveSlip(petition._id, recheckTarget, { decision: "recheck", note: reason });
+        toast.success(`ส่ง Re-check ใบนำส่ง ${recheckTarget} แล้ว`);
+        afterSlipDone(recheckTarget);
+      } else {
+        await api.requestPetitionRecheck(petition._id, reason);
+        toast.success("ส่ง Re-check แล้ว — งานกลับเข้าคิวรอมอบหมาย");
+        navigate("/lab-approval");
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "ส่ง Re-check ไม่สำเร็จ");
       throw error;
     }
-  }, [petition, navigate]);
+  };
 
   const handleSaveReview = useCallback(async (draft) => {
     if (!petition) return;
@@ -378,9 +384,11 @@ export default function LabApprovalReviewPage() {
               )}
 
               {showActions && !abnormalPending && (
-                <div className="fixed bottom-[calc(var(--mobile-bottom-nav-h,0px)+0.75rem)] left-0 right-0 z-50 md:left-[var(--app-sidebar-w)] px-4 sm:px-6 pt-3 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] border-t border-border bg-background/95 shadow-[0_-4px_20px_rgba(0,0,0,0.08)] backdrop-blur flex flex-wrap justify-end gap-3 lg:static lg:z-auto lg:flex-col lg:p-0 lg:border-0 lg:bg-transparent lg:shadow-none lg:backdrop-blur-none">
+                <div className="flex min-w-0 flex-col gap-3">
                   {slipMode && waitingSlips.map((s) => (
-                    <div key={s.slip} className="flex flex-col gap-1 lg:w-full">
+                    <div key={s.slip} className="flex min-w-0 flex-col gap-2">
+                    <p className="break-words text-sm font-medium">ใบนำส่ง {s.slip}</p>
+                    <p className="text-xs text-muted-foreground">บันทึกผล {fmtDate(s.completedAt)}{s.completedBy ? ` โดย ${fullThaiTitle(s.completedBy)}` : ""} · ยังไม่ออกผล</p>
                     <Button
                       variant="primary"
                       onClick={() => runApproveSlip(s.slip)}
@@ -389,9 +397,18 @@ export default function LabApprovalReviewPage() {
                       className="gap-2 lg:w-full"
                     >
                       {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <CheckCircle2 className="h-4 w-4" />}
-                      ออกผล Lab {s.slip}
+                      ออกผล Lab
                     </Button>
-                    <p className="text-xs text-muted-foreground">บันทึกผล {fmtDate(s.completedAt)}{s.completedBy ? ` โดย ${fullThaiTitle(s.completedBy)}` : ""} · ยังไม่ออกผล</p>
+                    <Button
+                      variant="outline"
+                      onClick={() => setRecheckTarget(s.slip)}
+                      disabled={submitting || slipBlocked(s.completedBy)}
+                      title={slipBlocked(s.completedBy) ? slipBlockReason(s.completedBy) : undefined}
+                      className="gap-2 border-destructive/40 text-destructive hover:bg-destructive/10"
+                    >
+                      <RotateCcw className="h-4 w-4" />
+                      ส่งกลับแก้ไข (Re-check)
+                    </Button>
                     </div>
                   ))}
                   {wholeBlocked && !isOwnAnalysis && (
@@ -409,7 +426,7 @@ export default function LabApprovalReviewPage() {
                   </Button>
                   <Button
                     variant="outline"
-                    onClick={() => setRecheckOpen(true)}
+                    onClick={() => setRecheckTarget(null)}
                     disabled={submitting}
                     className="gap-2 lg:w-full border-destructive/40 text-destructive hover:bg-destructive/10"
                   >
@@ -430,10 +447,12 @@ export default function LabApprovalReviewPage() {
         </div>
 
         <LabReasonDialog
-          open={recheckOpen}
-          onOpenChange={setRecheckOpen}
+          open={recheckTarget !== undefined}
+          onOpenChange={(open) => { if (!open) setRecheckTarget(undefined); }}
           title="Re-check งาน Lab"
-          description="ผล Lab ปัจจุบันจะถูกล้าง (เก็บค่าเดิมไว้ในประวัติ) และงานจะกลับไปรอมอบหมายใหม่โดยอยู่ลำดับบนสุด"
+          description={typeof recheckTarget === "string"
+            ? `ใบนำส่ง ${recheckTarget} จะกลับไปให้ผู้วิเคราะห์แก้ไขผลเดิม ใบอื่นไม่กระทบ`
+            : "ผล Lab ปัจจุบันจะถูกล้าง (เก็บค่าเดิมไว้ในประวัติ) และงานจะกลับไปรอมอบหมายใหม่โดยอยู่ลำดับบนสุด"}
           confirmLabel="ส่ง Re-check"
           destructive
           onConfirm={handleRecheck}
