@@ -171,10 +171,15 @@ export default function LabCalculationForm({ page, variant = "default", standard
   ];
   // PACLOBUTRAZOL: %Sample 1/2 = Mean Content ของ Sample 1/2 จากตาราง Internal standard
   const pbzCalc = pbzValues ? calculatePaclobutrazol(pbzValues, null) : null;
-  const sampleAverage = firstValue(page, /^%\s*Sample\s*Av/i) || (pbzCalc ? pbzFixed(pbzCalc.average, 4) : aiResult);
   // PACLOBUTRAZOL ใช้แค่ Sample 1/2 — ไม่มีช่อง %Sample 3
   const isPbz = /paclobutrazol/i.test(page.sample.name ?? "") && !String(page.sample.name ?? "").includes("+");
   const sampleNos = isPbz ? [1, 2] : [1, 2, 3];
+  // Average ที่บันทึกไว้ถูกปัดเป็น 3 ตำแหน่งแล้ว (0.2747 → "0.275") ถ้าปัดซ้ำเป็น 2 ตำแหน่งจะได้ 0.28 ไม่ตรงกับ Report (0.27)
+  // จึงเฉลี่ยจากค่า %Sample ดิบแบบเดียวกับตอนคำนวณ %AI เมื่อกรอกครบทุกช่อง; BROMADIOLONE คงค่าที่บันทึกไว้
+  const rawSamples = sampleNos.map((n) => [`% Sample ${n}`, firstValue(page, new RegExp("^%\\s*Sample\\s*" + n, "i"))]);
+  const exactAverage = /BROMADIOLONE/i.test(page.sample.name ?? "") || rawSamples.some(([, v]) => !v) ? null
+    : calculateAi(Object.fromEntries(rawSamples)).sampleAverage;
+  const sampleAverage = (exactAverage != null ? String(exactAverage) : firstValue(page, /^%\s*Sample\s*Av/i)) || (pbzCalc ? pbzFixed(pbzCalc.average, 4) : aiResult);
   const sample = [
     ...sampleNos.map((n) => firstValue(page, new RegExp("^%\\s*Sample\\s*" + n, "i")) || pbzFixed(pbzCalc?.sample[n - 1]?.meanContent, 4)),
     sampleAverage,

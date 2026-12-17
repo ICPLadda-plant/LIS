@@ -117,7 +117,7 @@ const PathPicker = ({
             <div className="rounded border border-dashed px-3 py-2 text-sm text-muted-foreground">
               {emptyMessage}
             </div>
-          ) : NAV_ITEMS.map((item) => {
+          ) : NAV_ITEMS.filter((item) => !item.parent).map((item) => {
             const checked = value.includes(item.path);
             const owner = checked ? undefined : ownedBy?.get(item.path);
             if (owner) {
@@ -594,7 +594,7 @@ const AccessControl = () => {
     if (group.id === "others") {
       // Membership is computed (everything not covered by another group), but
       // group.paths is used purely as an ordering hint so it can be reordered.
-      const uncovered = NAV_ITEMS.filter((item) => !coveredNavPaths.has(item.path));
+      const uncovered = NAV_ITEMS.filter((item) => !item.parent && !coveredNavPaths.has(item.path));
       const order = group.paths ?? [];
       const ordered = order
         .map((path) => uncovered.find((item) => item.path === path))
