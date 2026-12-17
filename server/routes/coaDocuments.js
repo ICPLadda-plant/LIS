@@ -711,6 +711,27 @@ function refreshPersistedBatchDate(sample, petitions, stockRows) {
   return productionDate === sample.productionDate ? sample : { ...sample, productionDate };
 }
 
+function navLotDescriptionSamples(sample, stockRows) {
+  const itemNo = manualText(sample.sampleId).toUpperCase();
+  if (!itemNo) return [];
+  return (stockRows || []).flatMap((row) => {
+    const candidateItemNo = manualText(row.item_no || row.itemNo || row.ItemNo).toUpperCase();
+    const lotNo = manualText(row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription);
+    const productionDate = normalizeIsoDate(firstExternalValue(row, [
+      'Product Date', 'ProductDate', 'product_date', 'productDate', 'Prod. Date', 'Prod Date',
+    ])) || lotSnapshot(lotNo).productionDate;
+    if (candidateItemNo !== itemNo || !lotNo || !productionDate) return [];
+    return [{
+      lotNo,
+      batchNo: lotNo.replace(/-[0-3]\d[01]\d\d{2}$/, ''),
+      productionDate,
+    }];
+  }).filter((entry, index, rows) => rows.findIndex((row) => (
+    row.batchNo === entry.batchNo && row.productionDate === entry.productionDate
+  )) === index).sort((left, right) => left.productionDate.localeCompare(right.productionDate)
+    || left.batchNo.localeCompare(right.batchNo, undefined, { numeric: true }));
+}
+
 function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petitions = [], labRequests = []) {
   const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
   const mfRows = Array.isArray(references.mfRows) ? references.mfRows : [];
@@ -722,7 +743,14 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
         if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
-        if (source.status === EXTERNAL_COA_STATUS && !sample.batchNo && !sample.lotNo) return [sample];
+        if (source.status === EXTERNAL_COA_STATUS && !sample.batchNo && !sample.lotNo) {
+          const navLots = navLotDescriptionSamples(sample, stockRows);
+          return navLots.length ? navLots.map((lot, index) => ({
+            ...sample, ...lot, batchSource: 'navLotDescription',
+            sourceItemSeq: Number(sample.sourceItemSeq || sample.itemSeq),
+            itemSeq: Number(sample.itemSeq) + index,
+          })) : [sample];
+        }
         const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (

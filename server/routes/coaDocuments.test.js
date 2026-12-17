@@ -594,20 +594,43 @@ test('external COA Batch follows the SO Lot Description before inventory history
   assert.equal(enriched.sampleSnapshots[0].batchNo, 'NEW-26S-BRM0.005-GMP(R)-278');
 });
 
-test('external COA without a Batch in the SO never guesses one from inventory', () => {
+test('external COA without NAV Lot Description never guesses a Batch from generic inventory', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-WITHOUT-BATCH', Line: 10000, ItemNo: 'ITEM-A',
     TradeName: 'Trade A', CommonName: 'PRODUCT 5% SL', remark: 'COA',
   }]);
   const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
     stockRows: [{
-      item_no: 'ITEM-A', 'Lot Description': '26S-PRODUCT-999-171269', stock_qty: 10,
+      item_no: 'ITEM-A', lot_no: 'FG261217-999', stock_qty: 10,
     }],
     mfRows: [],
   });
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
   assert.equal(enriched.sampleSnapshots[0].lotNo, undefined);
+});
+
+test('external COA reads Batch and production date only from matching NAV Lot Description', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-NAV-LOT', Line: 10000, ItemNo: 'ITEM-A',
+    TradeName: 'Trade A', CommonName: 'PRODUCT 5% SL', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [
+      { item_no: 'ITEM-A', 'Lot Description': '26S-PRODUCT-003-091269', stock_qty: 10 },
+      { item_no: 'ITEM-A', 'Lot Description': '26S-PRODUCT-004-091269', stock_qty: 10 },
+      { item_no: 'ITEM-B', 'Lot Description': '26S-WRONG-999-101269', stock_qty: 10 },
+      { item_no: 'ITEM-A', lot_no: 'FG261209-001', stock_qty: 10 },
+    ],
+    mfRows: [],
+  });
+
+  assert.deepEqual(enriched.sampleSnapshots.map(({ batchNo, productionDate, batchSource }) => ({
+    batchNo, productionDate, batchSource,
+  })), [
+    { batchNo: '26S-PRODUCT-003', productionDate: '2026-12-09', batchSource: 'navLotDescription' },
+    { batchNo: '26S-PRODUCT-004', productionDate: '2026-12-09', batchSource: 'navLotDescription' },
+  ]);
 });
 
 test('externalCoaRowsToDocuments keeps duplicate SO lines when shipment dates differ', () => {
@@ -1192,7 +1215,7 @@ test('enrichExternalCoaDocumentsWithErpLots adds the ERP Lot to a COA request ro
   });
 
   assert.equal(enriched.sampleSnapshots[0].lotNo, '26S-BPR20-080-091069');
-  assert.equal(enriched.sampleSnapshots[0].batchNo, '080');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, '26S-BPR20-080');
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-10-09');
 });
 
