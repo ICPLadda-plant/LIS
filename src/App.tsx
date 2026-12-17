@@ -34,6 +34,7 @@ const Login = lazy(() => import("./pages/Login"));
 const Logout = lazy(() => import("./pages/Logout"));
 const AnalysisResults = lazy(() => import("./pages/AnalysisResults"));
 const LabResults = lazy(() => import("./pages/LabResults"));
+const LabResultSummary = lazy(() => import("./pages/LabResultSummary"));
 const LabResultDetailPage = lazy(() => import("./pages/LabResultDetailPage"));
 const CoaCenterPage = lazy(() => import("./pages/CoaCenterPage"));
 const CoaTrendPage = lazy(() => import("./pages/CoaTrendPage"));
@@ -155,6 +156,7 @@ const App = () => (
               <Route path="/record-results" element={<PrivateRoute><AnalysisResults /></PrivateRoute>} />
               <Route path="/record-results/:id" element={<PrivateRoute><ResultDetailRoute /></PrivateRoute>} />
               <Route path="/lab-results" element={<PrivateRoute><LabResults /></PrivateRoute>} />
+              <Route path="/lab-result-summary" element={<PrivateRoute><LabResultSummary /></PrivateRoute>} />
               <Route path="/lab-results/:id" element={<PrivateRoute><LabResultDetailPage /></PrivateRoute>} />
               <Route path="/coa" element={<PrivateRoute><CoaCenterPage /></PrivateRoute>} />
               <Route path="/coa/trend" element={<PrivateRoute><CoaTrendPage /></PrivateRoute>} />

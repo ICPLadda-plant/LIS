@@ -8,6 +8,7 @@ import {
   FlaskConical,
   Gauge,
   Home,
+  ListOrdered,
   LockKeyhole,
   Monitor,
   Network,
@@ -26,6 +27,8 @@ export type NavItem = {
   icon: LucideIcon;
   label: string;
   path: string;
+  /** เมนูย่อย: ใช้สิทธิ์และกลุ่ม sidebar เดียวกับเมนูแม่ แสดงต่อท้ายเมนูแม่ */
+  parent?: string;
 };
 
 export const LAB_ASSIGN_PATH = "/petition/assign";
@@ -37,6 +40,7 @@ export const NAV_ITEMS: NavItem[] = [
   { icon: FlaskConical, label: "เงื่อนไขส่ง Lab", path: "/lab-send-conditions" },
   { icon: ClipboardList, label: "ผลวิเคราะห์", path: "/record-results" },
   { icon: ClipboardList, label: "ผลวิเคราะห์ Lab", path: "/lab-results" },
+  { icon: ListOrdered, label: "สรุปผลการวิเคราะห์", path: "/lab-result-summary", parent: "/lab-results" },
   { icon: FileCheck2, label: "ออกเอกสาร COA", path: "/coa" },
   { icon: FileText, label: "แบบฟอร์มเปล่า", path: "/blank-form" },
   { icon: FileText, label: "จัดการเอกสาร", path: "/documents" },

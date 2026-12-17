@@ -5,6 +5,7 @@ import {
   BadgeCheck, Beaker, ChevronDown, ChevronLeft, ChevronRight, ClipboardCheck, ClipboardList, Clock,
   Database, FileBarChart, FileCheck2, FileInput, FileSpreadsheet, FileText, FlaskConical, FlaskRound,
   FolderOpen, Gauge, Home, LockKeyhole, Network, Package, PackageMinus, Scale, Search, ServerCog,
+  ListOrdered,
   Settings, ShieldCheck, SlidersHorizontal, Stamp, TestTube, UserCheck, Wrench, type LucideIcon,
 } from "lucide-react";
 import { LAB_ASSIGN_PATH, NAV_ITEMS, type NavItem } from "@/lib/navItems";
@@ -60,6 +61,7 @@ const NAV_COMPACT_META: Record<string, { short: string; icon: LucideIcon }> = {
   "/lab-send-conditions": { short: "ส่ง Lab", icon: FlaskRound },
   "/record-results": { short: "ผลวิเคราะห์", icon: ClipboardList },
   "/lab-results": { short: "ผล Lab", icon: ClipboardCheck },
+  "/lab-result-summary": { short: "สรุปผล Lab", icon: ListOrdered },
   "/coa": { short: "COA", icon: FileCheck2 },
   "/blank-form": { short: "ฟอร์มเปล่า", icon: FileInput },
   "/documents": { short: "เอกสาร", icon: FolderOpen },
@@ -170,7 +172,9 @@ function normalizeSidebarPath(path: string) {
   return path.replace(/\/+$/, "");
 }
 
-function groupPathMatchesNavItem(groupPath: string, itemPath: string) {
+// เมนูย่อย (parent) อยู่กลุ่มเดียวกับเมนูแม่
+function groupPathMatchesNavItem(groupPath: string, item: NavItem) {
+  const itemPath = item.parent ?? item.path;
   const normalizedGroupPath = normalizeSidebarPath(groupPath);
   const normalizedItemPath = normalizeSidebarPath(itemPath);
   if (normalizedGroupPath === normalizedItemPath) return true;
@@ -321,11 +325,11 @@ const AppSidebar = ({ variant = "desktop", onNavigate, labeledRail, autoCollapse
         let items: typeof NAV_ITEMS;
         if (group.id === "others") {
           const uncovered = NAV_ITEMS.filter(
-            (item) => !coveredPaths.some((p) => groupPathMatchesNavItem(p, item.path)),
+            (item) => !coveredPaths.some((p) => groupPathMatchesNavItem(p, item)),
           );
           items = [];
           for (const p of group.paths ?? []) {
-            const match = uncovered.find((item) => groupPathMatchesNavItem(p, item.path));
+            const match = uncovered.find((item) => groupPathMatchesNavItem(p, item));
             if (match && !items.includes(match) && !assignedPaths.has(match.path)) {
               items.push(match);
               assignedPaths.add(match.path);
@@ -342,7 +346,7 @@ const AppSidebar = ({ variant = "desktop", onNavigate, labeledRail, autoCollapse
           for (const p of group.paths ?? []) {
             for (const item of NAV_ITEMS) {
               if (
-                groupPathMatchesNavItem(p, item.path) &&
+                groupPathMatchesNavItem(p, item) &&
                 !items.includes(item) &&
                 !assignedPaths.has(item.path)
               ) {

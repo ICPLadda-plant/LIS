@@ -28,6 +28,13 @@ describe("userCanAccessPath", () => {
     expect(userCanAccessPath(user, "/petitions/123", groups)).toBe(true);
   });
 
+  it("lets a child menu follow its parent permission", () => {
+    const allowed = { role: "lab", status: "active" as const, permissions: ["/lab-results"] };
+    const denied = { role: "lab", status: "active" as const, permissions: ["/report"] };
+    expect(userCanAccessPath(allowed, "/lab-result-summary", groups)).toBe(true);
+    expect(userCanAccessPath(denied, "/lab-result-summary", groups)).toBe(false);
+  });
+
   it("honors a legacy group-id entry by granting all its paths", () => {
     const user = { role: "lab", status: "active" as const, permissions: ["samples"] };
     expect(userCanAccessPath(user, "/send-sample", groups)).toBe(true);
