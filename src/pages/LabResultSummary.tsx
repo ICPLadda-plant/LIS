@@ -100,7 +100,7 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
 .lrs td.note{font-size:11pt!important;}
-.lrs-foot{margin-top:auto;padding-top:4px;text-align:right;}
+.lrs-foot{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;}
 `;
 // สัดส่วนความกว้าง (อิงแบบฟอร์ม แล้วปรับให้วันที่/ชื่อผู้วิเคราะห์ไม่ล้น และหมายเหตุตัวเล็กใช้พื้นที่น้อยลง)
 const COL_WIDTHS = [850, 1050, 2300, 1050, 1900, 900, 900, 950, 850, 1050, 1050, 2300];
@@ -169,7 +169,7 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
               {chunk.map((row) => <tr key={row.key}><SummaryCells row={row} center="c" /></tr>)}
             </tbody>
           </table>
-          <div className="lrs-foot">{FORM_CODE} P{i + 1}/{pages.length}</div>
+          <div className="lrs-foot"><span>{FORM_CODE}</span><span>P{i + 1}/{pages.length}</span></div>
         </section>
       ))}
     </div>
