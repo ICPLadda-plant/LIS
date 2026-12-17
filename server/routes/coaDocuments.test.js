@@ -568,6 +568,32 @@ test('externalCoaRowsToDocuments maps only ERP rows that ask for COA', () => {
   assert.equal(docs[0].externalCoaRequest.appearance, 'เม็ดยาสีแดง');
 });
 
+test('external COA Batch follows the SO Lot Description before inventory history', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120138',
+    Line: 10000,
+    ItemNo: 'FPH-BROMD-20',
+    TradeName: 'โบรมาดิโอการ์ด - อ.ย.',
+    CommonName: 'BROMADIOLONE 0.005% W/W (PUBLIC HEALTH)',
+    'Lot Description': 'NEW-26S-BRM0.005-GMP(R)-278-101269',
+    remark: 'ส่ง COA',
+  }]);
+
+  assert.equal(doc.sampleSnapshots[0].batchNo, 'NEW-26S-BRM0.005-GMP(R)-278');
+  assert.equal(doc.sampleSnapshots[0].lotNo, 'NEW-26S-BRM0.005-GMP(R)-278-101269');
+  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-12-10');
+
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [{
+      item_no: 'FPH-BROMD-20',
+      'Lot Description': '26S-BRM0.005-GMP(R)-272-151269',
+      stock_qty: 10,
+    }],
+    mfRows: [],
+  });
+  assert.equal(enriched.sampleSnapshots[0].batchNo, 'NEW-26S-BRM0.005-GMP(R)-278');
+});
+
 test('externalCoaRowsToDocuments keeps duplicate SO lines when shipment dates differ', () => {
   const docs = router.externalCoaRowsToDocuments([
     { SaleOrderNo: 'SO26110144', Line: 10000, ShipmentDate: '2026-11-20', remark: 'COA' },

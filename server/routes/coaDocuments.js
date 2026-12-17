@@ -502,9 +502,10 @@ function externalCoaRowToDocument(row) {
   const tradeName = firstExternalValue(row, ['TradeName']);
   const commonName = firstExternalValue(row, ['CommonName']);
   const correction = EXTERNAL_COA_SOURCE_CORRECTIONS.get(`${saleOrderNo}\u0000${itemSeq}`);
-  const batchNo = correction?.batchNo
-    || firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
   const lotDescription = externalCoaLotDescription(row);
+  const batchNo = correction?.batchNo
+    || firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch'])
+    || lotDescription.replace(/-[0-3]\d[01]\d\d{2}$/, '');
   const lotNo = firstExternalValue(row, ['LotNo', 'Lot No.', 'lot_no', 'Lot']) || lotDescription;
   const productionDate = correction?.productionDate
     || externalCoaProductionDate(row)
