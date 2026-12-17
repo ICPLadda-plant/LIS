@@ -38,7 +38,7 @@ const sheetFor = (qcResults: QCTestResult[]) => {
 
 describe('lab report ถ.พ. for a batch split into a QC item and a Lab-only item', () => {
   it('fills ถ.พ. from the QC item of the same batch, not from another batch', () => {
-    expect(sheetFor(results).lab.samples[0]).toMatchObject({ batchNo: '26S-GFSAM-15SL-LO-111', sg: '1.060 g/cm³', ai: ['15.17'] });
+    expect(sheetFor(results).lab.samples[0]).toMatchObject({ batchNo: '26S-GFSAM-15SL-LO-111', sg: '1.060', ai: ['15.17'] });
   });
 
   it('leaves ถ.พ. blank when no QC item shares the batch', () => {
@@ -49,6 +49,15 @@ describe('lab report ถ.พ. for a batch split into a QC item and a Lab-only it
     });
     const sheet = buildChemAnalysisSheets({ ...petition, items: petition.items!.filter((it) => it.seq !== 1) } as Petition, pages)[0];
     expect(sheet.lab.samples[0]).toMatchObject({ batchNo: '26S-GFSAM-15SL-LO-111', sg: '' });
+  });
+
+  it('reports %W/V and the measured density entered by Lab on an L-only petition', () => {
+    const labOnly = { ...petition, items: [petition.items![1]] };
+    const pages = buildLabResultReportPages({
+      petition: labOnly, labRequests: [], parameters, groupMembership: new Map(),
+      qcResults: [{ ...results[1], values: { '%AI': '15.17', 'ค่าถพ.': '1.060' } }],
+    });
+    expect(pages[0].rows.map((row) => row.result)).toEqual(expect.arrayContaining(['15.17 %W/V', '1.060 g/cm³']));
   });
 });
 
