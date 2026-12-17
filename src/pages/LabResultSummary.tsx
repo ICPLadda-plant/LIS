@@ -59,6 +59,29 @@ export function splitByHeight(heights: number[], maxHeight: number): number[][] 
 }
 
 const dash = (v?: string | null) => v?.trim() || "-";
+const noEmoji = (v?: string | null) => v?.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
+
+// ponytail: เลขเริ่มต้นตั้งตายตัวตามที่ผู้ใช้กำหนด (ปีล่าสุดของข้อมูล); ขึ้นปีใหม่/ต้องการเปลี่ยนบ่อย ค่อยทำเป็นช่องกรอก
+const START_SAMPLE_NO = 3796;
+
+/** ตัดแถวก่อนเลข start (ปีล่าสุด) แล้วเติมแถวว่างแทนเลขที่ขาดช่วง; rows ต้องเรียง sortKey น้อยไปมาก */
+export function fillGaps<T extends { sortKey: number }>(rows: T[], start: number, blank: (sortKey: number) => T): T[] {
+  const first = Math.floor((rows.at(-1)?.sortKey ?? 0) / 1e6) * 1e6 + start;
+  const out: T[] = [];
+  let prev = first - 1;
+  for (const row of rows) {
+    if (row.sortKey < first) continue;
+    for (let k = prev + 1; k < row.sortKey; k++) out.push(blank(k));
+    out.push(row);
+    prev = Math.max(prev, row.sortKey);
+  }
+  return out;
+}
+
+const blankRow = (sortKey: number): SummaryRow => ({
+  key: `gap-${sortKey}`, petitionId: "", sortKey, sampleNo: "\u00a0", receivedDate: "", sampleName: "", productionDate: "", batchNo: "",
+  aiMain: "", aiSub: [], density: "", slipNo: "", analyst: "", analyzedDate: "", note: "",
+});
 
 const SUMMARY_PRINT_CSS = `
 @page { size: A4 landscape; margin: 10mm; }
@@ -105,7 +128,7 @@ function SummaryCells({ row, className = "", center = "" }: { row: SummaryRow; c
       <td className={`${c} nw`}>{row.productionDate}</td>
       <td className={className}>{row.batchNo}</td>
       <td className={c}>{row.aiMain}</td>
-      <td className={c}>{row.aiSub.length ? row.aiSub.map((v, i) => <div key={i}>{v}</div>) : "-"}</td>
+      <td className={c}>{row.aiSub.map((v, i) => <div key={i}>{v}</div>)}</td>
       <td className={c}>{row.density}</td>
       <td className={c}>{row.slipNo}</td>
       <td className={`${c} nw`}>{row.analyzedDate}</td>
@@ -173,12 +196,12 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
       productionDate: buddhistDate(item.productionDate ?? undefined) || "-",
       batchNo: dash(item.batchNo),
       aiMain: aiRows[0] ? aiLabel(aiRows[0]) : "-",
-      aiSub: aiRows.slice(1).map(aiLabel),
+      aiSub: aiRows.length > 1 ? aiRows.slice(1).map(aiLabel) : ["-"],
       density: dash(density),
       slipNo: dash(labSlipLabel(petition, item)),
       analyst: firstNameOnly(page?.analystName ?? "") || "-",
       analyzedDate: buddhistDate(slip?.completedAt) || page?.sample.testedDate || "-",
-      note: dash(productionItemNote(item.note) || item.labelRemark),
+      note: dash(noEmoji(productionItemNote(item.note) || item.labelRemark)),
     }];
   });
 }
@@ -211,9 +234,9 @@ export default function LabResultSummary() {
     if (!parameters || !results) return [];
     const byPetition = new Map<string, QCTestResult[]>();
     results.forEach((r) => byPetition.set(r.petitionId, [...(byPetition.get(r.petitionId) ?? []), r]));
-    return petitions
+    return fillGaps(petitions
       .flatMap((p) => summaryRows(p, parameters, byPetition.get(p._id) ?? [], groupMembership))
-      .sort((a, b) => a.sortKey - b.sortKey);
+      .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, blankRow);
   }, [petitions, parameters, results, groupMembership]);
 
   const busy = loading || !parameters || !results;
@@ -233,7 +256,7 @@ export default function LabResultSummary() {
               {busy && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">กำลังโหลด…</td></tr>}
               {!busy && rows.length === 0 && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">ยังไม่มีตัวอย่างที่หัวหน้า Lab ออกผล</td></tr>}
               {!busy && rows.map((row) => (
-                <tr key={row.key} onClick={() => navigate(`/lab-results/${row.petitionId}`)} className="cursor-pointer align-top hover:bg-accent">
+                <tr key={row.key} onClick={row.petitionId ? () => navigate(`/lab-results/${row.petitionId}`) : undefined} className={row.petitionId ? "cursor-pointer align-top hover:bg-accent" : "align-top"}>
                   <SummaryCells row={row} className="px-3 py-2" center="whitespace-nowrap text-center" />
                 </tr>
               ))}
