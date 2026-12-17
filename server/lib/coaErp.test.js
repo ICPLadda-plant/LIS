@@ -683,6 +683,16 @@ test('LIS petition keeps the label production date instead of deriving it from L
   assert.equal(result.sample.productionDate, '2026-10-15');
 });
 
+test('ERP report lookup uses the requested FG date without matching stock or MF batch', () => {
+  const result = sampleFromSources({
+    strictLotDescriptionDate: true,
+    sampleSnapshots: [{ lotNo: 'FG260803-010' }],
+    externalCoaRequest: { itemNo: 'ITEM-A' },
+  }, [], [{ item_no: 'ITEM-A', batch_no: 'OTHER', create_date: '2026-08-11' }]);
+
+  assert.equal(result.sample.productionDate, '2026-08-03');
+});
+
 test('FG request uses the production date encoded in the matching inventory Batch', () => {
   const source = {
     selectedItemSeqs: [10000],
