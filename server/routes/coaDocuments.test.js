@@ -760,7 +760,7 @@ test('ERP enrichment keeps each production request Batch paired with its product
   ]);
 });
 
-test('ERP enrichment reads the production date encoded in an FG Lot instead of its registering date', () => {
+test('ERP enrichment uses Stock registering_date as the production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-FG-DATE', Line: 10000, ItemNo: 'FPH-CY25B-1X12',
     TradeName: 'Cyperguard', CommonName: 'CYPERMETHRIN 25% EC', remark: 'COA',
@@ -774,7 +774,7 @@ test('ERP enrichment reads the production date encoded in an FG Lot instead of i
   });
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, 'FG251105-009');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2025-11-05');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-20');
 });
 
 test('ERP enrichment keeps every Inventory Lot Description Batch and Product Date for one SO item', () => {

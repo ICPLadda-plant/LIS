@@ -684,14 +684,16 @@ function inventoryProductionDateForSample(sample, stockRows) {
     const description = manualText(
       candidate['Lot Description'] || candidate.LotDescription || candidate.lot_description || candidate.lotDescription,
     );
-    if (!description) return false;
-    const snapshot = lotSnapshot(description);
+    const lotNo = manualText(candidate.lot_no || candidate.lotNo || candidate.LotNo || candidate['Lot No.']);
+    if (!description && !lotNo) return false;
+    const snapshot = lotSnapshot(description || lotNo);
     const descriptionBatch = description.replace(/-[0-3]\d[01]\d\d{2}$/, '');
     return manualText(snapshot.batchNo).toUpperCase() === batchNo
-      || descriptionBatch.toUpperCase() === batchNo;
+      || descriptionBatch.toUpperCase() === batchNo
+      || lotNo.toUpperCase() === batchNo;
   });
   if (!row) return '';
-  return lotSnapshot(
+  return normalizeIsoDate(row.registering_date || row.registeringDate) || lotSnapshot(
     row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
   ).productionDate;
 }
@@ -717,8 +719,12 @@ function navLotDescriptionSamples(sample, stockRows) {
   if (!itemNo) return [];
   return (stockRows || []).flatMap((row) => {
     const candidateItemNo = manualText(row.item_no || row.itemNo || row.ItemNo).toUpperCase();
-    const lotNo = manualText(row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription);
+    const lotNo = manualText(
+      row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription
+      || row.lot_no || row.lotNo || row.LotNo || row['Lot No.'],
+    );
     const productionDate = normalizeIsoDate(firstExternalValue(row, [
+      'registering_date', 'registeringDate',
       'Product Date', 'ProductDate', 'product_date', 'productDate', 'Prod. Date', 'Prod Date',
     ])) || lotSnapshot(lotNo).productionDate;
     if (candidateItemNo !== itemNo || !lotNo || !productionDate) return [];

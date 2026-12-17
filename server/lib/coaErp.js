@@ -250,7 +250,8 @@ function lotFromRow(row) {
 
 function inventoryLotSnapshot(row) {
   const snapshot = lotSnapshot(lotFromRow(row), productionDateFromRow(row));
-  return { ...snapshot, productionDate: explicitProductionDateFromRow(row) || snapshot.productionDate };
+  const registeringDate = normalizeIsoDate(pick(row, ['registering_date', 'registeringDate']));
+  return { ...snapshot, productionDate: registeringDate || explicitProductionDateFromRow(row) || snapshot.productionDate };
 }
 
 function rowMatchesItem(row, normalizedItemNo) {

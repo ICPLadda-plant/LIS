@@ -487,7 +487,7 @@ test('dated ERP Lot Description overrides stale Lot and Batch values', () => {
   assert.equal(result.erpLotDescription, '26S-OMT50-526-170969');
   assert.equal(result.sample.lotNo, '26S-OMT50-526-170969');
   assert.equal(result.sample.batchNo, '526');
-  assert.equal(result.sample.productionDate, '2026-09-17');
+  assert.equal(result.sample.productionDate, '2026-09-18');
 });
 
 test('density history selects the matching batch family nearest the shipment date', () => {
