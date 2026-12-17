@@ -1075,6 +1075,21 @@ test('AI Lab selection uses approved results, prefers exact batch, and excludes 
   assert.equal(fallback.best, null);
 });
 
+test('AI Lab selection falls back to the nearest previous Batch when the requested Batch has no result', () => {
+  const commonName = 'PRODUCT 5% SL';
+  const result = findLatestAiLabItems([{
+    _id: 'approved-history', labApprovedAt: '2026-12-01T00:00:00.000Z',
+    items: [
+      { seq: 1, sampleName: 'Product A', commonName, batchNo: 'B-099' },
+      { seq: 2, sampleName: 'Product A', commonName, batchNo: 'B-100' },
+      { seq: 3, sampleName: 'Product A', commonName, batchNo: 'B-102' },
+    ],
+  }], { sampleName: 'Product A', commonName, batchNo: 'B-101' });
+
+  assert.equal(result.best.item.batchNo, 'B-100');
+  assert.equal(result.best.matchKind, 'previous');
+});
+
 test('AI results average duplicate entries and ignore after-drying phase values', () => {
   const rows = resultRowsFromQc([{
     parameterName: '%AI',

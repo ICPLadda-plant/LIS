@@ -138,7 +138,12 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
       : sample));
     setForms((current) => {
       const value = current[active.itemSeq] || emptyResultForm();
-      return { ...current, [active.itemSeq]: { ...value, aiResult: value.aiResult || formatCoaAiResult(labAi.data.ai?.result), analysisDate: value.analysisDate || labAi.data.analysisDate || "", aiCriteria: resolveAiToleranceCriteria(active.commonName, value.aiCriteria || labAi.data.ai?.criteria) || value.aiCriteria } };
+      return { ...current, [active.itemSeq]: {
+        ...value,
+        aiResult: formatCoaAiResult(labAi.data.ai?.result),
+        analysisDate: labAi.data.analysisDate || "",
+        aiCriteria: resolveAiToleranceCriteria(active.commonName, labAi.data.ai?.criteria) || value.aiCriteria,
+      } };
     });
   }, [active, labAi.data]);
 
