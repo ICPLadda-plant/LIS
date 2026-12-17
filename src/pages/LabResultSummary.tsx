@@ -84,11 +84,11 @@ const blankRow = (sortKey: number): SummaryRow => ({
 });
 
 const SUMMARY_PRINT_CSS = `
-@page { size: A4 landscape; margin: 10mm; }
+@page { size: A4 landscape; margin: 0; }
 body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:14pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
-.lrs-page{width:277mm;height:188mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
+.lrs-page{width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
 .lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
 .lrs-head img{height:44px;}
@@ -169,7 +169,7 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
               {chunk.map((row) => <tr key={row.key}><SummaryCells row={row} center="c" /></tr>)}
             </tbody>
           </table>
-          <div className="lrs-foot"><span>{FORM_CODE}</span><span>P{i + 1}/{pages.length}</span></div>
+          <div className="lrs-foot"><span>{FORM_CODE}</span><span>P1/1</span></div>
         </section>
       ))}
     </div>
