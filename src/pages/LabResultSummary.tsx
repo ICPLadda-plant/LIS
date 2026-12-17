@@ -88,20 +88,22 @@ const SUMMARY_PRINT_CSS = `
 body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:14pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
-.lrs-page{width:277mm;height:190mm;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
+.lrs-page{width:277mm;height:188mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
 .lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
 .lrs-head img{height:44px;}
 .lrs-title{flex:1;text-align:center;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs table{border-collapse:collapse;width:100%;table-layout:fixed;}
-.lrs th,.lrs td{border:1px solid #000;padding:2px 4px;vertical-align:top;word-break:break-word;}
+.lrs th,.lrs td{border:1px solid #000;padding:2px 4px;vertical-align:middle;word-break:break-word;}
+.lrs-page:not(:last-child) table{flex:1;}
 .lrs th{text-align:center;vertical-align:middle;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
+.lrs td.note{font-size:11pt!important;}
 .lrs-foot{margin-top:auto;padding-top:4px;text-align:right;}
 `;
-// สัดส่วนความกว้างจาก gridCol ของแบบฟอร์ม (twips)
-const COL_WIDTHS = [984, 887, 2317, 1395, 1979, 1349, 1016, 1027, 882, 955, 955, 2389];
+// สัดส่วนความกว้าง (อิงแบบฟอร์ม แล้วปรับให้วันที่/ชื่อผู้วิเคราะห์ไม่ล้น และหมายเหตุตัวเล็กใช้พื้นที่น้อยลง)
+const COL_WIDTHS = [850, 1050, 2300, 1050, 1900, 900, 900, 950, 850, 1050, 1050, 2300];
 const COL_TOTAL = COL_WIDTHS.reduce((a, b) => a + b, 0);
 
 function SummaryTableHead({ className }: { className?: string }) {
@@ -109,7 +111,7 @@ function SummaryTableHead({ className }: { className?: string }) {
   return (
     <thead>
       <tr>
-        {["วันที่รับตัวอย่าง", "เลขที่ตัวอย่าง", "ชื่อสาร", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
+        {["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อสาร", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
         <th colSpan={2} scope="colgroup" className={className}>%AI</th>
         {["Density (T30 °C)", "เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
       </tr>
@@ -122,8 +124,8 @@ function SummaryCells({ row, className = "", center = "" }: { row: SummaryRow; c
   const c = `${className} ${center}`;
   return (
     <>
-      <td className={`${c} nw`}>{row.receivedDate}</td>
       <td className={c}>{row.sampleNo}</td>
+      <td className={`${c} nw`}>{row.receivedDate}</td>
       <td className={className}>{row.sampleName}</td>
       <td className={`${c} nw`}>{row.productionDate}</td>
       <td className={className}>{row.batchNo}</td>
@@ -133,7 +135,7 @@ function SummaryCells({ row, className = "", center = "" }: { row: SummaryRow; c
       <td className={c}>{row.slipNo}</td>
       <td className={`${c} nw`}>{row.analyzedDate}</td>
       <td className={className}>{row.analyst}</td>
-      <td className={`${className} min-w-[16rem]`}>{row.note}</td>
+      <td className={`${className} note min-w-[16rem] text-xs`}>{row.note}</td>
     </>
   );
 }
