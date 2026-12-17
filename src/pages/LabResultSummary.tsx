@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Printer } from "lucide-react";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
+import PrintPreviewDialog from "@/components/lis/PrintPreviewDialog";
+import { Button } from "@/components/ui/button";
+import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
+import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
+import { labSlipLabel } from "@/lib/petitionQueueVisibility";
+import { productionItemNote } from "@/lib/samplePart";
 import { usePetitionList } from "@/hooks/usePetition";
 import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
 import { api, type ParameterItem } from "@/lib/api";
@@ -24,24 +31,137 @@ type SummaryRow = {
   sampleNo: string;
   receivedDate: string;
   sampleName: string;
-  ai: string[];
+  productionDate: string;
+  batchNo: string;
+  aiMain: string;
+  aiSub: string[];
+  density: string;
+  slipNo: string;
   analyst: string;
   analyzedDate: string;
-  machines: { code: string; name: string }[];
+  note: string;
 };
+
+// คอลัมน์ตามแบบฟอร์ม FM-QP-07-04-002 R02 (%AI แยก หลัก/รอง เป็น header 2 ชั้น)
+const FORM_CODE = "FM-QP-07-04-002-R02 (22/01/69)";
+
+/** แบ่ง index แถวเป็นหน้า ๆ ตามความสูงจริง ไม่ให้เกิน maxHeight (แถวเดียวที่สูงเกินหน้าได้หน้าของตัวเอง) */
+export function splitByHeight(heights: number[], maxHeight: number): number[][] {
+  const pages: number[][] = [[]];
+  let used = 0;
+  heights.forEach((h, i) => {
+    if (used + h > maxHeight && pages[pages.length - 1].length) { pages.push([]); used = 0; }
+    pages[pages.length - 1].push(i);
+    used += h;
+  });
+  return pages;
+}
+
+const dash = (v?: string | null) => v?.trim() || "-";
+
+const SUMMARY_PRINT_CSS = `
+@page { size: A4 landscape; margin: 10mm; }
+body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
+.lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:14pt!important;line-height:1.15;}
+.lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
+.lrs-page{width:277mm;height:190mm;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
+.lrs-page:last-child{break-after:auto;page-break-after:auto;}
+.lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
+.lrs-head img{height:44px;}
+.lrs-title{flex:1;text-align:center;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
+.lrs table{border-collapse:collapse;width:100%;table-layout:fixed;}
+.lrs th,.lrs td{border:1px solid #000;padding:2px 4px;vertical-align:top;word-break:break-word;}
+.lrs th{text-align:center;vertical-align:middle;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
+.lrs td.c{text-align:center;}
+.lrs td.nw{white-space:nowrap;}
+.lrs-foot{margin-top:auto;padding-top:4px;text-align:right;}
+`;
+// สัดส่วนความกว้างจาก gridCol ของแบบฟอร์ม (twips)
+const COL_WIDTHS = [984, 887, 2317, 1395, 1979, 1349, 1016, 1027, 882, 955, 955, 2389];
+const COL_TOTAL = COL_WIDTHS.reduce((a, b) => a + b, 0);
+
+function SummaryTableHead({ className }: { className?: string }) {
+  const cell = (label: string) => <th key={label} rowSpan={2} scope="col" className={className}>{label}</th>;
+  return (
+    <thead>
+      <tr>
+        {["วันที่รับตัวอย่าง", "เลขที่ตัวอย่าง", "ชื่อสาร", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
+        <th colSpan={2} scope="colgroup" className={className}>%AI</th>
+        {["Density (T30 °C)", "เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
+      </tr>
+      <tr><th scope="col" className={className}>หลัก</th><th scope="col" className={className}>รอง</th></tr>
+    </thead>
+  );
+}
+
+function SummaryCells({ row, className = "", center = "" }: { row: SummaryRow; className?: string; center?: string }) {
+  const c = `${className} ${center}`;
+  return (
+    <>
+      <td className={`${c} nw`}>{row.receivedDate}</td>
+      <td className={c}>{row.sampleNo}</td>
+      <td className={className}>{row.sampleName}</td>
+      <td className={`${c} nw`}>{row.productionDate}</td>
+      <td className={className}>{row.batchNo}</td>
+      <td className={c}>{row.aiMain}</td>
+      <td className={c}>{row.aiSub.length ? row.aiSub.map((v) => <div key={v}>{v}</div>) : "-"}</td>
+      <td className={c}>{row.density}</td>
+      <td className={c}>{row.slipNo}</td>
+      <td className={`${c} nw`}>{row.analyzedDate}</td>
+      <td className={className}>{row.analyst}</td>
+      <td className={`${className} min-w-[16rem]`}>{row.note}</td>
+    </>
+  );
+}
+
+function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
+  // render รอบแรกเป็นหน้าเดียวเพื่อวัดความสูงแถวจริง แล้วค่อยแบ่งหน้า A4
+  const [split, setSplit] = useState<{ rows: SummaryRow[]; pages: number[][] } | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (split?.rows === rows) return;
+    const page = ref.current?.querySelector<HTMLElement>(".lrs-page");
+    const table = page?.querySelector("table");
+    if (!page || !table) return;
+    const fixed = page.querySelector<HTMLElement>(".lrs-head")!.offsetHeight + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + table.tHead!.offsetHeight;
+    const heights = [...table.tBodies[0].rows].map((tr) => tr.offsetHeight);
+    setSplit({ rows, pages: splitByHeight(heights, page.clientHeight - fixed - 8) });
+  }, [rows, split]);
+  const pages = split?.rows === rows ? split.pages.map((idx) => idx.map((i) => rows[i])) : [rows];
+  return (
+    <div ref={ref} className="lrs bg-white text-black">
+      {pages.map((chunk, i) => (
+        <section key={i} className="lrs-page">
+          <div className="lrs-head">
+            <img src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
+            <div className="lrs-title">บันทึกการรับตัวอย่างทดสอบ</div>
+          </div>
+          <table>
+            <colgroup>{COL_WIDTHS.map((w, j) => <col key={j} style={{ width: `${(w / COL_TOTAL) * 100}%` }} />)}</colgroup>
+            <SummaryTableHead />
+            <tbody>
+              {chunk.map((row) => <tr key={row.key}><SummaryCells row={row} center="c" /></tr>)}
+            </tbody>
+          </table>
+          <div className="lrs-foot">{FORM_CODE} P{i + 1}/{pages.length}</div>
+        </section>
+      ))}
+    </div>
+  );
+}
 
 function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTestResult[], groupMembership: Map<string, string[]>): SummaryRow[] {
   const petition = withApprovedLabItems(raw);
   // ponytail: ไม่ยืม ถ.พ. จากคำร้อง QC อื่นใน batch เดียวกัน (หน้ารายละเอียดยืม) — รายการแบบนั้นอาจขึ้น %W/W แทน %W/V
   const pages = buildLabResultReportPages({ petition, labRequests: [], parameters, qcResults: results, groupMembership });
-  const machines = petition.assignedMachines ?? [];
   return (petition.items ?? []).flatMap((item, index) => {
     if (!shouldSendItemToLab(item) || !item.sampleId?.trim()) return [];
     const page = pages[index];
     const aiRows = (page?.rows ?? []).filter((row) => /%W\/[VW]/.test(row.result));
+    // ponytail: %AI หลัก = สารแรกของใบรายงาน, รอง = สารที่เหลือ (สูตรผสม); ถ้าต้องกำหนดสารหลักเอง ค่อยเพิ่ม field ที่รายการ
+    const aiLabel = (row: { testItem: string; result: string }) => (aiRows.length > 1 ? `${row.testItem} ${row.result}` : row.result);
+    const density = page?.rows.find((row) => /^Density\b/.test(row.testItem))?.result;
     const slip = petition.labCompletedSlips?.find((s) => s.itemSeqs?.map(Number).includes(Number(item.seq)));
-    // เครื่องผูกตามสาร (sampleName + commonName); คำร้องเก่าผูกทั้งคำร้อง
-    const sameSubstance = machines.filter((m) => m.sampleName && m.sampleName === item.sampleName && (m.commonName ?? "") === (item.commonName ?? ""));
     return [{
       key: `${petition._id}-${item.seq}`,
       petitionId: petition._id,
@@ -49,10 +169,15 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
       sampleNo: formatLabSampleNo(petition, item.sampleId),
       receivedDate: buddhistDate(labReceiptForItem(petition, item)?.receivedAt) || page?.sample.receivedDate || "-",
       sampleName: displayDrugName(item.sampleName || item.commonName || "-"),
-      ai: aiRows.map((row) => (aiRows.length > 1 ? `${row.testItem} ${row.result}` : row.result)),
+      productionDate: buddhistDate(item.productionDate ?? undefined) || "-",
+      batchNo: dash(item.batchNo),
+      aiMain: aiRows[0] ? aiLabel(aiRows[0]) : "-",
+      aiSub: aiRows.slice(1).map(aiLabel),
+      density: dash(density),
+      slipNo: dash(labSlipLabel(petition, item)),
       analyst: page?.analystName || "-",
       analyzedDate: buddhistDate(slip?.completedAt) || page?.sample.testedDate || "-",
-      machines: (sameSubstance.length ? sameSubstance : machines.filter((m) => !m.sampleName)).map((m) => ({ code: m.code, name: m.name })),
+      note: dash(productionItemNote(item.note) || item.labelRemark),
     }];
   });
 }
@@ -65,6 +190,7 @@ export default function LabResultSummary() {
   const petitions = useMemo(() => (data?.items ?? []) as Petition[], [data]);
   const [parameters, setParameters] = useState<ParameterItem[] | null>(null);
   const [results, setResults] = useState<QCTestResult[] | null>(null);
+  const [printOpen, setPrintOpen] = useState(false);
 
   useEffect(() => {
     api.getParameters().then((all) => setParameters(all.filter(isReportParameter))).catch(() => setParameters([]));
@@ -90,40 +216,35 @@ export default function LabResultSummary() {
   }, [petitions, parameters, results, groupMembership]);
 
   const busy = loading || !parameters || !results;
-  const headers = ["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อตัวอย่าง", "ผล %AI", "ผู้วิเคราะห์", "วันที่วิเคราะห์", "เครื่องที่ใช้วิเคราะห์"];
+  const colCount = COL_WIDTHS.length;
+  const th = "whitespace-nowrap border-b border-border bg-muted px-3 py-2 text-center text-xs text-muted-foreground";
 
   return (
     <AppLayout>
       <div className="space-y-4">
-        <PageHeader title="สรุปผลการวิเคราะห์" description="ตัวอย่างที่หัวหน้า Lab ออกผลแล้ว เรียงตามเลขที่ตัวอย่าง" />
+        <PageHeader title="สรุปผลการวิเคราะห์" description="ตัวอย่างที่หัวหน้า Lab ออกผลแล้ว เรียงตามเลขที่ตัวอย่าง"
+          actions={<Button onClick={() => setPrintOpen(true)} disabled={busy || rows.length === 0}><Printer className="h-4 w-4" />พิมพ์</Button>}
+        />
         <div className="overflow-x-auto rounded-lg border bg-card text-card-foreground shadow-sm">
           <table className="w-full text-sm">
-            <thead className="bg-muted text-left text-xs text-muted-foreground">
-              <tr>{headers.map((h) => <th key={h} scope="col" className="whitespace-nowrap px-3 py-2">{h}</th>)}</tr>
-            </thead>
+            <SummaryTableHead className={th} />
             <tbody className="divide-y divide-border">
-              {busy && <tr><td colSpan={headers.length} className="px-3 py-6 text-center text-muted-foreground">กำลังโหลด…</td></tr>}
-              {!busy && rows.length === 0 && <tr><td colSpan={headers.length} className="px-3 py-6 text-center text-muted-foreground">ยังไม่มีตัวอย่างที่หัวหน้า Lab ออกผล</td></tr>}
+              {busy && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">กำลังโหลด…</td></tr>}
+              {!busy && rows.length === 0 && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">ยังไม่มีตัวอย่างที่หัวหน้า Lab ออกผล</td></tr>}
               {!busy && rows.map((row) => (
                 <tr key={row.key} onClick={() => navigate(`/lab-results/${row.petitionId}`)} className="cursor-pointer align-top hover:bg-accent">
-                  <td className="whitespace-nowrap px-3 py-2 font-semibold text-primary">{row.sampleNo}</td>
-                  <td className="whitespace-nowrap px-3 py-2">{row.receivedDate}</td>
-                  <td className="px-3 py-2 font-medium text-foreground">{row.sampleName}</td>
-                  <td className="whitespace-nowrap px-3 py-2">{row.ai.length ? row.ai.map((v) => <div key={v}>{v}</div>) : "-"}</td>
-                  <td className="whitespace-nowrap px-3 py-2">{row.analyst}</td>
-                  <td className="whitespace-nowrap px-3 py-2">{row.analyzedDate}</td>
-                  <td className="px-3 py-2">
-                    {row.machines.length ? row.machines.map((m) => (
-                      <div key={m.code}>{m.code}{m.name && <span className="text-xs text-muted-foreground"> · {m.name}</span>}</div>
-                    )) : "-"}
-                  </td>
+                  <SummaryCells row={row} className="px-3 py-2" center="whitespace-nowrap text-center" />
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       </div>
+      <PrintPreviewDialog open={printOpen} onOpenChange={setPrintOpen} docType="coa" title="บันทึกการรับตัวอย่างทดสอบ" css={SUMMARY_PRINT_CSS} orientation="landscape">
+        <SummaryPrintPages rows={rows} />
+      </PrintPreviewDialog>
     </AppLayout>
   );
 }
+
 
