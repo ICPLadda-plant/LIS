@@ -1737,7 +1737,12 @@ router.get('/lab-ai-lookup', async (req, res) => {
         'items.commonName': commonNameRegex(commonName),
         status: { $ne: 'rejected' },
       }).sort({ updatedAt: -1 }).limit(200).lean(),
-      LegacyLabResult.find({ sample_name: commonNameRegex(commonName) }).lean(),
+      LegacyLabResult.find({
+        $or: [
+          { batch_no: exactTrimmedRegex(batchNo) },
+          { sample_name: commonNameRegex(commonName) },
+        ],
+      }).lean(),
     ]);
     const sample = { batchNo, commonName, sampleName };
     const lab = await latestAiLabData(petitions, sample);
@@ -1757,7 +1762,21 @@ router.get('/lab-ai-lookup', async (req, res) => {
     const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName }, {
       requireAi: true, allowPreviousBatch: true,
     });
-    const legacyResultData = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
+    const legacyAggregate = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
+    const legacySingle = resultRowsFromLegacyLab(legacyMatch?.row, commonName);
+    const legacyResultData = {
+      ...legacyAggregate,
+      rows: legacySingle.rows.map((row) => {
+        if (isAiContentTestItem(row.testItem)) return legacyAggregate.rows[0] || row;
+        if (/density/i.test(row.testItem || '') && legacyAggregate.density) {
+          return { ...row, result: legacyAggregate.density };
+        }
+        if (/date\s*of\s*analysis/i.test(row.testItem || '') && legacyAggregate.analysisDate) {
+          return { ...row, result: legacyAggregate.analysisDate };
+        }
+        return row;
+      }),
+    };
     const legacyMatchKind = legacyMatch?.matchKind === 'exactBatch' ? 'exact' : legacyMatch ? 'previous' : null;
     const labMatchRank = aiCandidateMatchRank(lab.best || {});
     const legacyMatchRank = aiCandidateMatchRank({ matchKind: legacyMatchKind });

@@ -202,6 +202,36 @@ test('legacy Lab matching accepts established product-name aliases', () => {
   })?.batchNo, '2026052501');
 });
 
+test('legacy Lab matching selects Difenoconazole and Azoxystrobin for a shared Batch', () => {
+  const commonName = 'DIFENOCONAZOLE + AZOXYSTROBIN 12.5%+20% W/V';
+  const rows = [{
+    sample_name: 'Pretilachlor 30% EC', batch_no: '20260413',
+    production_date: '26/04/2569', test_date: '26/04/2569',
+    tests: [{ test_name: 'Pretilachlor', result: '30.10 %W/V' }],
+  }, {
+    sample_name: 'Difenoconazole 12.5+Azoxystrobin 20% SC', batch_no: '20260413',
+    production_date: '27/05/2569', test_date: '27/05/2569',
+    sample_condition: 'ของเหลวขุ่นสีขาว',
+    tests: [
+      { test_name: 'Difenoconazole', result: '12.32 %W/V', criteria: '11.75-13.25', method: 'CIPAC 1C' },
+      { test_name: 'Azozystrobin', result: '20.36 %W/V', criteria: '18.80-21.20', method: 'CIPAC M' },
+      { test_name: 'Density', result: '1.100 g/cm³' },
+    ],
+  }];
+  const source = {
+    sampleSnapshots: [{ sampleName: 'อะเคสซี่', commonName }],
+    externalCoaRequest: { shipmentDate: '2026-12-17' },
+  };
+  const match = findBestLegacyLabResult(rows, source, { batchNo: '20260413', commonName });
+  const result = resultRowsFromLegacyLabs(match.matchingRows, commonName);
+
+  assert.equal(match.row.sample_name, 'Difenoconazole 12.5+Azoxystrobin 20% SC');
+  assert.equal(match.productionDate, '2026-05-27');
+  assert.equal(result.ai.result, '12.32 %W/V + 20.36 %W/V');
+  assert.equal(result.density, '1.100');
+  assert.equal(result.analysisDate, '2026-05-27');
+});
+
 test('legacy Lab matching uses package type to choose the compatible formulation', () => {
   const source = {
     sampleSnapshots: [{ commonName: 'อะซีทามิพิด (acetamiprid)' }],

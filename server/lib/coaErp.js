@@ -779,6 +779,7 @@ function cleanLegacyBatch(value) {
 
 function legacyIdentityText(value) {
   return text(value).toUpperCase()
+    .replace(/\bAZOZYSTROBIN\b/g, 'AZOXYSTROBIN')
     .replace(/\bTRIFLOXYSTRONIN\b/g, 'TRIFLOXYSTROBIN')
     .replace(/\bBENSOATE\b/g, 'BENZOATE')
     .replace(/\bANILOPHOS\b/g, 'ANILOFOS')
