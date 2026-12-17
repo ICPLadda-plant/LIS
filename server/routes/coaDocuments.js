@@ -704,6 +704,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
         if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
+        if (source.status === EXTERNAL_COA_STATUS && !sample.batchNo && !sample.lotNo) return [sample];
         const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (

@@ -594,6 +594,22 @@ test('external COA Batch follows the SO Lot Description before inventory history
   assert.equal(enriched.sampleSnapshots[0].batchNo, 'NEW-26S-BRM0.005-GMP(R)-278');
 });
 
+test('external COA without a Batch in the SO never guesses one from inventory', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-WITHOUT-BATCH', Line: 10000, ItemNo: 'ITEM-A',
+    TradeName: 'Trade A', CommonName: 'PRODUCT 5% SL', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [{
+      item_no: 'ITEM-A', 'Lot Description': '26S-PRODUCT-999-171269', stock_qty: 10,
+    }],
+    mfRows: [],
+  });
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].lotNo, undefined);
+});
+
 test('externalCoaRowsToDocuments keeps duplicate SO lines when shipment dates differ', () => {
   const docs = router.externalCoaRowsToDocuments([
     { SaleOrderNo: 'SO26110144', Line: 10000, ShipmentDate: '2026-11-20', remark: 'COA' },
