@@ -101,7 +101,7 @@ describe("LabCalculationForm", () => {
     expect(field(container, "area-3")).toBe("153.840");
     expect(field(container, "ccs-0")).toBe("97.352");
     expect(field(container, "ccs-1")).toBe("99.179");
-    expect(field(container, "sample-0")).toBe("46.00");
+    expect(field(container, "sample-0")).toBe("45.999");
     expect(field(container, "sample-3")).toBe("30.89");
   });
 

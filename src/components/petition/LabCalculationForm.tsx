@@ -49,7 +49,7 @@ const fmtPrintDecimal = (value: string, digits = 3) => {
   const number = Number(value.replace(/,/g, ""));
   return value && Number.isFinite(number) ? number.toFixed(digits) : value;
 };
-// ส่วน Control sample / Analytical Results / Report ใช้ทศนิยม 2 ตำแหน่ง ยกเว้น BROMADIOLONE คงรูปแบบเดิม
+// ส่วน Control sample / Analytical Results / Report ใช้ทศนิยม 2 ตำแหน่ง (ยกเว้น %Sample 1-3 ใช้ 3 ตำแหน่ง) BROMADIOLONE คงรูปแบบเดิม
 const fmtResultDecimal = (value: string) => {
   const number = Number(value.replace(/,/g, ""));
   return value && Number.isFinite(number) ? number.toFixed(2) : value;
@@ -259,7 +259,7 @@ export default function LabCalculationForm({ page, variant = "default", standard
         </div>
 
         <div className="brom-form-bar">Analytical Results</div>
-        <Columns labels={[...sampleNos.map((n) => `%Sample ${n}`), "Average", "%RSD (ไม่เกิน 5)"]} items={sample.map((value) => isBroma ? fmtPrintDecimal(value, 5) : fmtResultDecimal(value))} field="sample" />
+        <Columns labels={[...sampleNos.map((n) => `%Sample ${n}`), "Average", "%RSD (ไม่เกิน 5)"]} items={sample.map((value, i) => isBroma ? fmtPrintDecimal(value, 5) : i < sampleNos.length ? fmtPrintDecimal(value) : fmtResultDecimal(value))} field="sample" />
 
         <div className="brom-form-summary">
           <span>Average</span><span className="brom-form-line" data-field="average">{fmtResult(sampleAverage)}</span><span>%W/W</span>
