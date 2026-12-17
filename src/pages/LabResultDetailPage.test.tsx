@@ -59,7 +59,7 @@ vi.mock('@/components/petition/LabResultReportTemplate', () => ({
 }));
 
 vi.mock('@/components/petition/LabResultGroups', () => ({
-  default: () => <div data-testid="lab-result-groups" />,
+  default: ({ groups }: { groups: { seq: number }[] }) => <div>{groups.map(({ seq }) => <span key={seq}>ผลตัวอย่าง {seq}</span>)}</div>,
 }));
 
 vi.mock('@/hooks/usePetition', () => ({
@@ -91,9 +91,9 @@ vi.mock('@/lib/labResultReport', () => ({
   buildLabResultReportPages: (...args: unknown[]) => mocks.buildLabResultReportPages(...args),
 }));
 
-function renderPage() {
+function renderPage(query = '') {
   return render(
-    <MemoryRouter initialEntries={['/lab-results/petition-1']} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
+    <MemoryRouter initialEntries={['/lab-results/petition-1' + query]} future={{ v7_relativeSplatPath: true, v7_startTransition: true }}>
       <Routes>
         <Route path="/lab-results/:id" element={<LabResultDetailPage />} />
       </Routes>
@@ -120,6 +120,16 @@ beforeEach(() => {
 });
 
 describe('LabResultDetailPage print action', () => {
+  it('shows only the linked sample in a petition with multiple samples', async () => {
+    mocks.petition.items!.push({ ...mocks.petition.items![0], seq: 2, sampleId: '3821' });
+    mocks.getParameters.mockResolvedValue([]);
+    mocks.buildApprovalGroups.mockReturnValue([{ seq: 1, params: [] }, { seq: 2, params: [] }]);
+    mocks.buildLabResultReportPages.mockReturnValue([]);
+    renderPage('?itemSeq=2');
+
+    expect(await screen.findByText('ผลตัวอย่าง 2')).toBeVisible();
+    expect(screen.queryByText('ผลตัวอย่าง 1')).not.toBeInTheDocument();
+  });
   it('enables the print lab-result button once Lab approves results, before QC Final Result', () => {
     renderPage();
     openPrintMenu();

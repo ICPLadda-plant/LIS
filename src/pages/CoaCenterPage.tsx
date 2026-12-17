@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useMemo, useRef, useState, type ComponentProps } from "react";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -6,6 +6,7 @@ import { AlertTriangle, BellRing, CheckCircle2, ChevronDown, Copy, FileCheck2, F
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
@@ -256,8 +257,8 @@ function completeErpAutofill(data: CoaErpAutofill) {
   const hasExactAnalysis = data.match?.matchKind === "exact" || data.legacyMatch?.matchKind === "exactBatch";
   const has = (matcher: RegExp, requireCriteria = false) => data.results.some((row) => (
     matcher.test(row.testItem || "")
-    && Boolean(row.result?.trim() && row.result !== "-")
-    && (!requireCriteria || Boolean(row.criteria?.trim() && row.criteria !== "-"))
+    && Boolean(row.result?.trim() && row.result.trim() !== "-")
+    && (!requireCriteria || Boolean(row.criteria?.trim() && row.criteria.trim() !== "-"))
   ));
   return hasExactAnalysis && data.warnings.length === 0
     && [sample.sampleName, sample.commonName, sample.batchNo, sample.productionDate].every((value) => value?.trim())
@@ -267,11 +268,17 @@ function completeErpAutofill(data: CoaErpAutofill) {
     && has(/date\s*of\s*analysis/i);
 }
 
-function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
-  documents: CoaDocument[]; actor: Record<string, unknown>; onCreated: (doc: CoaDocument) => void;
+function BulkErpCoaDialog({ documents, actor, onCreated, onClose, onManual, onSettled }: {
+  documents: CoaDocument[];
+  actor: Record<string, unknown>;
+  onCreated: (request: CoaDocument, doc: CoaDocument) => void;
+  onClose: () => void;
+  onManual: (request: CoaDocument) => void;
+  onSettled: () => void;
 }) {
-  const attempted = useRef(new Set<string>());
-  const running = useRef(false);
+  const [verified, setVerified] = useState(false);
+  const [saved, setSaved] = useState<Set<string>>(new Set());
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const requests = documents
     .filter(isExternalCoaRequestDocument)
     .sort((left, right) => {
@@ -296,46 +303,102 @@ function AutoCreateCompleteErpCoas({ documents, actor, onCreated }: {
     })),
   });
 
-  useEffect(() => {
-    if (running.current) return;
-    const completeRequests = requests.flatMap((request) => {
-      if (attempted.current.has(request._id)) return [];
-      const data = targets.flatMap((target, index) => {
-        if (target.request._id !== request._id || !lookups[index].data) return [];
-        const lookup = lookups[index].data as CoaErpAutofill;
-        return [{
-          ...lookup,
-          sample: { ...lookup.sample, ...target.sample },
-          results: lookup.results.map((result) => ({ ...result, itemSeq: target.sample.itemSeq })),
-        }];
-      });
-      return data.length === request.sampleSnapshots.length && data.every(completeErpAutofill)
-        ? [{ request, data }]
-        : [];
+  const review = requests.map((request) => {
+    const indices = targets.flatMap((target, index) => target.request._id === request._id ? [index] : []);
+    const data = indices.flatMap((index) => {
+      const lookup = lookups[index].data;
+      if (!lookup) return [];
+      const { sample } = targets[index];
+      return [{
+        ...lookup,
+        sample: { ...lookup.sample, ...sample },
+        results: lookup.results.map((result) => ({ ...result, itemSeq: sample.itemSeq })),
+      }];
     });
-    if (!completeRequests.length) return;
-    running.current = true;
-    void (async () => {
-      for (const { request, data } of completeRequests) {
-        attempted.current.add(request._id);
+    const loading = indices.some((index) => lookups[index].isFetching);
+    const failed = indices.filter((index) => lookups[index].isError);
+    const ready = !loading && !failed.length && data.length > 0
+      && data.length === request.sampleSnapshots.length && data.every(completeErpAutofill);
+    return { request, data, loading, failed, ready };
+  });
+  const ready = review.filter((row) => row.ready && !saved.has(row.request._id));
+  const create = useMutation({
+    mutationFn: async (entries: typeof ready) => {
+      for (const { request, data } of entries) {
         try {
-          const created = await api.createErpManualCoaDocument({
+          const doc = await api.createErpManualCoaDocument({
             externalRequestId: request._id,
             samples: data.map((entry) => entry.sample),
             results: data.flatMap((entry) => entry.results),
-            remark: "สร้างอัตโนมัติจากข้อมูล ERP, Stock และผลวิเคราะห์ LIS ที่ครบถ้วน",
             _user: actor,
           });
-          onCreated(created);
-        } catch {
-          attempted.current.delete(request._id);
+          setSaved((previous) => new Set(previous).add(request._id));
+          onCreated(request, doc);
+        } catch (error) {
+          setErrors((previous) => ({ ...previous, [request._id]: error instanceof Error ? error.message : "สร้าง COA ไม่สำเร็จ" }));
         }
       }
-      running.current = false;
-    })();
-  }, [actor, lookups, onCreated, requests, targets]);
+    },
+    onSettled,
+  });
 
-  return null;
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open && !create.isPending) onClose(); }}>
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>ตรวจสอบร่าง COA จาก ERP</DialogTitle>
+          <DialogDescription>สร้างหนึ่งร่างต่อแถวที่ข้อมูลครบ โดยใช้ผลวิเคราะห์ที่มีอยู่</DialogDescription>
+        </DialogHeader>
+        <ul className="divide-y rounded-lg border bg-card" aria-live="polite">
+          {review.map((row) => (
+            <li key={row.request._id} className="space-y-1 p-3 text-sm">
+              <p className="font-semibold">{row.request.petitionNoSnapshot || row.request._id}</p>
+              {saved.has(row.request._id) ? <p>สร้างร่างแล้ว</p> : (
+                <>
+                  {errors[row.request._id] && <p className="text-destructive">สร้างไม่สำเร็จ: {errors[row.request._id]}</p>}
+                  {row.loading ? <p>กำลังโหลดข้อมูล ERP และผลวิเคราะห์</p> : row.ready ? <p>พร้อมสร้างร่าง</p> : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-destructive">{row.failed.length ? "โหลดข้อมูลไม่สำเร็จ" : "ข้อมูลหรือผลวิเคราะห์ไม่ครบตามเงื่อนไข"}</p>
+                      {row.failed.length > 0 && (
+                        <Button type="button" size="sm" variant="outline" disabled={create.isPending}
+                          onClick={() => { setVerified(false); row.failed.forEach((index) => void lookups[index].refetch()); }}>โหลดอีกครั้ง</Button>
+                      )}
+                      <Button type="button" size="sm" variant="outline" disabled={create.isPending}
+                        onClick={() => onManual(row.request)}>เปิดแบบฟอร์มรายรายการ</Button>
+                    </div>
+                  )}
+                  {row.data.map(({ sample, results, warnings }) => (
+                    <div key={sample.itemSeq} className="text-muted-foreground">
+                      <p>{[sample.sampleName, sample.commonName, batchProductionLabel(sample)].filter(Boolean).join(" · ")}</p>
+                      {results.map((result, index) => <p key={index}>{result.testItem}: {result.result || "–"}
+                        {result.criteria && result.criteria !== "-" && <> · เกณฑ์ {result.criteria}</>}
+                        {/^appearance$/i.test(result.testItem || "") && /^conform$/i.test(result.result?.trim() || "") && <> (ค่าเริ่มต้นจากระบบ)</>}
+                      </p>)}
+                      {warnings.map((warning, index) => <p key={index}>{warning}</p>)}
+                    </div>
+                  ))}
+                </>
+              )}
+            </li>
+          ))}
+        </ul>
+        {ready.length > 0 && (
+          <Label htmlFor="bulk-erp-coa-verified" className="flex items-start gap-2 leading-normal">
+            <Checkbox id="bulk-erp-coa-verified" checked={verified} disabled={create.isPending || review.some((row) => row.loading)}
+              onCheckedChange={(checked) => setVerified(checked === true)} />
+            ตรวจสอบผลที่แสดงของทุกรายการที่จะสร้างแล้ว รวมถึงค่า Appearance: Conform ที่ระบบใส่ให้
+          </Label>
+        )}
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={create.isPending} onClick={onClose}>ปิด</Button>
+          <Button type="button" disabled={!verified || create.isPending || !ready.length || review.some((row) => row.loading)}
+            onClick={() => { setVerified(false); setErrors({}); create.mutate(ready); }}>
+            {create.isPending ? "กำลังสร้างร่าง COA…" : Object.keys(errors).length ? "ลองสร้างรายการที่เหลืออีกครั้ง" : "ยืนยันสร้างร่าง COA " + ready.length + " รายการ"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 function addDocumentToDuplicateGroup(groups: Map<string, CoaDuplicateGroup>, key: string, label: string, doc: CoaDocument) {
@@ -631,6 +694,8 @@ export default function CoaCenterPage() {
   const queryClient = useQueryClient();
   const { user } = useAuth();
   const demoCoaEnabled = DEV_MODE && searchParams.get("demoCoa") === "bromadiolone";
+  const [bulkSelection, setBulkSelection] = useState<Set<string>>(new Set());
+  const [bulkRequests, setBulkRequests] = useState<CoaDocument[]>([]);
   const [createOpen, setCreateOpen] = useState(false);
   const [manualRequestOpen, setManualRequestOpen] = useState(false);
   const [createRequest, setCreateRequest] = useState<CoaDocument | null>(null);
@@ -950,6 +1015,8 @@ export default function CoaCenterPage() {
 
   const showPrintActions = activeWorkflowStage === "approved";
   const showCreateActions = activeWorkflowStage === "requested";
+  const showErpSelection = showCreateActions && rows.some(isExternalCoaRequestDocument);
+  const selectedErpRows = rows.filter((doc) => isExternalCoaRequestDocument(doc) && bulkSelection.has(doc._id));
   const showEditActions = activeWorkflowStage === "inProgress";
   const showApprovalActions = activeWorkflowStage === "pendingApproval";
   const showInProgressReviewColumns = showEditActions;
@@ -964,6 +1031,7 @@ export default function CoaCenterPage() {
   const showStatusColumn = !showInProgressReviewColumns && !showCreateActions && !showApprovedCommandColumns;
   const showCommandColumn = showPrintActions || showCreateActions || showEditActions || showApprovalActions;
   const tableColumnCount = [
+    showErpSelection,
     showDocumentColumn,
     true,
     showCustomerColumn,
@@ -980,8 +1048,22 @@ export default function CoaCenterPage() {
   return (
     <AppLayout>
       <div data-testid="coa-center-page" className="space-y-4">
-        {items.some((doc) => doc.externalCoaRequest?.hasInventory === true)
-          && <AutoCreateCompleteErpCoas documents={items} actor={actor} onCreated={handleCreated} />}
+        {bulkRequests.length > 0 && (
+          <BulkErpCoaDialog documents={bulkRequests} actor={actor} onClose={() => setBulkRequests([])}
+            onManual={(request) => { setBulkRequests([]); handleCreate(request); }}
+            onSettled={() => { void invalidateCoaDocuments(); }}
+            onCreated={(request, doc) => {
+              syncCoaDocument(doc);
+              queryClient.setQueryData<{ items: CoaDocument[] }>(["coa", "documents"], (current) => current && ({
+                ...current, items: current.items.filter((item) => item._id !== request._id),
+              }));
+              setBulkSelection((previous) => {
+                const next = new Set(previous);
+                next.delete(request._id);
+                return next;
+              });
+            }} />
+        )}
         <div className="space-y-4">
           <PageHeader
             title={(
@@ -1095,12 +1177,19 @@ export default function CoaCenterPage() {
               onChange={(event) => setSearch(event.target.value)}
               placeholder="ค้นหา COA / คำร้อง"
             />
+            {showErpSelection && (
+              <Button type="button" className="mt-2" disabled={!selectedErpRows.length}
+                onClick={() => setBulkRequests(selectedErpRows)}>
+                สร้างร่าง COA จาก ERP ({selectedErpRows.length})
+              </Button>
+            )}
           </div>
 
           <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
             <table className="w-full text-sm">
               <thead className="bg-muted text-left text-xs font-semibold text-muted-foreground">
                 <tr>
+                  {showErpSelection && <th scope="col" className="px-4 py-3">เลือก</th>}
                   {showDocumentColumn && <th className="px-4 py-3">Document No</th>}
                   <th className="px-4 py-3">COA No</th>
                   {showCustomerColumn && <th className="px-4 py-3">ชื่อลูกค้า</th>}
@@ -1144,6 +1233,19 @@ export default function CoaCenterPage() {
                       navigate(`/coa/${doc._id}`);
                     }}
                   >
+                    {showErpSelection && (
+                      <td className="px-4 py-3" onClick={(event) => event.stopPropagation()}>
+                        {externalRequest && (
+                          <Checkbox aria-label={"เลือกคำขอ ERP " + (doc.petitionNoSnapshot || doc._id) + " · " + doc._id}
+                            checked={bulkSelection.has(doc._id)} onCheckedChange={(checked) => setBulkSelection((previous) => {
+                              const next = new Set(previous);
+                              if (checked === true) next.add(doc._id);
+                              else next.delete(doc._id);
+                              return next;
+                            })} />
+                        )}
+                      </td>
+                    )}
                     {showDocumentColumn && (
                       <td className="px-4 py-3 font-semibold text-foreground">{doc.petitionNoSnapshot || "-"}</td>
                     )}

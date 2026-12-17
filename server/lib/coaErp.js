@@ -1142,6 +1142,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
   const requestedBatch = text(sourceSample.batchNo || petitionItem?.batchNo);
   const requestedLot = text(erpRequestLot || petitionItem?.lotNo);
   const sourceBatch = requestedBatch || requestedLot;
+  const requestedFgDate = isFgLotDescription(sourceBatch) ? lotDate(sourceBatch) : '';
   const targetDate = normalizeIsoDate(
     source?.externalCoaRequest?.shipmentDate || source?.externalCoaRequest?.saleOrderDate,
   );
@@ -1196,11 +1197,12 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     ? matchingStockLot?.productionDate || newestFgLot?.productionDate || ''
     : '';
   const erpProductionDate = strictLotDescriptionDate
-    ? lotDescriptionErpLot?.productionDate || strictFgProductionDate || normalizeIsoDate(mfDate) || erpRequestProductionDate
+    ? lotDescriptionErpLot?.productionDate || requestedFgDate || strictFgProductionDate || normalizeIsoDate(mfDate) || erpRequestProductionDate
     : erpRequestLot
       ? erpRequestProductionDate || normalizeIsoDate(mfDate)
       : authoritativeErpLot?.productionDate
         || requestedFgInventoryDate
+        || requestedFgDate
         || erpRequestProductionDate
         || petitionStockProductionDate
         || normalizeIsoDate(mfDate)

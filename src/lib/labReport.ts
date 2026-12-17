@@ -230,7 +230,6 @@ export function buildLabReportPages(
   const groupBySeq = new Map<number, ApprovalItemGroup>();
   groups.forEach((g) => groupBySeq.set(g.seq, g));
 
-  const reportedDate = buddhistDate(petition.labApprovedAt);
   // เลขที่รายงาน 10 หลัก = เลขรันมุมขวาใบรายงานผลการวิเคราะห์ (2 หลัก) + วันที่ Lab รับ ddmmyyyy (พ.ศ.)
   // วันที่ต้องเป็นวันที่ออกเลขรัน: ป้าย L ที่มีเลขของตัวเองใช้วันที่รับป้ายนั้น ที่เหลือใช้วันที่ Lab รับป้ายแรก
   const firstLabReceipt = (petition.labelReceipts ?? []).filter((r) => r.side === "lab" && r.receivedAt).map((r) => r.receivedAt as string).sort()[0];
@@ -276,6 +275,11 @@ export function buildLabReportPages(
   };
 
   return (petition.items ?? []).map((item) => {
+    const approvedSlip = petition.labCompletedSlips?.find((slip) => slip.approvedAt && slip.itemSeqs?.map(Number).includes(Number(item.seq)));
+    const reportedDate = buddhistDate(approvedSlip?.approvedAt || petition.labApprovedAt);
+    const receivedAt = firstLabReceipt
+      ? labReceiptForItem(petition, item)?.receivedAt
+      : petition.labReceivedAt || petition.receivedAt || petition.sampleSentAt;
     const lr = labRequestForItem(item, labRequests);
     const requester = lr?.requester;
     const group = groupBySeq.get(item.seq);
@@ -301,7 +305,7 @@ export function buildLabReportPages(
           ? `${item.sampleId}/${String((petition.sampleLabelNumbers?.year ?? new Date().getFullYear() + 543) % 100).padStart(2, "0")}`
           : item.sampleId || lr?.labRequestNo || "",
         sampleId: item.sampleId || "",
-        receivedDate: buddhistDate(petition.labReceivedAt || petition.receivedAt || petition.sampleSentAt) || "",
+        receivedDate: buddhistDate(receivedAt),
         testedDate: buddhistDate(petition.firstResultAt || petition.labCompletedAt || petition.updatedAt) || "",
         reportedDate: reportedDate || "",
         condition: physicalDescription(group) || conditionText(item.condition),

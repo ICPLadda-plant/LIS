@@ -525,7 +525,7 @@ describe("CoaCenterPage", () => {
     expect(screen.getByLabelText("Lot No.")).toHaveValue("26S-PCB25-480-091069");
   });
 
-  it("creates unnumbered ERP drafts by shipment date for QC review", async () => {
+  it("reviews selected ERP rows and retries only the failed draft", async () => {
     const request = (id: string, shipmentDate: string, batchNo: string) => ({
       _id: id, coaNo: null, coaYear: 2026, revision: 0, status: "requested" as const,
       petitionId: id, petitionNoSnapshot: id, selectedItemSeqs: [10000],
@@ -538,12 +538,13 @@ describe("CoaCenterPage", () => {
       externalCoaRequest: { saleOrderNo: id, shipmentDate, hasInventory: true },
     });
     vi.mocked(api.getCoaDocuments).mockResolvedValueOnce({
-      items: [request("later", "2026-12-20", "B-2"), request("first", "2026-12-10", "B-1")],
+      items: [request("later", "2026-12-20", "B-2"), request("first", "2026-12-10", "B-1"),
+        request("incomplete", "2026-12-15", "B-3"), request("unselected", "2026-12-25", "B-4")],
     });
     vi.mocked(api.getErpCoaAutofill).mockImplementation(async (id) => ({
       externalRequestId: id, source: {},
       sample: { itemSeq: 10000, sampleName: "Trade", commonName: "PRODUCT 25% WG", batchNo: id, productionDate: "2026-09-01" },
-      results: [
+      results: id === "incomplete" ? [] : [
         { itemSeq: 10000, testItem: "Appearance", criteria: "White", result: "Conform" },
         { itemSeq: 10000, testItem: "%AI content", criteria: "25% ± 1.30", result: "25%" },
         { itemSeq: 10000, testItem: "Date of analysis", criteria: "-", result: "2026-12-01" },
@@ -552,7 +553,7 @@ describe("CoaCenterPage", () => {
       form: { template: "grWpSp", aiCriteria: "25% ± 1.30", needsDensity: false }, warnings: [],
       dataSources: { erp: true, stock: true, mf: true, lab: true, density: false },
     }));
-    vi.mocked(api.createErpManualCoaDocument).mockImplementation(async (body) => ({
+    vi.mocked(api.createErpManualCoaDocument).mockRejectedValueOnce(new Error("บันทึกไม่สำเร็จ")).mockImplementation(async (body) => ({
       _id: `coa-${body.externalRequestId}`, sourceType: "erpManual", externalRequestId: body.externalRequestId,
       status: "draft", revision: 0, petitionId: "", petitionNoSnapshot: body.externalRequestId,
       selectedItemSeqs: [10000], sampleSnapshots: body.samples || [], resultSnapshots: body.results,
@@ -562,12 +563,38 @@ describe("CoaCenterPage", () => {
 
     renderPage();
 
-    await waitFor(() => expect(api.createErpManualCoaDocument).toHaveBeenCalledTimes(2));
+    fireEvent.click(await screen.findByRole("button", { name: "สถานะ ขอ COA" }));
+    expect(await screen.findByRole("button", { name: "สร้างร่าง COA จาก ERP (0)" })).toBeDisabled();
+    for (const id of ["first", "later", "incomplete"]) {
+      fireEvent.click(screen.getByRole("checkbox", { name: new RegExp("เลือกคำขอ ERP " + id) }));
+    }
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(api.getErpCoaAutofill).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "สร้างร่าง COA จาก ERP (3)" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(await dialog.findByText("ข้อมูลหรือผลวิเคราะห์ไม่ครบตามเงื่อนไข")).toBeInTheDocument();
+    expect(dialog.getByRole("button", { name: "เปิดแบบฟอร์มรายรายการ" })).toBeEnabled();
+    expect(api.createErpManualCoaDocument).not.toHaveBeenCalled();
+    const confirm = await dialog.findByRole("button", { name: "ยืนยันสร้างร่าง COA 2 รายการ" });
+    expect(confirm).toBeDisabled();
+    expect(dialog.getAllByText(/Appearance: Conform.*ค่าเริ่มต้นจากระบบ/)).toHaveLength(2);
+    fireEvent.click(dialog.getByRole("checkbox", { name: /ตรวจสอบผลที่แสดง/ }));
+    fireEvent.click(confirm);
+    expect(await dialog.findByText("สร้างไม่สำเร็จ: บันทึกไม่สำเร็จ")).toBeInTheDocument();
+    expect(await dialog.findByText("สร้างร่างแล้ว")).toBeInTheDocument();
+    const retryCheck = await dialog.findByRole("checkbox", { name: /ตรวจสอบผลที่แสดง/ });
+    await waitFor(() => expect(retryCheck).toBeEnabled());
+    fireEvent.click(retryCheck);
+    fireEvent.click(dialog.getByRole("button", { name: "ลองสร้างรายการที่เหลืออีกครั้ง" }));
+    await waitFor(() => expect(dialog.getAllByText("สร้างร่างแล้ว")).toHaveLength(2));
     expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.map(([body]) => body.externalRequestId))
-      .toEqual(["first", "later"]);
+      .toEqual(["first", "later", "first"]);
+    expect(api.getErpCoaAutofill).not.toHaveBeenCalledWith("unselected", expect.anything(), expect.anything(), expect.anything());
     expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.every(([body]) => !("autoAssignNumber" in body))).toBe(true);
     expect(api.submitCoaDocument).not.toHaveBeenCalled();
     expect(api.approveCoaDocument).not.toHaveBeenCalled();
+    fireEvent.click(dialog.getByRole("button", { name: "เปิดแบบฟอร์มรายรายการ" }));
+    expect(await screen.findByRole("dialog", { name: "สร้าง COA แบบกรอกเอง" })).toHaveTextContent("incomplete");
   });
 
   it("keeps the averaged AI visible when an older batch lookup finishes late", async () => {
