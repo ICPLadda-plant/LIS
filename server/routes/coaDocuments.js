@@ -69,6 +69,12 @@ const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
   // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
   ['SO26110167\u000010000', { batchNo: '014', productionDate: '2026-12-14' }],
+  ['SO26120137\u000010000', {
+    batches: [
+      { batchNo: '26S-CY25-LS-003', productionDate: '2026-12-09' },
+      { batchNo: '26S-CY25-LS-004', productionDate: '2026-12-09' },
+    ],
+  }],
 ]);
 let legacyAutoApprovalRepairDone = false;
 
@@ -514,16 +520,18 @@ function externalCoaRowToDocument(row) {
     || '';
   const date = externalCoaDate(row);
   const updatedAt = firstExternalValue(row, ['UpdateDate']) || date;
-  const sampleSnapshot = {
-    itemSeq,
+  const correctedBatches = correction?.batches || [{ batchNo, lotNo, productionDate }];
+  const sampleSnapshots = correctedBatches.map((batch, index) => ({
+    itemSeq: itemSeq + index,
+    ...(index ? { sourceItemSeq: itemSeq } : {}),
     sampleName: tradeName || itemNo || saleOrderNo,
     commonName,
     sampleId: itemNo,
     condition: firstExternalValue(row, ['PackingSize']),
-  };
-  if (batchNo) sampleSnapshot.batchNo = batchNo;
-  if (lotNo) sampleSnapshot.lotNo = lotNo;
-  if (productionDate) sampleSnapshot.productionDate = productionDate;
+    ...(batch.batchNo ? { batchNo: batch.batchNo } : {}),
+    ...(batch.lotNo || lotNo ? { lotNo: batch.lotNo || lotNo } : {}),
+    ...(batch.productionDate || productionDate ? { productionDate: batch.productionDate || productionDate } : {}),
+  }));
   return {
     _id: externalCoaRequestId(row),
     coaNo: null,
@@ -531,15 +539,17 @@ function externalCoaRowToDocument(row) {
     status: EXTERNAL_COA_STATUS,
     petitionId: externalCoaRequestId(row),
     petitionNoSnapshot: saleOrderNo,
-    selectedItemSeqs: [itemSeq],
+    selectedItemSeqs: sampleSnapshots.map((sample) => sample.itemSeq),
     customerSnapshot: {
       name: firstExternalValue(row, ['CustomerName']),
       company: firstExternalValue(row, ['CompanySource']),
       department: firstExternalValue(row, ['Zone']),
     },
-    sampleSnapshots: [sampleSnapshot],
+    sampleSnapshots,
     resultSnapshots: [],
-    trendSnapshots: commonName ? [{ itemSeq, sampleName: tradeName || itemNo, commonName }] : [],
+    trendSnapshots: commonName ? sampleSnapshots.map((sample) => ({
+      itemSeq: sample.itemSeq, sampleName: tradeName || itemNo, commonName,
+    })) : [],
     remark: externalCoaRemark(row),
     print: { printCount: 0 },
     createdAt: date,

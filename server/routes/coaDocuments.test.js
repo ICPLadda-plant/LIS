@@ -653,6 +653,20 @@ test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO2
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-14');
 });
 
+test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120137', Line: 10000, ItemNo: 'FPH-CY25-1X12',
+    TradeName: 'ไซเพอร์การ์ด 25 อีซี - อ.ย.',
+    CommonName: 'CYPERMETHRIN 25% W/V EC (PUBLIC HEALTH)',
+    remark: 'ส่งของพร้อมเอกสาร COA',
+  }]);
+
+  assert.deepEqual(doc.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '26S-CY25-LS-003', productionDate: '2026-12-09' },
+    { batchNo: '26S-CY25-LS-004', productionDate: '2026-12-09' },
+  ]);
+});
+
 test('ERP enrichment keeps each requested Batch production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
