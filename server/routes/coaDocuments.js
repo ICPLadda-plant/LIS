@@ -1331,36 +1331,12 @@ router.get('/', async (req, res) => {
         status: { $nin: ['cancelled', 'superseded', 'rejected'] },
       }).sort({ updatedAt: -1 }).limit(500).lean()
       : [];
-    const erpEnrichedExternalRows = enrichExternalCoaDocumentsWithHistory(
-      enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences, productionPetitions, productionLabRequests),
-      externalCoaHistory,
+    const erpEnrichedExternalRows = enrichExternalCoaDocumentsWithErpLots(
+      externalRows, erpReferences, productionPetitions, productionLabRequests,
     );
-    const missingBatchRows = erpEnrichedExternalRows.filter((row) => (row.sampleSnapshots || []).some((sample) => (
-      !sample.batchNo && !sample.lotNo
-    )));
-    const legacyRows = missingBatchRows.length ? await LegacyLabResult.find({}).lean() : [];
-    const densityPatterns = missingBatchRows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => {
-      if (sample.batchNo || sample.lotNo) return [];
-      const sampleSource = { ...row, sampleSnapshots: [sample] };
-      const legacy = findBestLegacyLabResult(legacyRows, sampleSource, { ...sample, batchNo: '', lotNo: '' });
-      const family = legacy?.matchKind === 'productHistory' ? densityBatchFamily(legacy.batchNo) : '';
-      if (legacy?.matchKind !== 'productHistory') return [];
-      return family
-        ? [new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i')]
-        : commonNameRegexes(sample.commonName);
-    }));
-    const uniqueDensityPatterns = densityPatterns
-      .filter((pattern, index, rows) => rows.findIndex((row) => String(row) === String(pattern)) === index);
-    const densityRows = uniqueDensityPatterns.length
-      ? await ResultDensity.find({
-        $or: uniqueDensityPatterns.map((pattern) => ({ 'Sample name': pattern })),
-      }).sort({ _id: -1 }).limit(5000).lean()
-      : [];
-    const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(dedupeExternalCoaSamples(
-      enrichExternalCoaDocumentsWithHistoricalBatches(
-        erpEnrichedExternalRows, erpReferences, legacyRows, densityRows,
-      ),
-    ));
+    const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(
+      dedupeExternalCoaSamples(erpEnrichedExternalRows),
+    );
     const enrichedExternalRows = await enrichExternalCoaDocumentsWithDensity(externalRowsWithCurrentBatch).catch((error) => {
       console.warn('[coa-documents] Density sync failed:', error.message);
       return externalRowsWithCurrentBatch;
