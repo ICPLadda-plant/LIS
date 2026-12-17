@@ -18,6 +18,7 @@ import { withApprovedLabItems } from "@/lib/petitionPrintability";
 import { shouldSendItemToLab } from "@/lib/petitionRouting";
 import { formatLabSampleNo } from "@/lib/petitionSampler";
 import { displayDrugName } from "@/lib/drugDisplayName";
+import { firstNameOnly } from "@/lib/dailyCheckFormat";
 import type { Petition, QCTestResult } from "@/types/petition.types";
 
 // พารามิเตอร์ที่ใบรายงาน Lab ใช้: ฝั่ง Lab + กายภาพ + ถ.พ. ที่ QC แชร์ให้ Lab (ใช้ตัดสินหน่วย %W/V)
@@ -175,7 +176,7 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
       aiSub: aiRows.slice(1).map(aiLabel),
       density: dash(density),
       slipNo: dash(labSlipLabel(petition, item)),
-      analyst: page?.analystName || "-",
+      analyst: firstNameOnly(page?.analystName ?? "") || "-",
       analyzedDate: buddhistDate(slip?.completedAt) || page?.sample.testedDate || "-",
       note: dash(productionItemNote(item.note) || item.labelRemark),
     }];
