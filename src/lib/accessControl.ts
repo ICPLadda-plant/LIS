@@ -95,22 +95,24 @@ export function userCanAccessPath(
   if (!user || user.status === "inactive" || roles.length === 0) return false;
   if (roles.includes("admin")) return true;
   if (isPublicPath(pathname)) return true;
+  // เมนูย่อยใช้สิทธิ์ของเมนูแม่ (สรุปผลการวิเคราะห์ ตามสิทธิ์ ผลวิเคราะห์ Lab)
+  const target = NAV_ITEMS.find((item) => item.parent && pathMatches(item.path, pathname))?.parent ?? pathname;
 
   const permissions = user.permissions ?? [];
   for (const entry of permissions) {
     if (entry.startsWith("/")) {
-      if (grantMatches(entry, pathname)) return true;
+      if (grantMatches(entry, target)) return true;
       continue;
     }
     if (entry === "others") {
       const coveredByOtherGroup = groups
         .filter((group) => group.id !== "others")
-        .some((group) => (group.paths ?? []).some((path) => grantMatches(path, pathname)));
+        .some((group) => (group.paths ?? []).some((path) => grantMatches(path, target)));
       if (!coveredByOtherGroup) return true;
       continue;
     }
     const group = groups.find((g) => g.id === entry);
-    if (group && (group.paths ?? []).some((path) => grantMatches(path, pathname))) {
+    if (group && (group.paths ?? []).some((path) => grantMatches(path, target))) {
       return true;
     }
   }
