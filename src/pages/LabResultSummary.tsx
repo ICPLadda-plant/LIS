@@ -105,7 +105,7 @@ function SummaryCells({ row, className = "", center = "" }: { row: SummaryRow; c
       <td className={`${c} nw`}>{row.productionDate}</td>
       <td className={className}>{row.batchNo}</td>
       <td className={c}>{row.aiMain}</td>
-      <td className={c}>{row.aiSub.length ? row.aiSub.map((v) => <div key={v}>{v}</div>) : "-"}</td>
+      <td className={c}>{row.aiSub.length ? row.aiSub.map((v, i) => <div key={i}>{v}</div>) : "-"}</td>
       <td className={c}>{row.density}</td>
       <td className={c}>{row.slipNo}</td>
       <td className={`${c} nw`}>{row.analyzedDate}</td>
@@ -160,7 +160,7 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
     const page = pages[index];
     const aiRows = (page?.rows ?? []).filter((row) => /%W\/[VW]/.test(row.result));
     // ponytail: %AI หลัก = สารแรกของใบรายงาน, รอง = สารที่เหลือ (สูตรผสม); ถ้าต้องกำหนดสารหลักเอง ค่อยเพิ่ม field ที่รายการ
-    const aiLabel = (row: { testItem: string; result: string }) => (aiRows.length > 1 ? `${row.testItem} ${row.result}` : row.result);
+    const aiLabel = (row: { result: string }) => row.result.replace(/\s*%W\/[VW]\s*/, "").trim();
     const density = page?.rows.find((row) => /^Density\b/.test(row.testItem))?.result;
     const slip = petition.labCompletedSlips?.find((s) => s.itemSeqs?.map(Number).includes(Number(item.seq)));
     return [{
