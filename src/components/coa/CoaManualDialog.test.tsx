@@ -12,7 +12,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/lib/api", () => ({
   api: {
     getErpCoaAutofill: vi.fn(),
-    getCoaLabAiByBatch: vi.fn().mockResolvedValue({ ai: null, analysisDate: "", match: null }),
+    getCoaLabAiByBatch: vi.fn().mockResolvedValue({ ai: null, results: [], analysisDate: "", match: null }),
     createErpManualCoaDocument: vi.fn(),
     updateCoaDocument: vi.fn(),
   },
@@ -274,6 +274,7 @@ describe("CoaManualDialog", () => {
     vi.mocked(api.getCoaLabAiByBatch).mockImplementation(async ({ batchNo }) => ({
       batchNo, commonName: "PRODUCT 5% SL",
       ai: { testItem: "%AI content (W/V)", result: batchNo === "B-101" ? "5.01%" : "4.98%", criteria: "5% ± 0.50" },
+      results: [{ itemSeq: 1, testItem: "%AI content (W/V)", result: batchNo === "B-101" ? "5.01%" : "4.98%", criteria: "5% ± 0.50" }],
       analysisDate: batchNo === "B-101" ? "2026-12-01" : "2026-11-30",
       match: { batchNo, matchKind: "exact" },
     }));

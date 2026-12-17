@@ -1739,7 +1739,17 @@ router.get('/lab-ai-lookup', async (req, res) => {
       }).sort({ updatedAt: -1 }).limit(200).lean(),
       LegacyLabResult.find({ sample_name: commonNameRegex(commonName) }).lean(),
     ]);
-    const lab = await latestAiLabData(petitions, { batchNo, commonName, sampleName });
+    const sample = { batchNo, commonName, sampleName };
+    const lab = await latestAiLabData(petitions, sample);
+    const fullLab = findBestLabItem(petitions, sample);
+    const fullQcResults = lab.qcResults?.length
+      ? lab.qcResults
+      : fullLab.best
+        ? await QCTestResult.find({
+          petitionId: String(fullLab.best.petition._id), itemSeq: Number(fullLab.best.item.seq),
+        }).sort({ updatedAt: -1 }).lean()
+        : [];
+    const fullResultData = resultRowsFromQc(fullQcResults, commonName);
     const legacySource = {
       sampleSnapshots: [{ sampleName, commonName }],
       externalCoaRequest: {},
@@ -1754,7 +1764,7 @@ router.get('/lab-ai-lookup', async (req, res) => {
     const useLegacy = Boolean(legacyResultData.ai && legacyMatchRank > labMatchRank);
     const resultData = useLegacy ? legacyResultData : lab.resultData;
     const ai = resultData.rows.find((row) => isAiContentTestItem(row.testItem)) || null;
-    if (!ai) return res.json({ batchNo, commonName, ai: null, analysisDate: '', match: null });
+    const results = mergeResultRows(fullResultData.rows, resultData.rows);
     const match = useLegacy ? {
       petitionId: `legacy:${legacyMatch?.row?._id || ''}`,
       petitionNo: 'ผล Lab เดิม',
@@ -1767,15 +1777,23 @@ router.get('/lab-ai-lookup', async (req, res) => {
       itemSeq: Number(lab.best.item.seq),
       batchNo: lab.best.item.batchNo || lab.best.item.lotNo || batchNo,
       matchKind: lab.best.matchKind,
+    } : fullLab.best ? {
+      petitionId: String(fullLab.best.petition._id),
+      petitionNo: fullLab.best.petition.petitionNo,
+      itemSeq: Number(fullLab.best.item.seq),
+      batchNo: fullLab.best.item.batchNo || fullLab.best.item.lotNo || batchNo,
+      matchKind: fullLab.best.matchKind,
     } : lab.historyMatch;
     return res.json({
       batchNo,
       commonName,
       ai,
+      results,
       analysisDate: resultData.analysisDate
+        || fullResultData.analysisDate
         || normalizeIsoDate(lab.best?.petition?.approvedAt || lab.best?.petition?.labApprovedAt)
         || '',
-      match,
+      match: match || null,
     });
   } catch (error) {
     res.status(errorStatus(error)).json({ error: error.message });

@@ -2563,6 +2563,7 @@ test('real-time Lab AI lookup averages duplicate results from the exact batch', 
       return { sort: () => ({ lean: async () => [
         { petitionId: 'petition-rnd-newer', itemSeq: 1, parameterName: '%AI', values: { '%AI::glyphosate': '24.28' }, updatedAt: '2026-10-12T01:00:00.000Z' },
         { petitionId: 'petition-rnd-newer', itemSeq: 6, parameterName: '%AI', values: { '%AI::glyphosate': '24.33' }, updatedAt: '2026-10-12T02:00:00.000Z' },
+        { petitionId: 'petition-rnd-newer', itemSeq: 1, parameterName: 'กายภาพ', values: { ลักษณะ: 'ของเหลวใส', สี: 'ขาว' }, updatedAt: '2026-10-12T02:00:00.000Z' },
       ] }) };
     };
 
@@ -2572,6 +2573,7 @@ test('real-time Lab AI lookup averages duplicate results from the exact batch', 
 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.ai.result, '24.305%');
+    assert.equal(res.body.results.find((row) => row.testItem === 'Appearance').criteria, 'Clear liquid, White');
     assert.equal(res.body.analysisDate, '2026-10-12');
     assert.equal(res.body.match.petitionId, 'petition-rnd-newer');
     assert.equal(res.body.match.itemSeq, 1);
