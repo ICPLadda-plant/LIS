@@ -744,6 +744,40 @@ describe("LabTestingDetailPage", () => {
     };
   };
 
+  it("ให้ Lab กรอกและบันทึกค่า ถพ. เพื่อคำนวณ %AI ของ ABAMECTIN EC เฉพาะเมื่อไม่มีคู่ QC", async () => {
+    const item = { ...fixtures.petition.items[0], sendToLab: true, sendToQc: false };
+    mockState.activeFixtures = {
+      ...fixtures,
+      petition: { ...fixtures.petition, items: [item] },
+      results: [{ ...fixtures.results[0], values: { "% Sample 1": "14.52", "% Sample 2": "14.52", "% Sample 3": "14.52" } }],
+    };
+
+    const { unmount } = render(<LabTestingDetailPage />);
+    const density = await screen.findByRole("spinbutton", { name: /ค่า ถพ\./ });
+    await waitFor(() => expect(density).toBeEnabled());
+    expect(density).toHaveValue(null);
+    fireEvent.change(density, { target: { value: "1.066" } });
+    fireEvent.blur(density);
+
+    // ค่าเฉลี่ย 14.52 × ค่า ถพ. 1.066 ปัดเป็น 15.48
+    expect(await screen.findByDisplayValue("15.48")).toBeInTheDocument();
+    await waitFor(() => {
+      const saved = { itemSeq: 1, parameterId: "param-1" };
+      expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ ...saved, fieldLabel: "ค่าถพ.", value: "1.066" }));
+      expect(mockSaveQCResult).toHaveBeenCalledWith(expect.objectContaining({ ...saved, fieldLabel: "%AI::abamectin", value: "15.48" }));
+    }, { timeout: 3000 });
+
+    unmount();
+    mockState.activeFixtures.petition = {
+      ...mockState.activeFixtures.petition,
+      items: [item, { ...item, seq: 2, sendToLab: false, sendToQc: true }],
+    };
+    render(<LabTestingDetailPage />);
+
+    await screen.findAllByDisplayValue("14.52");
+    expect(screen.queryByRole("spinbutton", { name: /ค่า ถพ\./ })).not.toBeInTheDocument();
+  });
+
   it("ไม่บันทึก %AI ซ้ำเมื่อค่าที่บันทึกตรงกับค่าคำนวณแล้ว", async () => {
     mockState.activeFixtures = aiAfterDensityFixtures("15.48");
     render(<LabTestingDetailPage />);

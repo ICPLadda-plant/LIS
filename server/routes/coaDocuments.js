@@ -518,8 +518,11 @@ function externalCoaRowToDocument(row) {
     || firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch'])
     || lotDescription.replace(/-[0-3]\d[01]\d\d{2}$/, '');
   const lotNo = firstExternalValue(row, ['LotNo', 'Lot No.', 'lot_no', 'Lot']) || lotDescription;
+  const fgLot = /^NEW-26S(?:-|$)/i.test(batchNo) ? '' : [batchNo, lotNo].find((value) => /^FG\d{6}(?:-|$)/i.test(value));
   const productionDate = correction?.productionDate
+    || lotSnapshot(fgLot).productionDate
     || externalCoaProductionDate(row)
+    || (/^NEW-26S(?:-|$)/i.test(batchNo) ? lotSnapshot(batchNo).productionDate : '')
     || lotSnapshot(lotNo).productionDate
     || lotSnapshot(lotDescription).productionDate
     || '';
@@ -702,7 +705,8 @@ function refreshPersistedBatchDate(sample, petitions, stockRows) {
   const batchNo = manualText(sample.batchNo || sample.lotNo);
   if (!batchNo) return sample;
   const itemNo = manualText(sample.sampleId).toUpperCase();
-  const encodedDate = lotSnapshot(sample.lotNo || batchNo).productionDate;
+  const encodedDate = (/^NEW-26S(?:-|$)/i.test(batchNo) ? lotSnapshot(batchNo).productionDate : '')
+    || lotSnapshot(sample.lotNo || batchNo).productionDate;
   const petitionItem = (petitions || []).flatMap((petition) => petition.items || []).find((item) => (
     manualText(item.batchNo || item.lotNo).toUpperCase() === batchNo.toUpperCase()
     && (!itemNo || manualText(item.itemNo).toUpperCase() === itemNo)
@@ -1417,13 +1421,18 @@ router.delete('/external-request/:externalRequestId', async (req, res) => {
 router.post('/erp-manual', async (req, res) => {
   try {
     const actor = await actorFromRequest(req.body);
+    const externalRequestId = typeof req.body.externalRequestId === 'string' ? req.body.externalRequestId.trim() : '';
+    if (!externalRequestId) throw errorWithStatus('ไม่พบรหัสคำขอ ERP', 400);
+    // ponytail: covers sequential retries; concurrent writers would need a database constraint.
+    const existing = await CoaDocument.findOne({ externalRequestId, status: { $nin: ['cancelled', 'superseded', 'rejected'] } });
+    if (existing) return res.status(200).json(existing);
     const requests = await fetchExternalCoaDocuments();
-    const source = requests.find((row) => row._id === baseExternalRequestId(req.body.externalRequestId));
+    const source = requests.find((row) => row._id === baseExternalRequestId(externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
     const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
-        sourceType: 'erpManual', externalRequestId: req.body.externalRequestId,
+        sourceType: 'erpManual', externalRequestId,
         externalCoaRequest: source.externalCoaRequest,
         petitionNoSnapshot: source.petitionNoSnapshot,
         selectedItemSeqs: snapshots.sampleSnapshots.map((sample) => Number(sample.itemSeq)),

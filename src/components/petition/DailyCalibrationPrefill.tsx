@@ -13,6 +13,8 @@ export const DAILY_CALIBRATION_LABELS = [CORRELATION_LABEL, MID_LEVEL_STANDARD_L
 type Props = {
   keys: string[];
   values: Record<string, unknown>;
+  /** ค่าที่โหลดจากใบเดิม: ให้ API ประจำวันตัดสินว่าเป็นต้นทางของวันนี้หรือไม่ */
+  savedValues?: Record<string, unknown>;
   onChange: (key: string, value: unknown, options?: { autoFilled?: boolean }) => void;
   /** ชื่อสามัญของรายการ ใช้จับคู่ Area Inj กรณีช่องไม่ได้แยกตามสาร */
   commonName?: string;
@@ -73,7 +75,7 @@ function saveCleared(id: string, keys: string[]) {
 }
 
 /** ค่า r / Mid-level Standard / CCS Conc. / Area Inj.1-3 / Control: กรอกครั้งแรกของวันเอง ก้อนหรือสารอื่นดึงค่าที่กรอกแล้ว (วันนี้ ยังไม่ถูกล้าง) มาเติมให้ */
-export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "", areaDerivedKeys = [], storageKey }: Props) {
+export function DailyCalibrationPrefill({ keys, values, savedValues, onChange, commonName = "", areaDerivedKeys = [], storageKey }: Props) {
   const [server, setServer] = useState<Daily | null>(null);
   const [version, setVersion] = useState(local.version);
   // ช่องที่ก้อนนี้เติมให้ไปแล้ว: ถ้าผู้ใช้ลบทิ้งเองจะไม่เติมซ้ำ
@@ -111,12 +113,13 @@ export function DailyCalibrationPrefill({ keys, values, onChange, commonName = "
       if (!value && seenRef.current[key]) filledRef.current.add(key);
       seenRef.current[key] = value;
       if (!value || !DAILY_CALIBRATION_LABELS.includes(base)) return;
+      if (value === String(savedValues?.[key] ?? "").trim() || value === autoRef.current[key]) return;
       const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
       if (remember(base, subOf(key, isArea), value, isArea)) changed = true;
     });
     if (changed) { local.version += 1; listeners.forEach((fn) => fn(local.version)); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [keys, values, name]);
+  }, [keys, values, savedValues, name]);
 
   // เติมช่องที่ยังว่างจากค่าของวันนี้ (เซิร์ฟเวอร์ก่อน แล้วค่อยค่าที่กรอกบนหน้า)
   useEffect(() => {

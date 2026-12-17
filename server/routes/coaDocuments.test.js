@@ -135,17 +135,24 @@ test('DELETE /:id allows the creator to remove their own draft', async () => {
 
 test('ERP manual creation, editing, submit, approval and revision preserve entered results without Lab lookup', async () => {
   const originals = { fetch: global.fetch, create: CoaDocument.create, findById: CoaDocument.findById,
-    auditCreate: CoaAuditLog.create, petitionFindById: Petition.findById };
+    auditCreate: CoaAuditLog.create, petitionFindById: Petition.findById, findOne: CoaDocument.findOne };
   let restoreActor = stubActorLookup({ user: {
     name: 'QC Line', email: 'qc-line@example.com', role: 'qc_staff', roles: ['qc_staff'], status: 'active', position: 'QC Line',
   } });
   let document;
+  let createCount = 0;
+  let auditCount = 0;
   const erpRow = { SaleOrderNo: 'SO-1', Line: 10000, CustomerName: 'ERP Customer', remark: 'COA' };
   try {
     global.fetch = async () => ({ ok: true, text: async () => JSON.stringify([erpRow]) });
     Petition.findById = () => { throw new Error('Manual COA must not load a petition'); };
-    CoaAuditLog.create = async () => {};
+    CoaAuditLog.create = async () => { auditCount += 1; };
+    CoaDocument.findOne = async (filter) => (
+      document?.externalRequestId === filter.externalRequestId && !filter.status.$nin.includes(document.status)
+        ? document : null
+    );
     CoaDocument.create = async (payload) => {
+      createCount += 1;
       document = { _id: '507f1f77bcf86cd799439032', ...payload, $locals: {},
         set(update) { Object.assign(this, update); }, save: async () => {} };
       return document;
@@ -166,6 +173,14 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     assert.equal(document.sourceType, 'erpManual');
     assert.equal(document.status, 'draft');
     assert.equal(document.coaNo, undefined);
+    const fetchErp = global.fetch;
+    global.fetch = async () => { throw new Error('Retry must not fetch ERP'); };
+    const retry = await invoke('/erp-manual', 'post', { body });
+    global.fetch = fetchErp;
+    assert.equal(retry.statusCode, 200);
+    assert.equal(retry.body._id, created.body._id);
+    assert.equal(createCount, 1);
+    assert.equal(auditCount, 1);
     const edited = await invoke('/:id', 'patch', { params: { id: document._id }, body: {
       ...body, results: [{ testItem: 'Appearance', criteria: 'Amber liquid', result: 'Conform', method: 'Visual' }],
     } });
@@ -197,6 +212,7 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     assert.deepEqual(document.resultSnapshots, expected);
   } finally {
     global.fetch = originals.fetch; CoaDocument.create = originals.create;
+    CoaDocument.findOne = originals.findOne;
     CoaDocument.findById = originals.findById; CoaAuditLog.create = originals.auditCreate;
     Petition.findById = originals.petitionFindById; restoreActor();
   }
@@ -1190,12 +1206,22 @@ test('externalCoaRowsToDocuments reads the production date from ERP Lot No.', ()
     ItemNo: 'F-BROML0_005',
     TradeName: 'Trade A',
     CommonName: 'BROMADIOLONE 0.005% W/W GR',
-    LotNo: 'NEW-26S-BRM0.005-GR(ER)-176-110869',
+    BatchNo: 'NEW-26S-BRM0.005-GR(ER)-176-110869',
+    LotNo: 'FG260803-010',
     remark: 'COA',
   }]);
 
-  assert.equal(doc.sampleSnapshots[0].lotNo, 'NEW-26S-BRM0.005-GR(ER)-176-110869');
+  assert.equal(doc.sampleSnapshots[0].lotNo, 'FG260803-010');
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-08-11');
+});
+
+test('external COA report uses the FG lot date when the source date disagrees', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26080001', Line: 10000, ItemNo: 'ITEM-A', remark: 'COA',
+    BatchNo: 'B-GENERIC', LotNo: 'FG260803-010', ProductionDate: '2026-08-11',
+  }]);
+
+  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-08-03');
 });
 
 test('externalCoaRowsToDocuments prefers the explicit ERP production date over a date encoded in the lot', () => {

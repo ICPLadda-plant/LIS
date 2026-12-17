@@ -19,6 +19,7 @@ import { aiSubstancesForItem, expandAiAwareFieldForItem, isAiParameterFields, st
 import { sampleRoundFor } from "@/lib/additionalSamples";
 import { isPhaseTriggerParameter, visibleFieldsForPhase } from "@/lib/phaseRetest";
 import { mediaUrlsFromValue } from "@/lib/mediaUrls";
+import { SG_FIELD_LABEL } from "@/lib/formSpecificGravity";
 
 // ต่อท้ายชื่อแถวผลรอบตรวจซ้ำ เพื่อให้หน้าออกผลและรายงานแยกค่าก่อน/หลัง trigger (เช่น อบ 14 วัน) ได้
 export const PHASE2_ROW_SUFFIX = "ตรวจซ้ำ Phase 2";
@@ -319,6 +320,13 @@ export function buildApprovalGroups(
 
       pushFields(1);
       if (includePhase2) pushFields(2);
+      // ค่า ถพ. ที่ Lab กรอกในผล %AI เมื่อไม่มีรายการ QC คู่กัน
+      if (side === "lab" && isAiParameter && !rows.some((row) => row.label === SG_FIELD_LABEL)) {
+        const value = v1[k]?.[SG_FIELD_LABEL];
+        if (findAiDensity([{ [SG_FIELD_LABEL]: value }]) !== null) {
+          rows.push({ key: SG_FIELD_LABEL, label: SG_FIELD_LABEL, value: asStr(value), standardText: "", abnormal: false, note: "", phase: 1 });
+        }
+      }
       if (isAiParameter) {
         const substanceKeys = aiSubstancesForItem(item.commonName).map((substance) => substance.key);
         rows.sort((a, b) =>
