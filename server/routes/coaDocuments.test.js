@@ -588,6 +588,29 @@ test('externalCoaRowsToDocuments keeps the production date supplied by ERP', () 
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-12');
 });
 
+test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO26110167', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26110167', Line: 10000, ItemNo: 'FC-SMURF-1X12',
+    TradeName: 'Smurf', CommonName: 'CLOMAZONE 12%+PROPANIL 27% W/V EC',
+    ShipmentDate: '2026-12-17', remark: 'COA',
+  }]);
+
+  assert.equal(doc.sampleSnapshots[0].batchNo, '014');
+  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-12-14');
+
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [],
+    mfRows: [{ item_no: 'FC-SMURF-1X12', create_date: '2026-12-14' }],
+  }, [{
+    items: [{
+      itemNo: 'RS-CMZ12-PPN27', commonName: 'CLOMAZONE 12%+PROPANIL 27% W/V EC',
+      batchNo: '26S-CMZ12+PPN27-016', productionDate: '2026-12-03',
+    }],
+  }]);
+  assert.equal(enriched.sampleSnapshots[0].batchNo, '014');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-14');
+});
+
 test('ERP enrichment keeps each requested Batch production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
@@ -708,7 +731,7 @@ test('ERP enrichment uses the date suffix from the matching NAV Inventory Batch 
   ]);
 });
 
-test('ERP enrichment uses the exact MF item formulation before pairing trade name with Batches', () => {
+test('ERP enrichment keeps the exact MF formulation without taking another Item No Batch', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-MEDIFOS', Line: 10000, ItemNo: 'FC-MDFOS-15', TradeName: 'เมดิฟอส',
     CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', ShipmentDate: '2026-11-30', remark: 'COA',
@@ -728,7 +751,7 @@ test('ERP enrichment uses the exact MF item formulation before pairing trade nam
 
   assert.equal(enriched.sampleSnapshots[0].sampleName, 'เมดิฟอส');
   assert.equal(enriched.sampleSnapshots[0].commonName, '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR (RED)');
-  assert.equal(enriched.sampleSnapshots[0].batchNo, '26S-ANF1.5+24D3.76-B-115');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
 });
 
 test('ERP enrichment keeps Batch and production date from LIS when Stock and MF are unavailable', () => {
@@ -780,6 +803,23 @@ test('persisted ERP rows refresh stale dates from the exact Batch source', () =>
   assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
     '2025-11-05', '2026-11-03',
   ]);
+});
+
+test('persisted ERP rows prefer the matching NAV Inventory Lot Description date', () => {
+  const source = {
+    status: 'requested', selectedItemSeqs: [10000], externalCoaRequest: { itemNo: 'FPH-RIFEN-1X12' },
+    sampleSnapshots: [
+      { itemSeq: 10000, sampleId: 'FPH-RIFEN-1X12', batchNo: '26S-FPN5-GMP-029', productionDate: '2026-11-09' },
+    ],
+  };
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], {
+    stockRows: [
+      { item_no: 'FPH-RIFEN-1X12', 'Lot Description': '26S-FPN5-GMP-028-181069', stock_qty: 10 },
+      { item_no: 'FPH-RIFEN-1X12', 'Lot Description': '26S-FPN5-GMP-029-211069', stock_qty: 10 },
+    ],
+  });
+
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-10-21');
 });
 
 test('ERP request list never shows an MF date without its Batch', () => {
@@ -986,7 +1026,7 @@ test('ERP request list resolves the real Batch from Lab and Density history', ()
   );
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, '028');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-07');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-06');
 });
 
 test('ERP request list keeps the real Lab Batch when no newer Density Batch exists', () => {
@@ -1157,7 +1197,7 @@ test('enrichExternalCoaDocumentsWithErpLots uses the single matching label produ
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-16');
 });
 
-test('enrichExternalCoaDocumentsWithErpLots prefers production request Batches over RM stock lots', () => {
+test('enrichExternalCoaDocumentsWithErpLots rejects production Batches from a different Item No', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-KARAT', Line: 10000, ItemNo: 'F-KRT35-1X20',
     TradeName: 'กะรัต 35', CommonName: 'CYPERMETHRIN 35% W/V EC', ShipmentDate: '2026-11-09', remark: 'COA',
@@ -1178,10 +1218,8 @@ test('enrichExternalCoaDocumentsWithErpLots prefers production request Batches o
     mfRows: [],
   }, [petition]);
 
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), ['080', '081', '082']);
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
-    '2026-11-11', '2026-11-11', '2026-11-11',
-  ]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), [undefined]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [undefined]);
 });
 
 test('manual route creates an ERP-linked COA without a petition and hides the ERP request row', async () => {
@@ -1368,7 +1406,7 @@ test('approve route rejects actors who are not QC Head', async () => {
   }
 });
 
-test('approve route does not allow the document creator to approve a pending COA', async () => {
+test('approve route allows the document creator to approve a pending COA', async () => {
   const originalFindById = CoaDocument.findById;
   const originalAuditCreate = CoaAuditLog.create;
   const restore = stubActorLookup({
@@ -1379,11 +1417,19 @@ test('approve route does not allow the document creator to approve a pending COA
     coaNo: '00012026',
     status: 'pendingApproval',
     entryMode: 'manual',
+    sourceType: 'erpManual',
+    selectedItemSeqs: [1],
     createdBy: { name: 'COA Creator', email: 'creator@example.com', role: 'lab-staff' },
-    sampleSnapshots: [{ itemSeq: 1, sampleName: 'Sample' }],
-    resultSnapshots: [{ itemSeq: 1, testItem: 'Appearance', result: 'Conform' }],
+    sampleSnapshots: [{
+      itemSeq: 1, sampleName: 'Sample', commonName: 'PRODUCT 10% EC',
+      batchNo: 'B-001', productionDate: '2026-12-16',
+    }],
+    resultSnapshots: [{ itemSeq: 1, testItem: 'Appearance', criteria: 'Clear', result: 'Conform' }],
     trendSnapshots: [],
-    approval: {},
+    approval: {
+      submittedBy: { name: 'COA Creator', email: 'creator@example.com', role: 'lab-staff' },
+      submittedAt: new Date('2026-12-16T00:00:00.000Z'),
+    },
     $locals: {},
     set(update) { Object.assign(this, update); },
     save: async () => {},
@@ -1396,8 +1442,8 @@ test('approve route does not allow the document creator to approve a pending COA
       body: { _user: { name: 'COA Creator', email: 'creator@example.com', role: 'lab_staff' } },
     });
 
-    assert.equal(res.statusCode, 403);
-    assert.equal(doc.status, 'pendingApproval');
+    assert.equal(res.statusCode, 200);
+    assert.equal(doc.status, 'approved');
   } finally {
     CoaDocument.findById = originalFindById;
     CoaAuditLog.create = originalAuditCreate;

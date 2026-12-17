@@ -1,6 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const QCTestResult = require('../models/QCTestResult');
+const Petition = require('../models/Petition');
 const DailyCalibrationClear = require('../models/DailyCalibrationClear');
 const User = require('../models/User');
 const qcResults = require('./qcResults');
@@ -9,6 +10,22 @@ const R = 'ค่า Correlation coefficient ( r ) ที่ได้';
 const handler = (path, method) => qcResults.stack.find((e) => e.route?.path === path && e.route.methods[method]).route.stack[0].handle;
 const response = () => ({ statusCode: 200, status(code) { this.statusCode = code; return this; }, json(body) { this.body = body; return this; } });
 const req = (body = {}) => ({ body, query: {}, headers: {}, currentUser: { name: 'QC', roles: ['qc-staff'], status: 'active' }, get: () => undefined });
+
+test('ผลใบเดิมยังอยู่ข้ามวัน แต่ไม่ใช้เติมผลของวันใหม่', async (context) => {
+  context.mock.method(Petition, 'findById', () => ({ select: () => ({ lean: async () => ({ status: 'inProgress' }) }) }));
+  const yesterday = new Date(Date.now() - 24 * 3600 * 1000);
+  const values = { 'Area Inj.1': '123', 'CCS Conc. (mg/mL)': '0.5', 'Control Sample': '51' };
+  const doc = { values, commonName: 'CLOMAZONE 48% EC', calibStamps: Object.keys(values).map((label) => ({ label, at: yesterday })), enteredAt: new Date() };
+  context.mock.method(QCTestResult, 'find', () => ({ lean: async () => [doc], sort: () => ({ select: () => ({ limit: () => ({ lean: async () => [doc] }) }) }) }));
+  context.mock.method(DailyCalibrationClear, 'find', () => ({ lean: async () => [] }));
+  const saved = response();
+  await handler('/:petitionId', 'get')({ ...req(), params: { petitionId: 'p1' } }, saved);
+  assert.deepEqual(saved.body[0].values, values);
+  const daily = response();
+  await handler('/daily-calibration', 'get')(req(), daily);
+  assert.equal(daily.statusCode, 200);
+  assert.deepEqual(daily.body, {});
+});
 
 test('GET /daily-calibration ดึงเฉพาะวันนี้ และไม่ใช้ค่าที่ถูกล้าง', async (context) => {
   let filter;

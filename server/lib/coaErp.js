@@ -168,7 +168,11 @@ function productionDateFromRow(row, fallback = '') {
   const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
   const registeringDate = pick(row, ['registering_date', 'registeringDate']);
-  const productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
+  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
+  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && !batchFromRow(row) && createdDate && productionDate) {
+    productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
+      .toISOString().slice(0, 10);
+  }
   // ponytail: LIS production data is modern; widen this if pre-2000 records are imported intentionally.
   return productionDate && Number(productionDate.slice(0, 4)) >= 2000 ? productionDate : '';
 }
@@ -199,6 +203,15 @@ function bestMfProductionDate(rows, targetDate, requestedBatch = '') {
     || right.productionDate.localeCompare(left.productionDate)
     || left.index - right.index);
   return selectable[0] || null;
+}
+
+function productionDateForDensityBatch(rows, itemNo, targetDate) {
+  const normalizedItemNo = itemCode(itemNo);
+  const match = bestMfProductionDate(
+    (rows || []).filter((row) => rowMatchesItem(row, normalizedItemNo)), targetDate,
+  );
+  if (!match) return '';
+  return match.productionDate;
 }
 
 function suffixDatedLotFromRow(row) {
@@ -322,6 +335,17 @@ function densityBatchFamily(value) {
   return (batch.match(/^(.+)-\d+$/) || [])[1] || '';
 }
 
+function densityProductMatches(row, source) {
+  const expected = text(source?.sampleSnapshots?.[0]?.commonName || source?.externalCoaRequest?.commonName);
+  const actual = text(row?.['Sample name']);
+  if (!expected || !actual) return false;
+  const tokenKey = (token) => /^\d+(?:\.\d+)?$/.test(token) ? String(Number(token)) : token.toLowerCase();
+  const expectedTokens = (expected.match(/[A-Za-z]+|\d+(?:\.\d+)?/g) || [])
+    .filter((token) => !/^(?:w|v)$/i.test(token)).map(tokenKey);
+  const actualTokens = new Set((actual.match(/[A-Za-z]+|\d+(?:\.\d+)?/g) || []).map(tokenKey));
+  return expectedTokens.every((token) => actualTokens.has(token));
+}
+
 function densityProductionDate(row) {
   const value = text(row?.['Date & time'] || row?.['Date & time of report']);
   const match = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s|$)/);
@@ -334,9 +358,13 @@ function densityProductionDate(row) {
   return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
+function latestDensityProductionDate(rows, batchNo) {
+  return (rows || []).filter((row) => batchMatches(batchNo, row))
+    .map(densityProductionDate).filter(Boolean).sort().at(-1) || '';
+}
+
 function findBestDensityBatch(rows, source, seedBatch) {
   const family = densityBatchFamily(seedBatch);
-  if (!family) return null;
   const normalizedFamily = normalizeBatch(family);
   const seedBatchValue = (text(seedBatch).match(/-([^-]+)$/) || [])[1] || text(seedBatch);
   const seedDigitSignature = seedBatchValue.replace(/\D/g, '').split('').sort().join('');
@@ -349,7 +377,8 @@ function findBestDensityBatch(rows, source, seedBatch) {
   for (const row of rows || []) {
     const batchNo = text(densityBatchForRow(row));
     const productionDate = densityProductionDate(row);
-    if (!batchNo || !productionDate || normalizeBatch(densityBatchFamily(batchNo)) !== normalizedFamily) continue;
+    const sameFamily = normalizedFamily && normalizeBatch(densityBatchFamily(batchNo)) === normalizedFamily;
+    if (!batchNo || !productionDate || (!sameFamily && !densityProductMatches(row, source))) continue;
     const key = `${normalizeBatch(batchNo)}|${productionDate}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -673,15 +702,18 @@ function findBestRequestItem(petitions, source, labRequests = []) {
     }
   }
 
-  candidates.sort((left, right) => right.identityTier - left.identityTier
+  const eligibleCandidates = sourceItemNo
+    ? candidates.filter((candidate) => candidate.identityTier === 3)
+    : candidates;
+  eligibleCandidates.sort((left, right) => right.identityTier - left.identityTier
     || right.identityScore - left.identityScore
     || left.dateDistance - right.dateDistance
     || String(right.petition.updatedAt || '').localeCompare(String(left.petition.updatedAt || '')));
-  const best = candidates[0];
+  const best = eligibleCandidates[0];
   if (!best) return null;
   const bestProductionDate = normalizeIsoDate(best.item.productionDate)
     || lotSnapshot(best.item.lotNo).productionDate;
-  const items = candidates
+  const items = eligibleCandidates
     .filter((candidate) => candidate.petition === best.petition
       && candidate.identityTier === best.identityTier
       && candidate.identityScore === best.identityScore
@@ -732,10 +764,13 @@ function findBestCoaHistorySample(coas, source) {
     }
   }
 
-  candidates.sort((left, right) => right.identityTier - left.identityTier
+  const eligibleCandidates = sourceItemNo
+    ? candidates.filter((candidate) => candidate.identityTier >= 2)
+    : candidates;
+  eligibleCandidates.sort((left, right) => right.identityTier - left.identityTier
     || left.dateDistance - right.dateDistance
     || String(right.coa.updatedAt || '').localeCompare(String(left.coa.updatedAt || '')));
-  return candidates[0] || null;
+  return eligibleCandidates[0] || null;
 }
 
 function cleanLegacyBatch(value) {
@@ -1328,11 +1363,13 @@ module.exports = {
   findBestRequestItem,
   formKindForCommonName,
   legacyProductMatchScore,
+  latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
   normalizeIsoDate,
   normalizeText,
   physicalFromQc,
+  productionDateForDensityBatch,
   isAfterDryingLabItem,
   isExcludedAiSubmitter: isExcludedResultSubmitter,
   isExcludedResultSubmitter,

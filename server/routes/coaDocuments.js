@@ -33,9 +33,11 @@ const {
   findBestRequestItem,
   formKindForCommonName,
   isAfterDryingLabItem,
+  latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
   normalizeIsoDate,
+  productionDateForDensityBatch,
   resultRowsFromLegacyLab,
   resultRowsFromLegacyLabs,
   resultRowsFromQc,
@@ -64,6 +66,10 @@ const COA_REQUESTS_WEBHOOK_TIMEOUT_MS = Number(process.env.COA_REQUESTS_WEBHOOK_
 const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
+const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
+  // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
+  ['SO26110167\u000010000', { batchNo: '014', productionDate: '2026-12-14' }],
+]);
 let legacyAutoApprovalRepairDone = false;
 
 async function repairLegacyAutoApprovedCoas() {
@@ -495,10 +501,13 @@ function externalCoaRowToDocument(row) {
   const itemNo = firstExternalValue(row, ['ItemNo']);
   const tradeName = firstExternalValue(row, ['TradeName']);
   const commonName = firstExternalValue(row, ['CommonName']);
-  const batchNo = firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
+  const correction = EXTERNAL_COA_SOURCE_CORRECTIONS.get(`${saleOrderNo}\u0000${itemSeq}`);
+  const batchNo = correction?.batchNo
+    || firstExternalValue(row, ['BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch']);
   const lotDescription = externalCoaLotDescription(row);
   const lotNo = firstExternalValue(row, ['LotNo', 'Lot No.', 'lot_no', 'Lot']) || lotDescription;
-  const productionDate = externalCoaProductionDate(row)
+  const productionDate = correction?.productionDate
+    || externalCoaProductionDate(row)
     || lotSnapshot(lotNo).productionDate
     || lotSnapshot(lotDescription).productionDate
     || '';
@@ -645,7 +654,29 @@ function dedupeExternalCoaSamples(documents) {
   });
 }
 
-function refreshPersistedBatchDate(sample, petitions) {
+function inventoryProductionDateForSample(sample, stockRows) {
+  const batchNo = manualText(sample.batchNo || sample.lotNo).toUpperCase();
+  const itemNo = manualText(sample.sampleId).toUpperCase();
+  if (!batchNo || !itemNo) return '';
+  const row = (stockRows || []).find((candidate) => {
+    const candidateItemNo = manualText(candidate.item_no || candidate.itemNo || candidate.ItemNo).toUpperCase();
+    if (candidateItemNo !== itemNo) return false;
+    const description = manualText(
+      candidate['Lot Description'] || candidate.LotDescription || candidate.lot_description || candidate.lotDescription,
+    );
+    if (!description) return false;
+    const snapshot = lotSnapshot(description);
+    const descriptionBatch = description.replace(/-[0-3]\d[01]\d\d{2}$/, '');
+    return manualText(snapshot.batchNo).toUpperCase() === batchNo
+      || descriptionBatch.toUpperCase() === batchNo;
+  });
+  if (!row) return '';
+  return lotSnapshot(
+    row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
+  ).productionDate;
+}
+
+function refreshPersistedBatchDate(sample, petitions, stockRows) {
   const batchNo = manualText(sample.batchNo || sample.lotNo);
   if (!batchNo) return sample;
   const itemNo = manualText(sample.sampleId).toUpperCase();
@@ -654,7 +685,8 @@ function refreshPersistedBatchDate(sample, petitions) {
     manualText(item.batchNo || item.lotNo).toUpperCase() === batchNo.toUpperCase()
     && (!itemNo || manualText(item.itemNo).toUpperCase() === itemNo)
   ));
-  const productionDate = encodedDate
+  const productionDate = inventoryProductionDateForSample(sample, stockRows)
+    || encodedDate
     || normalizeIsoDate(petitionItem?.productionDate)
     || sample.productionDate;
   return productionDate === sample.productionDate ? sample : { ...sample, productionDate };
@@ -670,7 +702,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
     return {
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
-        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions)];
+        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
         const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
         const mfProduct = mfRows.find((row) => (
@@ -805,13 +837,25 @@ function enrichExternalCoaDocumentsWithHistoricalBatches(documents, references, 
       const batchNo = density?.batchNo || legacy.batchNo;
       if (!batchNo) return sample;
       const resolved = sampleFromSources(
-        { ...sampleSource, sampleSnapshots: [{ ...sample, batchNo }] },
+        {
+          ...sampleSource,
+          sampleSnapshots: [{ ...sample, batchNo, productionDate: '' }],
+          externalCoaRequest: {
+            ...sampleSource.externalCoaRequest,
+            shipmentDate: density?.productionDate || sampleSource.externalCoaRequest?.shipmentDate,
+          },
+        },
         references.stockRows || [], references.mfRows || [],
       ).sample;
+      const densityDate = latestDensityProductionDate(densityRows, batchNo) || density?.productionDate;
+      const densityProductionDate = densityDate
+        ? productionDateForDensityBatch(references.mfRows, sample.sampleId, densityDate)
+        : '';
       return {
         ...sample,
         batchNo,
-        ...(resolved.productionDate ? { productionDate: resolved.productionDate } : {}),
+        ...(densityProductionDate || resolved.productionDate
+          ? { productionDate: densityProductionDate || resolved.productionDate } : {}),
       };
     }),
   }));
@@ -1262,18 +1306,21 @@ router.get('/', async (req, res) => {
       !sample.batchNo && !sample.lotNo
     )));
     const legacyRows = missingBatchRows.length ? await LegacyLabResult.find({}).lean() : [];
-    const legacyFamilies = [...new Set(missingBatchRows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => {
+    const densityPatterns = missingBatchRows.flatMap((row) => (row.sampleSnapshots || []).flatMap((sample) => {
       if (sample.batchNo || sample.lotNo) return [];
       const sampleSource = { ...row, sampleSnapshots: [sample] };
       const legacy = findBestLegacyLabResult(legacyRows, sampleSource, { ...sample, batchNo: '', lotNo: '' });
       const family = legacy?.matchKind === 'productHistory' ? densityBatchFamily(legacy.batchNo) : '';
-      return family ? [family] : [];
-    })))];
-    const densityRows = legacyFamilies.length
+      if (legacy?.matchKind !== 'productHistory') return [];
+      return family
+        ? [new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i')]
+        : commonNameRegexes(sample.commonName);
+    }));
+    const uniqueDensityPatterns = densityPatterns
+      .filter((pattern, index, rows) => rows.findIndex((row) => String(row) === String(pattern)) === index);
+    const densityRows = uniqueDensityPatterns.length
       ? await ResultDensity.find({
-        $or: legacyFamilies.map((family) => ({
-          'Sample name': new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i'),
-        })),
+        $or: uniqueDensityPatterns.map((pattern) => ({ 'Sample name': pattern })),
       }).sort({ _id: -1 }).limit(5000).lean()
       : [];
     const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(dedupeExternalCoaSamples(
@@ -1452,13 +1499,30 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     let densityIdentityRows = [];
     if ((!authoritativeBatch || /^FG\d/i.test(authoritativeBatch)) && legacyHistoryMatch?.matchKind === 'productHistory') {
       const family = densityBatchFamily(legacyHistoryMatch.batchNo);
-      if (family) {
-        const pattern = new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i');
-        densityIdentityRows = await ResultDensity.find({ 'Sample name': pattern })
+      const identityPatterns = family
+        ? [new RegExp(`^${escapeRegex(family)}-\\d+(?:-P\\d+)?$`, 'i')]
+        : commonNameRegexes(sample.commonName);
+      if (identityPatterns.length) {
+        densityIdentityRows = await ResultDensity.find({
+          $or: identityPatterns.map((pattern) => ({ 'Sample name': pattern })),
+        })
           .sort({ _id: -1 }).limit(5000).lean();
         densityBatchMatch = findBestDensityBatch(densityIdentityRows, sampleSource, legacyHistoryMatch.batchNo);
         if (densityBatchMatch) {
           sample.batchNo = densityBatchMatch.batchNo;
+          const resolvedProductionDate = sampleFromSources({
+            ...sampleSource,
+            sampleSnapshots: [{ ...sample, productionDate: '' }],
+            externalCoaRequest: {
+              ...sampleSource.externalCoaRequest,
+              shipmentDate: densityBatchMatch.productionDate,
+            },
+          }, references.stockRows, references.mfRows).sample.productionDate;
+          sample.productionDate = productionDateForDensityBatch(
+            references.mfRows, sample.sampleId,
+            latestDensityProductionDate(densityIdentityRows, densityBatchMatch.sourceBatchNo)
+              || densityBatchMatch.productionDate,
+          ) || resolvedProductionDate;
           authoritativeBatch = densityBatchMatch.batchNo;
           legacyLookupSample = sample;
           legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
@@ -1905,15 +1969,11 @@ router.post('/:id/approve', async (req, res) => {
     const actor = await actorFromRequest(req.body);
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
-    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะ QC Head' });
+    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะผู้สร้างเอกสารหรือ QC Head' });
     if (doc.sourceType === 'erpManual') {
       const submittedEmail = String(doc.approval?.submittedBy?.email || '').trim().toLowerCase();
-      const approverEmail = String(actor.email || '').trim().toLowerCase();
       if (!doc.approval?.submittedAt || !submittedEmail) {
         return res.status(409).json({ error: 'COA จาก ERP ต้องผ่าน QC Line ก่อนอนุมัติ' });
-      }
-      if (submittedEmail === approverEmail) {
-        return res.status(409).json({ error: 'ผู้ตรวจสอบ QC Line และผู้อนุมัติ QC Head ต้องเป็นคนละคน' });
       }
     }
     assertCanTransition(doc.status, 'approve', actor, doc);

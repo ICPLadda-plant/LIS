@@ -25,7 +25,7 @@ export function isCoaCreator(user: CoaAccessUser | null | undefined, doc: Pick<C
 }
 
 export function canReviewCoa(user: CoaAccessUser | null | undefined, doc: Pick<CoaDocument, "createdBy">): boolean {
-  return isCoaQcHead(user);
+  return isCoaQcHead(user) || isCoaCreator(user, doc);
 }
 
 export const COA_STATUS_LABELS: Record<CoaStatus, string> = {

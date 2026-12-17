@@ -18,7 +18,10 @@ export function labReceiptForItem(petition: Petition, item: PetitionItem) {
 
 /** เลขลำดับรายวันของรายการ: เลขของป้าย L ที่รับ ถ้าไม่มีใช้เลขระดับคำร้อง */
 export function labRunNoForItem(petition: Petition, item: PetitionItem): string {
-  return labReceiptForItem(petition, item)?.runNo || petition.labDailyRunNo || "";
+  const receipt = labReceiptForItem(petition, item);
+  if (receipt) return receipt.runNo || petition.labDailyRunNo || "";
+  // ป้าย L ที่ Lab ยังไม่รับ ห้ามยืมเลขของป้ายอื่นที่รับไปก่อน (คนละวัน คนละลำดับ)
+  return petition.labelReceipts?.some((r) => r.side === "lab") ? "" : petition.labDailyRunNo || "";
 }
 
 export interface LabReportRow {

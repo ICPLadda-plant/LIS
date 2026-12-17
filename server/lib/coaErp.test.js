@@ -13,10 +13,12 @@ const {
   findBestRequestItem,
   formKindForCommonName,
   legacyProductMatchScore,
+  latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
   normalizeIsoDate,
   physicalFromQc,
+  productionDateForDensityBatch,
   isAfterDryingLabItem,
   resultRowsFromLegacyLab,
   resultRowsFromLegacyLabs,
@@ -132,8 +134,8 @@ test('invalid numeric request date falls back to the nearest ERP MF date', () =>
   }]);
 
   assert.equal(result.sample.batchNo, '20260430');
-  assert.equal(result.sample.productionDate, '2026-11-17');
-  assert.equal(result.mfCandidates[0].productionDate, '2026-11-17');
+  assert.equal(result.sample.productionDate, '2026-11-16');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
 });
 
 test('closed ERP MF date wins over current MF and generic Stock dates', () => {
@@ -149,8 +151,8 @@ test('closed ERP MF date wins over current MF and generic Stock dates', () => {
     item_no: 'ITEM-A', prod_order_no: 'MF-CLOSED', create_date: '2026-11-17T00:00:00.000Z', __mfClosed: true,
   }]);
 
-  assert.equal(result.sample.productionDate, '2026-11-17');
-  assert.equal(result.mfCandidates[0].productionDate, '2026-11-17');
+  assert.equal(result.sample.productionDate, '2026-11-16');
+  assert.equal(result.mfCandidates[0].productionDate, '2026-11-16');
 });
 
 test('legacy Lab matching handles reversed substances and historical spelling', () => {
@@ -477,6 +479,28 @@ test('density history selects the matching batch family nearest the shipment dat
   });
 });
 
+test('density history identifies an ERP batch by product when the legacy batch has no family', () => {
+  const result = findBestDensityBatch([
+    { 'Sample name': 'Emamectin benzoate 2% ME B. 20261106', 'Date & time': '11/13/2026 12:48 PM' },
+    { 'Sample name': 'Emamectin benzoate 2.0% ME B.20261201', 'Date & time': '12/12/2026 10:44 AM' },
+    { 'Sample name': 'Unrelated product B.999', 'Date & time': '11/18/2026 10:00 AM' },
+  ], {
+    sampleSnapshots: [{ commonName: 'EMAMECTIN BENZOATE 2.0% W/V ME' }],
+    externalCoaRequest: { shipmentDate: '2026-11-19T00:00:00.000Z' },
+  }, '20260430');
+
+  assert.equal(result.batchNo, '20261106');
+  assert.equal(result.productionDate, '2026-11-13');
+});
+
+test('production lookup uses the latest Density reading of the selected Batch', () => {
+  assert.equal(latestDensityProductionDate([
+    { 'Sample name': 'Product B. 20261106', 'Date & time': '11/13/2026 12:48 PM' },
+    { 'Sample name': 'Product B.20261106-P1', 'Date & time': '12/12/2026 9:12 AM' },
+    { 'Sample name': 'Product B.OTHER', 'Date & time': '12/15/2026 9:12 AM' },
+  ], '20261106'), '2026-12-12');
+});
+
 test('ERP Lot Description supplies the batch and its trailing date', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [10000],
@@ -562,7 +586,7 @@ test('request Batch keeps its matching request production date instead of an unr
   assert.equal(result.sample.productionDate, '2026-06-16');
 });
 
-test('finds production Batch when ERP and petition common-name punctuation differs', () => {
+test('does not take a production Batch from a different Item No even when the formula matches', () => {
   const match = findBestRequestItem([{
     _id: 'petition-format', updatedAt: '2026-11-24',
     items: [{
@@ -575,8 +599,7 @@ test('finds production Batch when ERP and petition common-name punctuation diffe
     sampleSnapshots: [{ commonName: 'CYMOXANIL + MANCOZEB 8% + 64% WP', sampleName: 'ไซโนลิน' }],
   });
 
-  assert.equal(match.item.batchNo, '26S-CMX64-091');
-  assert.equal(match.item.productionDate, '2026-11-24');
+  assert.equal(match, null);
 });
 
 test('label withdrawal production date overrides the ERP MF create date', () => {
@@ -704,7 +727,7 @@ test('ERP COA request keeps the requested Batch date instead of inventory regist
   assert.equal(result.sample.productionDate, '2026-11-26');
 });
 
-test('finished-good COA request can use the matching bulk production batch and date by common name', () => {
+test('finished-good COA request does not use a bulk-item Batch by common name', () => {
   const source = {
     sampleSnapshots: [{ sampleName: 'กะรัต 35', commonName: 'CYPERMETHRIN 35% W/V EC' }],
     externalCoaRequest: {
@@ -722,16 +745,7 @@ test('finished-good COA request can use the matching bulk production batch and d
       productionDate: '2026-11-04',
     }],
   }], source);
-  const result = sampleFromSources(source, [{
-    item_no: 'F-KRT35-200',
-    loca_code: 'DAMAGE',
-    lot_no: 'FG250721-012',
-    registering_date: '2026-02-10',
-  }], [], requestMatch.item);
-
-  assert.equal(requestMatch.item.batchNo, '074-079');
-  assert.equal(result.sample.batchNo, '074-079');
-  assert.equal(result.sample.productionDate, '2026-11-04');
+  assert.equal(requestMatch, null);
 });
 
 test('finished-good production date uses the nearest closed MF before Stock registration', () => {
@@ -756,7 +770,7 @@ test('finished-good production date uses the nearest closed MF before Stock regi
   assert.equal(result.sample.productionDate, '2026-11-16');
 });
 
-test('label withdrawal date overrides an RM stock lot date for a finished-good COA', () => {
+test('finished-good COA does not use a raw-material label withdrawal by common name', () => {
   const source = {
     sampleSnapshots: [{ sampleName: 'โบรมาดิโอการ์ด - อ.ย.', commonName: 'BROMADIOLONE 0.005% W/W (PUBLIC HEALTH)' }],
     externalCoaRequest: { itemNo: 'FPH-BROMD-1X20', shipmentDate: '2026-11-05' },
@@ -771,15 +785,7 @@ test('label withdrawal date overrides an RM stock lot date for a finished-good C
       productionDate: '2026-11-05',
     }],
   }], source);
-  const result = sampleFromSources(source, [{
-    item_no: 'RSPH-BML0_005-RD',
-    lot_no: 'RM261106-001',
-    registering_date: '2026-11-05',
-    stock_qty_base: 921,
-  }], [], requestMatch.item);
-
-  assert.equal(result.sample.batchNo, '26S-BRM0.005-GMP(R)-240');
-  assert.equal(result.sample.productionDate, '2026-11-05');
+  assert.equal(requestMatch, null);
 });
 
 test('batch matching ranks the exact number first and nearby numbers above unrelated batches', () => {
@@ -862,6 +868,15 @@ test('uses the ERP MF production date without mistaking its order number for Bat
   assert.equal(result.sample.productionDate, '2026-05-18');
   assert.equal(result.mfCandidates.length, 1);
   assert.equal(result.mfCandidates[0].batchNo, '');
+});
+
+test('density Batch reads production day from the matching closed MF position', () => {
+  const productionDate = productionDateForDensityBatch([{
+    __mfClosed: true, item_no: 'F-THDMR-1000X12', prod_order_no: 'MF26120240',
+    create_date: '2026-12-16T00:00:00.000Z',
+  }], 'F-THDMR-1000X12', '2026-12-12');
+
+  assert.equal(productionDate, '2026-12-15');
 });
 
 test('uses the nearest ERP MF production date even when it is just after shipment', () => {

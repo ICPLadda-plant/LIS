@@ -127,9 +127,9 @@ function replaceDemoResult(rows: CoaDocument["resultSnapshots"], testItem: strin
 function makeBromadioloneDemoCoa(status: CoaDocument["status"] = "requested"): CoaDocument {
   return {
     _id: BROMADIOLONE_DEMO_COA_ID,
-    coaNo: status === "requested" ? null : BROMADIOLONE_DEMO_COA_NO,
+    coaNo: status === "approved" ? BROMADIOLONE_DEMO_COA_NO : null,
     coaYear: 2026,
-    sequence: status === "requested" ? undefined : BROMADIOLONE_DEMO_SEQUENCE,
+    sequence: status === "approved" ? BROMADIOLONE_DEMO_SEQUENCE : undefined,
     revision: 0,
     status,
     petitionId: "demo-petition-bromadiolone-0005",
@@ -696,7 +696,9 @@ export default function CoaCenterPage() {
     onSuccess: (_data, id) => {
       void invalidateCoaDocuments();
       setPreviewDoc((current) => (current?._id === id ? null : current));
+      toast.success("อนุมัติ COA แล้ว");
     },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "อนุมัติ COA ไม่สำเร็จ"),
   });
   const reject = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => api.rejectCoaDocument(id, { reason, _user: actor }),
@@ -705,7 +707,9 @@ export default function CoaCenterPage() {
       setPreviewDoc((current) => (current?._id === variables.id ? null : current));
       setRejectDoc(null);
       setRejectReason("");
+      toast.success("ส่ง COA กลับให้แก้ไขแล้ว");
     },
+    onError: (error) => toast.error(error instanceof Error ? error.message : "ไม่อนุมัติ COA ไม่สำเร็จ"),
   });
   const deleteCoa = useMutation({
     mutationFn: (id: string) => api.deleteCoaDocument(id, { _user: actor }),
@@ -749,8 +753,8 @@ export default function CoaCenterPage() {
     if (isDemoCoaDocument(doc)) {
       setDemoCoa({
         ...doc,
-        coaNo: doc.coaNo || BROMADIOLONE_DEMO_COA_NO,
-        sequence: doc.sequence || BROMADIOLONE_DEMO_SEQUENCE,
+        coaNo: null,
+        sequence: undefined,
         status: "draft",
         updatedBy: actor,
         updatedAt: new Date().toISOString(),
