@@ -320,7 +320,8 @@ export default function LabResultSummary() {
       return false;
     }
   };
-  const saveGap = (sortKey: number, field: GapField, value: string) => putValues(sortKey, { ...gapValues?.get(sortKey), [field]: value });
+  const setDraft = (sortKey: number, field: GapField, value: string) =>
+    setDrafts((all) => ({ ...all, [sortKey]: { ...all[sortKey], [field]: value } }));
   const dropDraft = (sortKey: number) => setDrafts(({ [sortKey]: _, ...rest }) => rest);
   const saveDraft = async (sortKey: number) => {
     if (drafts[sortKey] && await putValues(sortKey, { ...gapValues?.get(sortKey), ...drafts[sortKey] })) { dropDraft(sortKey); toast.success("บันทึกแล้ว"); }
@@ -363,13 +364,15 @@ export default function LabResultSummary() {
   }, [rows, petitions, commonNames]);
 
   const gapEditors = (row: SummaryRow): Partial<Record<CellKey, ReactNode>> => {
-    const v = gapValues?.get(row.sortKey) ?? {};
+    // แถวว่าง: แก้ค่าเข้า draft แล้วกดบันทึกท้ายแถว (เหมือนแถวจริง)
+    const v: GapValues = { ...gapValues?.get(row.sortKey), ...drafts[row.sortKey] };
+    const saveGap = (_: number, field: GapField, value: string) => setDraft(row.sortKey, field, value);
     const combo = (field: GapField, placeholder: string, options: string[]) =>
       <GapCombo value={v[field]} options={options} placeholder={placeholder} onChange={(val) => saveGap(row.sortKey, field, val)} />;
     const text = (field: GapField, placeholder: string, label = placeholder) =>
-      <Input key={v[field] ?? ""} defaultValue={v[field] ?? ""} placeholder={placeholder} aria-label={label} className="h-8 w-full min-w-0 px-1.5 text-xs"
-        onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v[field] ?? "")) saveGap(row.sortKey, field, val); }}
-        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
+      <Input value={v[field] ?? ""} placeholder={placeholder} aria-label={label} className="h-8 w-full min-w-0 px-1.5 text-xs"
+        onChange={(e) => setDraft(row.sortKey, field, e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter") saveDraft(row.sortKey); }} />;
     // เก็บเป็น dd/mm/พ.ศ. ให้ตรงกับแถวจริง; input type=date ใช้ yyyy-mm-dd (ค.ศ.)
     const date = (field: GapField, label: string) => {
       const [d, m, y] = (v[field] ?? "").split("/");
@@ -420,7 +423,7 @@ export default function LabResultSummary() {
     };
     for (const k of Object.keys(d) as CellKey[]) {
       out[k] = <Input autoFocus value={d[k]} aria-label={k} className="h-8 w-full min-w-0 px-1.5 text-xs"
-        onChange={(e) => setDrafts((all) => ({ ...all, [row.sortKey]: { ...all[row.sortKey], [k]: e.target.value } }))}
+        onChange={(e) => setDraft(row.sortKey, k, e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") saveDraft(row.sortKey); if (e.key === "Escape") dropDraft(row.sortKey); }} />;
     }
     return out;
@@ -445,7 +448,8 @@ export default function LabResultSummary() {
                   <SummaryCells row={row} className="break-words px-1.5 py-2" center="whitespace-nowrap text-center"
                     edit={row.petitionId ? draftEditors(row) : gapEditors(row)} onEdit={row.petitionId ? (k) => startEdit(row, k) : undefined} />
                   <td className="px-1 py-1.5 text-center">
-                    {drafts[row.sortKey] && <Button type="button" size="sm" className="h-8 px-1.5 text-xs" onClick={() => saveDraft(row.sortKey)}>บันทึก</Button>}
+                    {(drafts[row.sortKey] || !row.petitionId) &&
+                      <Button type="button" size="sm" className="h-8 px-1.5 text-xs" disabled={!drafts[row.sortKey]} onClick={() => saveDraft(row.sortKey)}>บันทึก</Button>}
                   </td>
                 </tr>
               ))}
