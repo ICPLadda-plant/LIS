@@ -2,7 +2,7 @@ const express = require('express');
 const LabSummaryGap = require('../models/LabSummaryGap');
 
 const router = express.Router();
-const FIELDS = ['sampleNo', 'receivedDate', 'sampleName', 'productionDate', 'batchNo', 'aiMain', 'aiSub', 'density', 'slipNo', 'analyzedDate', 'analyst', 'manufacturer', 'seller'];
+const FIELDS = ['sampleNo', 'receivedDate', 'receivedTime', 'sampleName', 'productionDate', 'batchNo', 'aiMain', 'aiSub', 'density', 'slipNo', 'analyzedDate', 'analyst', 'note', 'manufacturer', 'seller'];
 
 router.get('/', async (_req, res) => {
   try {
