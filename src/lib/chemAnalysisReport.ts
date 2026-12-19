@@ -7,6 +7,7 @@ import { mediaUrlsFromText } from "@/lib/mediaUrls";
 import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
 import { isSgValueKey } from "@/lib/densitySync";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
+import { slipConclusionNote } from "@/lib/slipSetState";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
@@ -215,7 +216,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     });
     const chunkApprovals = chunk.flatMap(({ item }) => approvalsFor(petition, item.seq));
     const qcHead = latest(chunkApprovals.filter((entry) => entry.side === "qc")) ?? latest(chunkApprovals);
-    const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
+    // หมายเหตุสรุปผลรายชุดใบนำส่ง — ไม่ให้หมายเหตุของ batch อื่นโผล่
+    const remarks = unique([...chunk.map(({ item }) => slipConclusionNote(petition, sampleLabelGroupKey(item))), ...chunkApprovals.map((entry) => entry.note)]);
     const sentAt = sheetSentAt(petition, chunk.map(({ item }) => item));
 
     sheets.push({

@@ -76,10 +76,10 @@ function assigneeCondition(raw) {
 function selfAssigneeCondition(user) {
   const or = [];
   const employeeId = String(user?.employeeId || '').trim();
-  if (employeeId) or.push({ 'assignedTo.employeeId': employeeId }, { 'substanceAssignments.employeeId': employeeId });
+  if (employeeId) or.push({ 'assignedTo.employeeId': employeeId }, { 'substanceAssignments.employeeId': employeeId }, { 'slipStates.assignee.employeeId': employeeId });
   const name = String(user?.name || '').trim();
   const names = name ? [name, ...(name === 'Dev Lab Analyze' ? ['Dev Lab Analyst'] : [])] : [];
-  names.forEach((n) => or.push({ 'assignedTo.name': n }, { 'substanceAssignments.name': n }));
+  names.forEach((n) => or.push({ 'assignedTo.name': n }, { 'substanceAssignments.name': n }, { 'slipStates.assignee.name': n }));
   return or.length ? { $or: or } : { _id: { $exists: false } };
 }
 
@@ -269,7 +269,7 @@ const SYSTEM_MANAGED_CREATE_FIELDS = [
   'qcCompletedAt', 'qcCompletedBy', 'qcCompletedSlips', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy', 'labApprovedAbnormal',
   'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount',
   'completedAt', 'approvedAt', 'rejectedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy',
-  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'finalResultSets', 'reviewHistory',
+  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'finalResultSets', 'slipStates', 'reviewHistory',
   'currentPhase', 'phase2UnlockedAt', 'phase2TriggeredBy', 'deletedAt', 'deletedBy', 'cancellation', '_id', '__v',
 ];
 
@@ -366,9 +366,11 @@ router.get('/', async (req, res) => {
     const assigneeConditions = [];
     if (assignedToEmployeeId) assigneeConditions.push({ 'assignedTo.employeeId': assignedToEmployeeId });
     if (assignedToEmployeeId) assigneeConditions.push({ 'substanceAssignments.employeeId': assignedToEmployeeId });
+    if (assignedToEmployeeId) assigneeConditions.push({ 'slipStates.assignee.employeeId': assignedToEmployeeId });
     assignedToNames.forEach((name) => {
       assigneeConditions.push({ 'assignedTo.name': name });
       assigneeConditions.push({ 'substanceAssignments.name': name });
+      assigneeConditions.push({ 'slipStates.assignee.name': name });
     });
     if (assigneeConditions.length > 1) {
       andConditions.push({
@@ -2873,7 +2875,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'finalResultSets', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'finalResultSets', 'slipStates', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;

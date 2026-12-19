@@ -78,6 +78,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { DEV_MODE, synthesizeDevAssignees } from '@/config/dev';
 import { isAssignedTo } from '@/lib/assignment';
 import { groupsForEmployee, isInAssignPool, isLabWorkPendingOnAssignBoard, petitionAssigneeIds, unassignedGroups } from '@/lib/substanceAssignment';
+import { slipSetsAwaitingAssign } from '@/lib/slipSetState';
 import { Checkbox } from '@/components/ui/checkbox';
 import { type MethodDoc } from '@/lib/methodRegistry';
 import { petitionDepartmentLabel } from '@/lib/petitionDepartment';
@@ -308,7 +309,11 @@ export default function PetitionAssignPage() {
         isVisibleInAssignQueue(petition)
         // เจ้าหน้าที่กดเริ่มงาน/บันทึกผลแล้ว ไม่ต้องอยู่บนบอร์ด assign (ยกเว้น re-check ที่ต้องเปลี่ยนผู้รับงานได้)
         // ใบนำส่งของวันส่งใหม่ที่ยังไม่มีผู้รับ ต้องอยู่บนบอร์ดแม้ผู้รับของวันก่อนเริ่มงานแล้ว
-        && (isLabRecheckPending(petition) || isLabWorkPendingOnAssignBoard(petition, buildSubstanceGroups(petition, commonNameToSlots, { labOnly: true })))
+        && (isLabRecheckPending(petition)
+          || isLabWorkPendingOnAssignBoard(petition, buildSubstanceGroups(petition, commonNameToSlots, { labOnly: true }))
+          // ชุดใบนำส่งที่ยังไม่มีผู้รับของชุด หรือผู้รับรายชุดยังไม่เริ่มงาน
+          || slipSetsAwaitingAssign(petition).length > 0
+          || (petition.slipStates ?? []).some((e) => e.assignee && !e.assignee.acceptedAt))
         // งานรอมอบหมาย: แสดงเฉพาะใบที่วันที่ส่ง <= วันนี้ (ใบที่มอบหมายแล้วยังอยู่ในคอลัมน์ผู้รับงาน)
         && (Boolean(petition.assignedTo) || isSendDateReached(petition, tomorrow))
         && hasAssignableLabParameter(petition, labParameters, groupMembership),
@@ -385,7 +390,9 @@ export default function PetitionAssignPage() {
       toast.error('กรุณาเลือกเจ้าหน้าที่');
       return false;
     }
-    if (!claim && !groupKeys?.length && petition.assignedTo?.employeeId === employee.employeeId && !petition.substanceAssignments?.length) return true;
+    // งานพ่วง: ชุดใบนำส่งที่มาหลังผู้รับเดิมเริ่มงาน — มอบหมายเฉพาะชุดนั้น
+    const slipKey = !claim && !groupKeys?.length ? slipSetsAwaitingAssign(petition)[0]?.key : undefined;
+    if (slipKey === undefined && !claim && !groupKeys?.length && petition.assignedTo?.employeeId === employee.employeeId && !petition.substanceAssignments?.length) return true;
 
     setSavingId(petition._id);
     try {
@@ -398,6 +405,7 @@ export default function PetitionAssignPage() {
           name: employee.name,
           department: employee.department,
           position: employee.position,
+          ...(slipKey !== undefined ? { slipKey } : {}),
           // มอบหมายเฉพาะสารที่เลือก (ไม่ส่ง = ทั้งใบ)
           ...(groupKeys?.length
             ? { groupKeys, allGroupKeys: (groupsByPetition.get(petition._id) ?? []).map((g) => g.groupKey) }

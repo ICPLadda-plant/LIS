@@ -61,6 +61,7 @@ import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
 import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
 import { buildSubstanceGroups } from '@/lib/labSubstanceGroups';
 import { itemAssignees } from '@/lib/substanceAssignment';
+import { slipSetsToStart } from '@/lib/slipSetState';
 import { matchesPerson, mergePersonOptions, personOptions } from '@/lib/personFilter';
 
 import { displayDrugName } from '@/lib/drugDisplayName';
@@ -248,7 +249,8 @@ export default function LabTestingPage() {
     if (acceptingId) return;
     setAcceptingId(p._id);
     try {
-      await api.post<Petition>(`/petitions/${p._id}/accept`, { employeeId: user?.employeeId, machines });
+      const slipKey = slipSetsToStart(p, user)[0];
+      await api.post<Petition>(`/petitions/${p._id}/accept`, { employeeId: user?.employeeId, machines, ...(slipKey !== undefined ? { slipKey } : {}) });
       toast.success(`เริ่มงาน ${p.petitionNo} แล้ว`);
       setStartTarget(null);
       refresh();
