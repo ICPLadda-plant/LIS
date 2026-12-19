@@ -549,13 +549,12 @@ export function buildTimelineDetailModel(input: TimelineDetailInput, now = new D
   const selectedLabSlip = (input.petition.labCompletedSlips ?? []).find((entry) => entry.itemSeqs?.some((seq) => selectedSeqs.has(seq)));
   const selectedAssignment = (input.petition.substanceAssignments ?? []).find((entry) =>
     [...selectedGroupKeys].some((key) => entry.groupKey === key || entry.groupKey.includes(`##${key}`)));
-  const selectedSlipAssignee = (input.petition.slipStates ?? []).find((entry) => selectedGroupKeys.has(entry.key))?.assignee;
   const scoped: ScopedTimeline | undefined = input.track && hasGroupedLabels ? {
     sentAt: firstValidDate(...(input.petition.labelDeliveries ?? [])
       .filter((entry) => selectedGroupKeys.has(entry.key)).map((entry) => entry.sentAt)),
     receivedAt: firstValidDate(...(input.petition.labelReceipts ?? [])
       .filter((entry) => entry.side === input.track && selectedGroupKeys.has(entry.key)).map((entry) => entry.receivedAt)),
-    assignedAt: input.track === "lab" ? selectedSlipAssignee?.assignedAt ?? selectedAssignment?.assignedAt ?? null : null,
+    assignedAt: input.track === "lab" ? selectedAssignment?.assignedAt ?? null : null,
     qcCompletedAt: selectedQcSlip?.completedAt ?? null,
     labCompletedAt: selectedLabSlip?.completedAt ?? null,
     labApprovedAt: selectedLabSlip?.approvedAt ?? null,

@@ -24,8 +24,6 @@ const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUse
 const { normalizeRoles } = require('../lib/roles');
 const { isLabHeadTester, annotateLabHeadTesters, labApproverGateError, LAB_APPROVER_ROLE } = require('../lib/labApprover');
 const { serializePetitionWrite } = require('../lib/petitionWriteQueue');
-const { approvalSlipSets } = require('../lib/approvalSlipSets');
-const { ensureSlipEntry } = require('../lib/slipSetState');
 const { pendingAdditionalSamples, additionalSampleCompletionError } = require('../lib/additionalSamples');
 router.use(additionalSamplesRouter);
 const { normalizeAnalysisName, canonicalAnalysisName } = require('../lib/analysisName');
@@ -76,10 +74,10 @@ function assigneeCondition(raw) {
 function selfAssigneeCondition(user) {
   const or = [];
   const employeeId = String(user?.employeeId || '').trim();
-  if (employeeId) or.push({ 'assignedTo.employeeId': employeeId }, { 'substanceAssignments.employeeId': employeeId }, { 'slipStates.assignee.employeeId': employeeId });
+  if (employeeId) or.push({ 'assignedTo.employeeId': employeeId }, { 'substanceAssignments.employeeId': employeeId });
   const name = String(user?.name || '').trim();
   const names = name ? [name, ...(name === 'Dev Lab Analyze' ? ['Dev Lab Analyst'] : [])] : [];
-  names.forEach((n) => or.push({ 'assignedTo.name': n }, { 'substanceAssignments.name': n }, { 'slipStates.assignee.name': n }));
+  names.forEach((n) => or.push({ 'assignedTo.name': n }, { 'substanceAssignments.name': n }));
   return or.length ? { $or: or } : { _id: { $exists: false } };
 }
 
@@ -269,7 +267,7 @@ const SYSTEM_MANAGED_CREATE_FIELDS = [
   'qcCompletedAt', 'qcCompletedBy', 'qcCompletedSlips', 'labCompletedAt', 'labCompletedBy', 'labCompletedSlips', 'labApprovedAt', 'labApprovedBy', 'labApprovedAbnormal',
   'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount',
   'completedAt', 'approvedAt', 'rejectedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy',
-  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'finalResultSets', 'slipStates', 'reviewHistory',
+  'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'itemApprovals', 'finalResultSets', 'reviewHistory',
   'currentPhase', 'phase2UnlockedAt', 'phase2TriggeredBy', 'deletedAt', 'deletedBy', 'cancellation', '_id', '__v',
 ];
 
@@ -366,11 +364,9 @@ router.get('/', async (req, res) => {
     const assigneeConditions = [];
     if (assignedToEmployeeId) assigneeConditions.push({ 'assignedTo.employeeId': assignedToEmployeeId });
     if (assignedToEmployeeId) assigneeConditions.push({ 'substanceAssignments.employeeId': assignedToEmployeeId });
-    if (assignedToEmployeeId) assigneeConditions.push({ 'slipStates.assignee.employeeId': assignedToEmployeeId });
     assignedToNames.forEach((name) => {
       assigneeConditions.push({ 'assignedTo.name': name });
       assigneeConditions.push({ 'substanceAssignments.name': name });
-      assigneeConditions.push({ 'slipStates.assignee.name': name });
     });
     if (assigneeConditions.length > 1) {
       andConditions.push({
@@ -1312,13 +1308,6 @@ router.post('/:id/lab-slip-approve', serializePetitionWrite(async (req, res) => 
       slipAssignmentEntries(doc, slipItems, slip).forEach((a) => { a.completedAt = undefined; a.completedBy = undefined; });
       doc.markModified('substanceAssignments');
       doc.markModified('labCompletedSlips');
-      // บันทึก Re-check ลงชุดใบนำส่ง (batch+part) ของใบนี้ — ผู้รับงานเดิมของชุดแก้ต่อ
-      const seqs = new Set((entry.itemSeqs || []).map(Number));
-      const set = approvalSlipSets(doc).find((s) => s.key && s.itemSeqs.some((q) => seqs.has(Number(q))));
-      if (set) {
-        Object.assign(ensureSlipEntry(doc, set.key), { recheckRequestedAt: now, recheckRequestedBy: actor, recheckReason: note });
-        doc.markModified('slipStates');
-      }
       doc.reviewHistory.push({ action: 'lab-recheck', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${slip}: ${note}` });
       await doc.save();
       logAudit(doc, {
@@ -1608,13 +1597,6 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     doc.labRecheckRequestedBy = actor;
     doc.labRecheckReason = reason;
     doc.labRecheckCount = round;
-    // ผลถูกล้างทั้งใบ → ทุกชุดใบนำส่งต้องกลับคิว (ไม่งั้นผู้รับรายชุดค้างบน Board); ระบุ slipKey = บันทึกเฉพาะชุดนั้น
-    const recheckKeys = approvalSlipSets(doc).map((s) => s.key).filter(Boolean)
-      .filter((k) => typeof req.body?.slipKey !== 'string' || k === req.body.slipKey);
-    for (const k of recheckKeys) {
-      Object.assign(ensureSlipEntry(doc, k), { recheckRequestedAt: now, recheckRequestedBy: actor, recheckReason: reason, assignee: undefined });
-    }
-    if (recheckKeys.length) doc.markModified('slipStates');
     clearSideApprovals(doc, 'lab');
     refreshLabExpected(doc);
     doc.status = 'pendingReview';
@@ -1658,10 +1640,6 @@ router.post('/:id/lab-reject', serializePetitionWrite(async (req, res) => {
     doc.labApprovedAt = null;
     doc.labApprovedBy = undefined;
     doc.labReturnNote = note;
-    if (typeof req.body?.slipKey === 'string' && approvalSlipSets(doc).some((s) => s.key === req.body.slipKey)) {
-      ensureSlipEntry(doc, req.body.slipKey).labReturnNote = note;
-      doc.markModified('slipStates');
-    }
     clearSideApprovals(doc, 'lab');
     doc.reviewHistory.push({ action: 'lab-reject', reviewedBy: actor, reviewedAt: new Date(), note });
     await doc.save();
@@ -2524,19 +2502,6 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
     if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
-    // มอบหมายรายชุดใบนำส่ง (งานพ่วง): เขียนเฉพาะชุดนั้น ไม่แตะผู้รับหลักเดิม
-    const slipKey = typeof req.body?.slipKey === 'string' ? req.body.slipKey : null;
-    if (slipKey !== null) {
-      if (!approvalSlipSets(doc).some((s) => s.key === slipKey)) return badRequest(res, 'ไม่พบชุดใบนำส่งนี้');
-      const entry = ensureSlipEntry(doc, slipKey);
-      if (entry.assignee?.acceptedAt && entry.assignee.employeeId !== String(employeeId).trim()) {
-        return res.status(409).json({ error: { message: `${entry.assignee.name} เริ่มงานชุดนี้แล้ว`, code: 'ASSIGNMENT_STARTED' } });
-      }
-      entry.assignee = { employeeId: String(employeeId).trim(), name: String(name).trim(), department, position, assignedAt: new Date(), assignedBy: user.name || user.email };
-      doc.markModified('slipStates');
-      await doc.save();
-      return res.json(doc);
-    }
     // Re-check จริง = สั่งผ่าน /lab-recheck (นับรอบ labRecheckCount) — เหมือน recheckAssignmentContext
     const recheck = isLabRecheckOpenForReassign(doc);
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
@@ -2609,13 +2574,6 @@ router.patch('/:id/reassign', serializePetitionWrite(async (req, res) => {
       force: true,
       note: `เปลี่ยนผู้รับงานเป็น ${String(name).trim()} (${groupKeys.length} รายการ)`,
     });
-    // ชุดที่มีผู้รับรายชุด (งานพ่วง): เปลี่ยนที่ชุดนั้นด้วย ไม่งั้นยังแสดงคนเดิม — คนใหม่ต้องกดเริ่มงานเอง
-    const slipEntry = typeof req.body?.slipKey === 'string' ? (doc.slipStates || []).find((e) => e.key === req.body.slipKey) : null;
-    if (slipEntry?.assignee) {
-      slipEntry.assignee = { employeeId, name: String(name).trim(), department, position, assignedAt: new Date(), assignedBy: user.name || user.email };
-      doc.markModified('slipStates');
-      await doc.save();
-    }
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });
@@ -2631,18 +2589,6 @@ router.delete('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่ยกเลิกการมอบหมายได้' } });
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
-    // ยกเลิกผู้รับรายชุดใบนำส่ง (งานพ่วง) — ไม่แตะผู้รับหลัก
-    if (typeof req.query.slipKey === 'string') {
-      const entry = (doc.slipStates || []).find((e) => e.key === req.query.slipKey);
-      if (!entry?.assignee) return res.json(doc);
-      if (entry.assignee.acceptedAt) {
-        return res.status(409).json({ error: { message: `${entry.assignee.name} เริ่มงานชุดนี้แล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
-      }
-      entry.assignee = undefined;
-      doc.markModified('slipStates');
-      await doc.save();
-      return res.json(doc);
-    }
     const assignee = doc.assignedTo;
     if (!assignee?.employeeId) return res.json(doc);
     if (doc.labCompletedAt) {
@@ -2781,16 +2727,6 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
     }
     const name = user.name || user.email;
     const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
-    const slipKey = typeof req.body?.slipKey === 'string' ? req.body.slipKey : null;
-    const slipOwn = slipKey !== null ? (doc.slipStates || []).find((e) => e.key === slipKey)?.assignee : null;
-    if (slipOwn?.name) {
-      // เริ่มงานรายชุด: เฉพาะผู้รับของชุดหรือหัวหน้า
-      if (slipOwn.employeeId !== employeeId && slipOwn.name !== name && !isLabAssignHead(user)) {
-        return res.status(403).json({ error: { message: `ชุดนี้มอบหมายให้ ${slipOwn.name}` } });
-      }
-      if (!slipOwn.acceptedAt) { slipOwn.acceptedAt = new Date(); slipOwn.acceptedBy = name; doc.markModified('slipStates'); await doc.save(); }
-      return res.json(doc);
-    }
     const isAssignee = isPetitionAssignee(doc, employeeId, name);
     if (!isAssignee && !isLabAssignHead(user) && !(doc.adminOnly && isAdminUser)) {
       return res.status(403).json({ error: { message: `งานนี้มอบหมายให้ ${assignee.name}` } });
@@ -2912,7 +2848,7 @@ router.post('/:id/claim', serializePetitionWrite(async (req, res) => {
 router.patch('/:id', serializePetitionWrite(async (req, res) => {
   try {
     const updates = { ...req.body };
-    const managedFields = ['adminOnly', 'itemApprovals', 'finalResultSets', 'slipStates', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
+    const managedFields = ['adminOnly', 'itemApprovals', 'finalResultSets', 'additionalSampleRequests', 'assignedTo', 'assignedMachines', 'labExpected', 'qcCompletedAt', 'qcCompletedBy', 'labCompletedAt', 'labCompletedBy', 'labApprovedAt', 'labApprovedBy', 'labEditSession', 'labRecheckRequestedAt', 'labRecheckRequestedBy', 'labRecheckReason', 'labRecheckCount', 'completedAt', 'qcReceivedAt', 'qcReceivedBy', 'labReceivedAt', 'labReceivedBy', 'receivedAt', 'receivedBy', 'sampleSentAt', 'labelDeliveries', 'labelReceipts', 'substanceAssignments', 'labCompletedSlips', 'qcCompletedSlips', '__v'];
     if (Object.keys(updates).some(key => key.startsWith('$') || key.includes('.') || managedFields.includes(key))) return badRequest(res, 'ข้อมูลสถานะและรอบตัวอย่างต้องเปลี่ยนผ่านขั้นตอนที่กำหนด');
     let actor = updates.actor;
     delete updates.actor;

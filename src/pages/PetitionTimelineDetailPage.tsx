@@ -41,8 +41,6 @@ import { hasLabTrack, petitionStatusBadge } from "@/lib/statusBadge";
 import { serviceLabRequestFor } from "@/lib/serviceLabRequest";
 import { cn } from "@/lib/utils";
 import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from "@/lib/petitionSampler";
-import { approvalSlipSets } from "@/lib/approvalSlipSets";
-import { slipAssignee } from "@/lib/slipSetState";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 function timelinePercent(value: string | null, startAt: string, endAt: string): number | null {
@@ -492,10 +490,7 @@ export default function PetitionTimelineDetailPage() {
     .map((tab) => ({ ...tab, item: model.items.find((entry) => tab.seqs.includes(entry.seq)) }))
     .filter((tab): tab is typeof tab & { item: (typeof model.items)[number] } => Boolean(tab.item));
   const activeItem = model.items.find((item) => item.seq === selectedItemSeq) ?? null;
-  // ผู้รับงานของชุดใบนำส่งที่เลือก (งานพ่วงอาจเป็นคนละคนกับผู้รับหลัก)
-  const selectedSet = approvalSlipSets(petition).find((set) => selectedItemSeq != null && set.itemSeqs.includes(selectedItemSeq));
-  const selectedAssignee = selectedSet ? slipAssignee(petition, selectedSet) : petition.assignedTo;
-  const responsibleName = (selectedAssignee && !("carriedOver" in selectedAssignee && selectedAssignee.carriedOver) && selectedAssignee.name) || "ยังไม่มอบหมาย";
+  const responsibleName = petition.assignedTo?.name || "ยังไม่มอบหมาย";
   const timelineDays = model.timeline.days.length
     ? model.timeline.days
     : [{
