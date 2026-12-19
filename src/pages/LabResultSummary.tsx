@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CalendarIcon, Check, ChevronsUpDown, Printer } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -55,17 +55,8 @@ type SummaryRow = {
 // คอลัมน์ตามแบบฟอร์ม FM-QP-07-04-002 R02 (%AI แยก หลัก/รอง เป็น header 2 ชั้น)
 const FORM_CODE = "FM-QP-07-04-002-R02 (09/02/69)";
 
-/** แบ่ง index แถวเป็นหน้า ๆ ตามความสูงจริง ไม่ให้เกิน maxHeight (แถวเดียวที่สูงเกินหน้าได้หน้าของตัวเอง) */
-export function splitByHeight(heights: number[], maxHeight: number): number[][] {
-  const pages: number[][] = [[]];
-  let used = 0;
-  heights.forEach((h, i) => {
-    if (used + h > maxHeight && pages[pages.length - 1].length) { pages.push([]); used = 0; }
-    pages[pages.length - 1].push(i);
-    used += h;
-  });
-  return pages;
-}
+// ponytail: ตายตัวหน้าละ 13 ตัวอย่างตามที่ผู้ใช้กำหนด; ถ้าหมายเหตุยาวหลายบรรทัดจนล้น ค่อยลดจำนวนหรือกลับไปแบ่งตามความสูงจริง
+const ROWS_PER_PAGE = 13;
 
 const dash = (v?: string | null) => v?.trim() || "-";
 const noEmoji = (v?: string | null) => v?.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
@@ -163,23 +154,9 @@ function SummaryCells({ row, className = "", center = "", edit, onEdit }: { row:
 }
 
 function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
-  // render รอบแรกเป็นหน้าเดียวเพื่อวัดความสูงแถวจริง แล้วค่อยแบ่งหน้า A4
-  const [split, setSplit] = useState<{ rows: SummaryRow[]; pages: number[][] } | null>(null);
-  const ref = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    if (split?.rows === rows) return;
-    const page = ref.current?.querySelector<HTMLElement>(".lrs-page");
-    const table = page?.querySelector("table");
-    if (!page || !table) return;
-    const fixed = page.querySelector<HTMLElement>(".lrs-head")!.offsetHeight + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + table.tHead!.offsetHeight;
-    const heights = [...table.tBodies[0].rows].map((tr) => tr.offsetHeight);
-    const cs = getComputedStyle(page); // clientHeight รวม padding 10mm บน/ล่าง ต้องหักออก
-    const inner = page.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    setSplit({ rows, pages: splitByHeight(heights, inner - fixed - 8) });
-  }, [rows, split]);
-  const pages = split?.rows === rows ? split.pages.map((idx) => idx.map((i) => rows[i])) : [rows];
+  const pages = Array.from({ length: Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE)) }, (_, i) => rows.slice(i * ROWS_PER_PAGE, (i + 1) * ROWS_PER_PAGE));
   return (
-    <div ref={ref} className="lrs bg-white text-black">
+    <div className="lrs bg-white text-black">
       {pages.map((chunk, i) => (
         <section key={i} className="lrs-page">
           <div className="lrs-head">
@@ -193,7 +170,7 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
               {chunk.map((row) => <tr key={row.key}><SummaryCells row={row} center="c" /></tr>)}
             </tbody>
           </table>
-          <div className="lrs-foot"><span>{FORM_CODE}</span><span>P{i + 1}/{pages.length}</span></div>
+          <div className="lrs-foot"><span>{FORM_CODE}</span><span>P1/1</span></div>
         </section>
       ))}
     </div>
