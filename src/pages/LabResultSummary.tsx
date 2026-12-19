@@ -97,7 +97,7 @@ const SUMMARY_PRINT_CSS = `
 body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:12pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
-.lrs sub{font-size:8pt!important;}
+.lrs sub,.lrs sup{font-size:8pt!important;}
 .lrs-page{width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
 .lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
@@ -116,15 +116,16 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 const COL_WIDTHS = [850, 1050, 2100, 650, 1050, 1900, 850, 850, 950, 850, 1050, 1050, 2150];
 const COL_TOTAL = COL_WIDTHS.reduce((a, b) => a + b, 0);
 
-function SummaryTableHead({ className }: { className?: string }) {
+function SummaryTableHead({ className, children }: { className?: string; children?: ReactNode }) {
   const cell = (label: string) => <th key={label} rowSpan={2} scope="col" className={className}>{label}</th>;
   return (
     <thead>
       <tr>
         {["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อสาร", "เวลา", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
         <th colSpan={2} scope="colgroup" className={className}>%AI</th>
-        <th rowSpan={2} scope="col" className={className}>Density (T<sub>30 °C</sub>)</th>
+        <th rowSpan={2} scope="col" className={className}>Density (T<sub>30 °C</sub>)<br />g/cm<sup>3</sup></th>
         {["เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
+        {children}
       </tr>
       <tr><th scope="col" className={className}>หลัก</th><th scope="col" className={className}>รอง</th></tr>
     </thead>
@@ -138,23 +139,25 @@ const receiptTime = (iso?: string) => {
   return d && !isNaN(+d) ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "-";
 };
 
-function SummaryCells({ row, className = "", center = "", edit }: { row: SummaryRow; className?: string; center?: string; edit?: Partial<Record<CellKey, ReactNode>> }) {
+function SummaryCells({ row, className = "", center = "", edit, onEdit }: { row: SummaryRow; className?: string; center?: string; edit?: Partial<Record<CellKey, ReactNode>>; onEdit?: (k: CellKey) => void }) {
   const c = `${className} ${center}`;
+  const td = (k: CellKey, cls: string, view: ReactNode) =>
+    <td className={cls} onDoubleClick={onEdit && !edit?.[k] ? () => onEdit(k) : undefined}>{edit?.[k] ?? view}</td>;
   return (
     <>
-      <td className={c}>{edit?.sampleNo ?? row.sampleNo}</td>
-      <td className={`${c} nw`}>{edit?.receivedDate ?? row.receivedDate}</td>
-      <td className={className}>{edit?.sampleName ?? row.sampleName}</td>
-      <td className={`${c} nw`}>{edit?.receivedTime ?? row.receivedTime}</td>
-      <td className={`${c} nw`}>{edit?.productionDate ?? row.productionDate}</td>
-      <td className={className}>{edit?.batchNo ?? row.batchNo}</td>
-      <td className={c}>{edit?.aiMain ?? row.aiMain}</td>
-      <td className={c}>{edit?.aiSub ?? row.aiSub.map((v, i) => <div key={i}>{v}</div>)}</td>
-      <td className={c}>{edit?.density ?? row.density}</td>
-      <td className={c}>{edit?.slipNo ?? row.slipNo}</td>
-      <td className={`${c} nw`}>{edit?.analyzedDate ?? row.analyzedDate}</td>
-      <td className={className}>{edit?.analyst ?? row.analyst}</td>
-      <td className={`${className} note text-xs`}>{edit?.note ?? row.note}</td>
+      {td("sampleNo", c, row.sampleNo)}
+      {td("receivedDate", `${c} nw`, row.receivedDate)}
+      {td("sampleName", className, row.sampleName)}
+      {td("receivedTime", `${c} nw`, row.receivedTime)}
+      {td("productionDate", `${c} nw`, row.productionDate)}
+      {td("batchNo", className, row.batchNo)}
+      {td("aiMain", c, row.aiMain)}
+      {td("aiSub", c, row.aiSub.map((v, i) => <div key={i}>{v}</div>))}
+      {td("density", c, row.density)}
+      {td("slipNo", c, row.slipNo)}
+      {td("analyzedDate", `${c} nw`, row.analyzedDate)}
+      {td("analyst", className, row.analyst)}
+      {td("note", `${className} note text-xs`, row.note)}
     </>
   );
 }
@@ -237,6 +240,13 @@ const uniqSorted = (values: (string | undefined)[]) =>
   [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
 const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
 const gapNote = (v: GapValues) => [v.note, v.manufacturer && `ผู้ผลิต ${v.manufacturer}`, v.seller && `ผู้ขาย ${v.seller}`].filter(Boolean).join(" / ");
+// ค่าที่แก้เองทับค่าจากระบบ (แถวว่าง = ทับแถวเปล่า); ช่องที่ลบจนว่าง server ไม่เก็บ = กลับไปใช้ค่าจากระบบ
+// ponytail: แถวว่างที่ภายหลังมีคำร้องจริงมาเติมเลขนั้น ค่าที่กรอกไว้จะยังทับอยู่; ถ้าเป็นปัญหาค่อยแยกเก็บตามประเภทแถว
+const withValues = (row: SummaryRow, v: GapValues = {}): SummaryRow => ({
+  ...row, ...v,
+  aiSub: v.aiSub ? [v.aiSub] : row.aiSub,
+  note: v.note || v.manufacturer || v.seller ? gapNote(v) : row.note,
+});
 
 /** dropdown ค้นหาได้ + พิมพ์ค่าใหม่เองได้ สำหรับแถวเลขตัวอย่างที่ว่าง */
 function GapCombo({ value = "", options, placeholder, onChange }: { value?: string; options: string[]; placeholder: string; onChange: (v: string) => void }) {
@@ -297,16 +307,23 @@ export default function LabResultSummary() {
     queryKey: ["lab-summary-gaps"],
     queryFn: async () => new Map(((await api.get<{ sortKey: number; values: GapValues }[]>("/lab-summary-gaps")).data.data ?? []).map((g) => [g.sortKey, g.values ?? {}])),
   });
-  const saveGap = async (sortKey: number, field: GapField, value: string) => {
+  const [drafts, setDrafts] = useState<Record<number, GapValues>>({});
+  const putValues = async (sortKey: number, values: GapValues) => {
     const prev = gapValues;
-    const values = { ...prev?.get(sortKey), [field]: value };
     queryClient.setQueryData(["lab-summary-gaps"], new Map(prev).set(sortKey, values));
     try {
       await api.put(`/lab-summary-gaps/${sortKey}`, { values });
+      return true;
     } catch {
       queryClient.setQueryData(["lab-summary-gaps"], prev);
       toast.error("บันทึกข้อมูลไม่สำเร็จ");
+      return false;
     }
+  };
+  const saveGap = (sortKey: number, field: GapField, value: string) => putValues(sortKey, { ...gapValues?.get(sortKey), [field]: value });
+  const dropDraft = (sortKey: number) => setDrafts(({ [sortKey]: _, ...rest }) => rest);
+  const saveDraft = async (sortKey: number) => {
+    if (drafts[sortKey] && await putValues(sortKey, { ...gapValues?.get(sortKey), ...drafts[sortKey] })) { dropDraft(sortKey); toast.success("บันทึกแล้ว"); }
   };
 
   useEffect(() => {
@@ -329,12 +346,8 @@ export default function LabResultSummary() {
     results.forEach((r) => byPetition.set(r.petitionId, [...(byPetition.get(r.petitionId) ?? []), r]));
     return fillGaps(petitions
       .flatMap((p) => summaryRows(p, parameters, byPetition.get(p._id) ?? [], groupMembership))
-      .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, (k) => {
-        const v = gapValues?.get(k) ?? {};
-        return {
-          ...blankRow(k), ...v, sampleNo: gapSampleNo(k), aiSub: v.aiSub ? [v.aiSub] : [], note: gapNote(v),
-        };
-      });
+      .map((r) => withValues(r, gapValues?.get(r.sortKey)))
+      .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, (k) => withValues({ ...blankRow(k), sampleNo: gapSampleNo(k) }, gapValues?.get(k)));
   }, [petitions, parameters, results, groupMembership, gapValues]);
 
   // ตัวเลือก dropdown ของแถวว่าง: ค่าที่มีอยู่แล้วในตาราง, ชื่อสามัญจาก master items, ผู้ผลิต/ผู้ขายจากคำร้อง
@@ -394,7 +407,24 @@ export default function LabResultSummary() {
   };
 
   const busy = loading || !parameters || !results;
-  const colCount = COL_WIDTHS.length;
+  const colCount = COL_WIDTHS.length + 1;
+
+  // แถวจริง: ดับเบิลคลิกช่องเพื่อแก้ แล้วกดบันทึกท้ายแถว; เลขที่ตัวอย่างคลิกเพื่อเปิดผล Lab
+  const startEdit = (row: SummaryRow, k: CellKey) => setDrafts((d) => ({
+    ...d, [row.sortKey]: { ...d[row.sortKey], [k]: d[row.sortKey]?.[k] ?? (k === "aiSub" ? row.aiSub.join(" ") : row[k]) },
+  }));
+  const draftEditors = (row: SummaryRow): Partial<Record<CellKey, ReactNode>> => {
+    const d = drafts[row.sortKey] ?? {};
+    const out: Partial<Record<CellKey, ReactNode>> = {
+      sampleNo: <button type="button" className="text-primary hover:underline" onClick={() => navigate(`/lab-results/${row.petitionId}`)}>{row.sampleNo}</button>,
+    };
+    for (const k of Object.keys(d) as CellKey[]) {
+      out[k] = <Input autoFocus value={d[k]} aria-label={k} className="h-8 w-full min-w-0 px-1.5 text-xs"
+        onChange={(e) => setDrafts((all) => ({ ...all, [row.sortKey]: { ...all[row.sortKey], [k]: e.target.value } }))}
+        onKeyDown={(e) => { if (e.key === "Enter") saveDraft(row.sortKey); if (e.key === "Escape") dropDraft(row.sortKey); }} />;
+    }
+    return out;
+  };
   const th = "border-b border-border bg-muted px-1.5 py-2 text-center text-xs text-muted-foreground";
 
   return (
@@ -405,14 +435,18 @@ export default function LabResultSummary() {
         />
         <div className="overflow-x-auto rounded-lg border bg-card text-card-foreground shadow-sm">
           <table className="w-full table-fixed text-xs">
-            <colgroup>{COL_WIDTHS.map((w, j) => <col key={j} style={{ width: `${(w / COL_TOTAL) * 100}%` }} />)}</colgroup>
-            <SummaryTableHead className={th} />
+            <colgroup>{COL_WIDTHS.map((w, j) => <col key={j} style={{ width: `${(w / COL_TOTAL) * 94}%` }} />)}<col style={{ width: "6%" }} /></colgroup>
+            <SummaryTableHead className={th}><th rowSpan={2} scope="col" className={th}><span className="sr-only">บันทึก</span></th></SummaryTableHead>
             <tbody className="divide-y divide-border">
               {busy && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">กำลังโหลด…</td></tr>}
               {!busy && rows.length === 0 && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">ยังไม่มีตัวอย่างที่หัวหน้า Lab ออกผล</td></tr>}
               {!busy && rows.map((row) => (
-                <tr key={row.key} onClick={row.petitionId ? () => navigate(`/lab-results/${row.petitionId}`) : undefined} className={row.petitionId ? "cursor-pointer align-top hover:bg-accent" : "align-top"}>
-                  <SummaryCells row={row} className="break-words px-1.5 py-2" center="whitespace-nowrap text-center" edit={row.petitionId ? undefined : gapEditors(row)} />
+                <tr key={row.key} className="align-top hover:bg-accent">
+                  <SummaryCells row={row} className="break-words px-1.5 py-2" center="whitespace-nowrap text-center"
+                    edit={row.petitionId ? draftEditors(row) : gapEditors(row)} onEdit={row.petitionId ? (k) => startEdit(row, k) : undefined} />
+                  <td className="px-1 py-1.5 text-center">
+                    {drafts[row.sortKey] && <Button type="button" size="sm" className="h-8 px-1.5 text-xs" onClick={() => saveDraft(row.sortKey)}>บันทึก</Button>}
+                  </td>
                 </tr>
               ))}
             </tbody>
