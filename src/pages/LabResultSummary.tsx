@@ -98,7 +98,7 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:12pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
 .lrs sub,.lrs sup{font-size:8pt!important;}
-.lrs-page{width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
+.lrs-page{position:relative;width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
 .lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
 .lrs-head img{height:44px;}
@@ -110,7 +110,7 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
 .lrs td.note{font-size:10pt!important;}
-.lrs-foot{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;}
+.lrs-foot{position:absolute;left:10mm;right:10mm;bottom:3mm;display:flex;justify-content:space-between;}
 `;
 // สัดส่วนความกว้าง (อิงแบบฟอร์ม แล้วปรับให้วันที่/ชื่อผู้วิเคราะห์ไม่ล้น และหมายเหตุตัวเล็กใช้พื้นที่น้อยลง)
 const COL_WIDTHS = [850, 1050, 2100, 650, 1050, 1900, 850, 850, 950, 850, 1050, 1050, 2150];
@@ -164,36 +164,18 @@ function SummaryCells({ row, className = "", center = "", edit, onEdit }: { row:
 
 function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
   // render รอบแรกเป็นหน้าเดียวเพื่อวัดความสูงแถวจริง แล้วค่อยแบ่งหน้า A4
-  const [split, setSplit] = useState<{ rows: SummaryRow[]; pages: number[][]; heights: number[]; budget: number } | null>(null);
+  const [split, setSplit] = useState<{ rows: SummaryRow[]; pages: number[][] } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (split?.rows === rows) {
-      // ตรวจหลัง render จริง: ถ้าแถวท้ายหน้าใดล้นทับรหัสฟอร์ม ให้ลดพื้นที่ต่อหน้าตามส่วนที่ล้นแล้วแบ่งหน้าใหม่
-      let over = 0;
-      ref.current?.querySelectorAll<HTMLElement>(".lrs-page").forEach((sec, i) => {
-        if (split.pages[i]?.length < 2) return; // แถวเดียวที่สูงเกินหน้า แบ่งต่อไม่ได้
-        const scale = sec.getBoundingClientRect().height / sec.offsetHeight || 1; // preview ถูก scale ด้วย transform
-        const bottom = sec.querySelector("tbody")!.getBoundingClientRect().bottom;
-        over = Math.max(over, (bottom - sec.querySelector(".lrs-foot")!.getBoundingClientRect().top) / scale);
-      });
-      if (over > 2) { // ตารางที่ยืดเต็มหน้าแตะรหัสฟอร์มพอดี (เส้นขอบ ~1px) ไม่นับว่าล้น ไม่งั้นจะแบ่งจนเหลือหน้าละแถว
-        const budget = split.budget - over - 2;
-        setSplit({ ...split, budget, pages: splitByHeight(split.heights, budget) });
-      }
-      return;
-    }
+    if (split?.rows === rows) return;
     const page = ref.current?.querySelector<HTMLElement>(".lrs-page");
     const table = page?.querySelector("table");
     if (!page || !table) return;
-    // วัดจากตำแหน่งแถวจริง (offsetTop) เพราะ border-collapse ทำให้ผลรวม offsetHeight ของแถวน้อยกว่าความสูงตารางจริง แถวท้ายจึงล้นทับรหัสฟอร์ม
-    const head = page.querySelector<HTMLElement>(".lrs-head")!;
-    const tops = [...[...table.tBodies[0].rows].map((tr) => tr.offsetTop), table.offsetHeight];
-    const heights = tops.slice(1).map((t, i) => t - tops[i]);
-    const fixed = head.offsetHeight + parseFloat(getComputedStyle(head).marginBottom) + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + (tops[0] ?? 0);
+    const fixed = page.querySelector<HTMLElement>(".lrs-head")!.offsetHeight + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + table.tHead!.offsetHeight;
+    const heights = [...table.tBodies[0].rows].map((tr) => tr.offsetHeight);
     const cs = getComputedStyle(page); // clientHeight รวม padding 10mm บน/ล่าง ต้องหักออก
     const inner = page.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    const budget = inner - fixed - 4;
-    setSplit({ rows, heights, budget, pages: splitByHeight(heights, budget) });
+    setSplit({ rows, pages: splitByHeight(heights, inner - fixed - 8) });
   }, [rows, split]);
   const pages = split?.rows === rows ? split.pages.map((idx) => idx.map((i) => rows[i])) : [rows];
   return (
