@@ -55,8 +55,8 @@ type SummaryRow = {
 // คอลัมน์ตามแบบฟอร์ม FM-QP-07-04-002 R02 (%AI แยก หลัก/รอง เป็น header 2 ชั้น)
 const FORM_CODE = "FM-QP-07-04-002-R02 (09/02/69)";
 
-// ponytail: ตายตัวหน้าละ 13 ตัวอย่างตามที่ผู้ใช้กำหนด; ถ้าหมายเหตุยาวหลายบรรทัดจนล้น ค่อยลดจำนวนหรือกลับไปแบ่งตามความสูงจริง
-const ROWS_PER_PAGE = 13;
+// ponytail: ตายตัวหน้าละ 14 ตัวอย่างตามที่ผู้ใช้กำหนด; ถ้าหมายเหตุยาวหลายบรรทัดจนล้น ค่อยลดจำนวนหรือกลับไปแบ่งตามความสูงจริง
+const ROWS_PER_PAGE = 14;
 
 const dash = (v?: string | null) => v?.trim() || "-";
 const noEmoji = (v?: string | null) => v?.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
@@ -89,14 +89,13 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:10pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
 .lrs sub,.lrs sup{font-size:8pt!important;}
-.lrs-page{width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
+.lrs-page{width:297mm;height:210mm;padding:10mm 10mm 7mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
 .lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
 .lrs-head img{height:44px;}
 .lrs-title{flex:1;text-align:center;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs table{border-collapse:collapse;width:100%;table-layout:fixed;}
 .lrs th,.lrs td{border:1px solid #000;padding:2px 4px;vertical-align:middle;word-break:break-word;}
-.lrs-page:not(:last-child) table{flex:1;}
 .lrs th{text-align:center;vertical-align:middle;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
