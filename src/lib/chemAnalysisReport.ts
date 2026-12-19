@@ -7,6 +7,7 @@ import { mediaUrlsFromText } from "@/lib/mediaUrls";
 import { FORM_ENTRY_INDEX_KEY, formatSpecificGravity } from "@/lib/formSpecificGravity";
 import { isSgValueKey } from "@/lib/densitySync";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
+import { slipConclusionNote } from "@/lib/slipSetState";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 import { aiSubstancesForItem } from "@/lib/aiSubstanceFields";
@@ -16,7 +17,8 @@ import { productionItemNote } from "@/lib/samplePart";
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | undefined {
   const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
   const times = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key) && d.sentAt).map((d) => d.sentAt as string).sort();
-  return times[0];
+  // ส่งทั้งคำร้อง (ไม่มี labelDeliveries) Scanner V บันทึกที่ sampleSentAt
+  return times[0] ?? (petition.labelDeliveries?.length ? undefined : petition.sampleSentAt ?? undefined);
 }
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
@@ -122,11 +124,11 @@ function aiRow(rows: LabReportRow[], item: PetitionItem): LabReportRow | undefin
 // ยาผสม (A + B) มีแถว %AI หลายแถว: รายงาน Lab ต่อหน่วย "% W/V|W/W" เฉพาะแถวสารออกฤทธิ์ ถ้าไม่เจอใช้แถวเดียวแบบเดิม
 function aiRows(rows: LabReportRow[], item: PetitionItem): LabReportRow[] {
   const withUnit = rows.filter((row) => /%\s*W\/[VW]/i.test(row.result));
-  if (withUnit.length) return withUnit;
-  // ยังไม่มีผล (result "-") ไม่มีหน่วย %W/V|W/W — จับแถวจากชื่อสาร เพื่อให้เกณฑ์ยังแสดง
+  // ยังไม่มีผล/กรอกไม่ใส่หน่วย %W/V|W/W — จับแถวจากชื่อสารด้วย ไม่งั้นยาผสมเหลือสารเดียว
   const keys = parseSubstances(item.commonName ?? "").map(matchSubstanceKey);
   const named = rows.filter((row) => !SG_PATTERN.test(row.testItem) && keys.includes(matchSubstanceKey(row.testItem)));
-  if (named.length) return named;
+  const merged = rows.filter((row) => withUnit.includes(row) || named.includes(row));
+  if (merged.length) return merged;
   const single = aiRow(rows, item);
   return single ? [single] : [];
 }
@@ -215,7 +217,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     });
     const chunkApprovals = chunk.flatMap(({ item }) => approvalsFor(petition, item.seq));
     const qcHead = latest(chunkApprovals.filter((entry) => entry.side === "qc")) ?? latest(chunkApprovals);
-    const remarks = unique([petition.conclusionNote, ...chunkApprovals.map((entry) => entry.note)]);
+    // หมายเหตุสรุปผลรายชุดใบนำส่ง — ไม่ให้หมายเหตุของ batch อื่นโผล่
+    const remarks = unique([...chunk.map(({ item }) => slipConclusionNote(petition, sampleLabelGroupKey(item))), ...chunkApprovals.map((entry) => entry.note)]);
     const sentAt = sheetSentAt(petition, chunk.map(({ item }) => item));
 
     sheets.push({

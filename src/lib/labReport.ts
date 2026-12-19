@@ -9,6 +9,7 @@ import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
 import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
 import { labReceivedAt } from "@/lib/receiveStatus";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
+import { slipConclusionNote } from "@/lib/slipSetState";
 
 /** ป้าย L ที่ Lab รับของรายการนี้ (คำร้องที่รับทีละป้าย) — ไม่มี = รับทั้งคำร้องแบบเดิม */
 export function labReceiptForItem(petition: Petition, item: PetitionItem) {
@@ -276,6 +277,7 @@ export function buildLabReportPages(
 
   return (petition.items ?? []).map((item) => {
     const approvedSlip = petition.labCompletedSlips?.find((slip) => slip.approvedAt && slip.itemSeqs?.map(Number).includes(Number(item.seq)));
+    const completedSlip = petition.labCompletedSlips?.find((slip) => slip.completedAt && slip.itemSeqs?.map(Number).includes(Number(item.seq)));
     const reportedDate = buddhistDate(approvedSlip?.approvedAt || petition.labApprovedAt);
     const receivedAt = firstLabReceipt
       ? labReceiptForItem(petition, item)?.receivedAt
@@ -306,7 +308,8 @@ export function buildLabReportPages(
           : item.sampleId || lr?.labRequestNo || "",
         sampleId: item.sampleId || "",
         receivedDate: buddhistDate(receivedAt),
-        testedDate: buddhistDate(petition.firstResultAt || petition.labCompletedAt || petition.updatedAt) || "",
+        // วันที่ทดสอบรายใบนำส่ง — ข้อมูลเก่าไม่มี labCompletedSlips ใช้ระดับคำร้อง
+        testedDate: buddhistDate(completedSlip?.completedAt || petition.firstResultAt || petition.labCompletedAt || petition.updatedAt) || "",
         reportedDate: reportedDate || "",
         condition: physicalDescription(group) || conditionText(item.condition),
       },
@@ -314,7 +317,7 @@ export function buildLabReportPages(
       analystName: analystForItem(item),
       substanceAnalystNames: substanceAnalystsForItem(item),
       labHeadName: approverForItem(item),
-      remark: petition.conclusionNote || "",
+      remark: slipConclusionNote(petition, sampleLabelGroupKey(item)) || "",
     };
   });
 }

@@ -349,8 +349,22 @@ interface PetitionBase {
   itemApprovals?: PetitionItemApproval[];
   /** ออก Final Result ทีละชุดใบนำส่ง (batch + ส่วน) — ชุดสุดท้ายปิดคำร้อง */
   finalResultSets?: { key: string; labels: string[]; itemSeqs: number[]; at: string; by?: string; conclusion?: string }[];
+  /** สถานะรายชุดใบนำส่ง (batch + ส่วน) — ไม่มีจึงใช้ฟิลด์ระดับคำร้อง ดู src/lib/slipSetState.ts */
+  slipStates?: PetitionSlipState[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface PetitionSlipState {
+  key: string;
+  assignee?: PetitionAssignee | null;
+  recheckRequestedAt?: string | null;
+  recheckRequestedBy?: string;
+  recheckReason?: string;
+  labReturnNote?: string;
+  qcReturnNote?: string;
+  conclusion?: string;
+  conclusionNote?: string;
 }
 
 export interface PetitionItemApproval {
