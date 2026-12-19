@@ -669,15 +669,17 @@ test('externalCoaRowsToDocuments keeps the production date supplied by ERP', () 
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-12');
 });
 
-test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO26110167', () => {
+test('externalCoaRowsToDocuments applies both confirmed ERP lots for SO26110167', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110167', Line: 10000, ItemNo: 'FC-SMURF-1X12',
     TradeName: 'Smurf', CommonName: 'CLOMAZONE 12%+PROPANIL 27% W/V EC',
     ShipmentDate: '2026-12-17', remark: 'COA',
   }]);
 
-  assert.equal(doc.sampleSnapshots[0].batchNo, '014');
-  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-12-14');
+  assert.deepEqual(doc.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '015', productionDate: '2026-12-14' },
+    { batchNo: '016', productionDate: '2026-12-14' },
+  ]);
 
   const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
     stockRows: [],
@@ -688,8 +690,10 @@ test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO2
       batchNo: '26S-CMZ12+PPN27-016', productionDate: '2026-12-03',
     }],
   }]);
-  assert.equal(enriched.sampleSnapshots[0].batchNo, '014');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-14');
+  assert.deepEqual(enriched.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '015', productionDate: '2026-12-14' },
+    { batchNo: '016', productionDate: '2026-12-14' },
+  ]);
 });
 
 test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137', () => {
@@ -720,8 +724,10 @@ test('persisted ERP cache removes guessed Batches and keeps confirmed SO Batches
   const [doc] = await router.loadPersistedExternalCoaDocuments(model, true);
   assert.equal(doc.sampleSnapshots[0].batchNo, '26S-CY25-LS-003');
   assert.equal(doc.sampleSnapshots[0].batchSource, 'so');
-  assert.equal(doc.sampleSnapshots[1].batchNo, undefined);
-  assert.equal(doc.sampleSnapshots[1].productionDate, undefined);
+  assert.equal(doc.sampleSnapshots[1].batchNo, '26S-CY25-LS-004');
+  assert.equal(doc.sampleSnapshots[1].batchSource, 'so');
+  assert.equal(doc.sampleSnapshots[2].batchNo, undefined);
+  assert.equal(doc.sampleSnapshots[2].productionDate, undefined);
 });
 
 test('ERP enrichment keeps each requested Batch production date', () => {

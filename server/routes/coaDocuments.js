@@ -68,7 +68,12 @@ let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
   // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
-  ['SO26110167\u000010000', { batchNo: '014', productionDate: '2026-12-14' }],
+  ['SO26110167\u000010000', {
+    batches: [
+      { batchNo: '015', productionDate: '2026-12-14' },
+      { batchNo: '016', productionDate: '2026-12-14' },
+    ],
+  }],
   ['SO26120137\u000010000', {
     batches: [
       { batchNo: '26S-CY25-LS-003', productionDate: '2026-12-09' },
@@ -992,19 +997,31 @@ async function loadPersistedExternalCoaDocuments(model = ExternalCoaRequestCache
       return null;
     });
   if (!Array.isArray(cache?.documents)) return [];
-  return cache.documents.map((doc) => ({
-    ...doc,
-    sampleSnapshots: (doc.sampleSnapshots || []).map((sample) => {
-      if (sample.batchSource === 'so') return sample;
-      const sourceItemSeq = Number(sample.sourceItemSeq || sample.itemSeq);
-      const correction = EXTERNAL_COA_SOURCE_CORRECTIONS.get(`${doc.petitionNoSnapshot}\u0000${sourceItemSeq}`);
-      const verifiedBatches = correction?.batches || (correction?.batchNo ? [correction] : []);
-      const verified = verifiedBatches.find((batch) => batch.batchNo === sample.batchNo);
-      if (verified) return { ...sample, ...verified, batchSource: 'so' };
-      const { batchNo, lotNo, productionDate, analysisBatchNo, ...clean } = sample;
-      return clean;
-    }),
-  }));
+  return cache.documents.map((doc) => {
+    const appliedCorrections = new Set();
+    return {
+      ...doc,
+      sampleSnapshots: (doc.sampleSnapshots || []).flatMap((sample) => {
+        const sourceItemSeq = Number(sample.sourceItemSeq || sample.itemSeq);
+        const correction = EXTERNAL_COA_SOURCE_CORRECTIONS.get(`${doc.petitionNoSnapshot}\u0000${sourceItemSeq}`);
+        const verifiedBatches = correction?.batches || (correction?.batchNo ? [correction] : []);
+        if (verifiedBatches.length && !appliedCorrections.has(sourceItemSeq)) {
+          appliedCorrections.add(sourceItemSeq);
+          return verifiedBatches.map((batch, index) => ({
+            ...sample,
+            ...batch,
+            itemSeq: sourceItemSeq + index,
+            ...(index ? { sourceItemSeq } : {}),
+            batchSource: 'so',
+          }));
+        }
+        if (verifiedBatches.length) return [];
+        if (sample.batchSource === 'so') return sample;
+        const { batchNo, lotNo, productionDate, analysisBatchNo, ...clean } = sample;
+        return clean;
+      }),
+    };
+  });
 }
 
 function shouldFetchExternalCoaRequests(query = {}) {
