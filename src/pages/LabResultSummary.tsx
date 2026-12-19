@@ -321,7 +321,7 @@ export default function LabResultSummary() {
       .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, (k) => {
         const v = gapValues?.get(k) ?? {};
         return {
-          ...blankRow(k), ...v, sampleNo: v.sampleNo || "\u00a0", aiSub: v.aiSub ? [v.aiSub] : [], note: gapNote(v),
+          ...blankRow(k), ...v, sampleNo: gapSampleNo(k), aiSub: v.aiSub ? [v.aiSub] : [], note: gapNote(v),
         };
       });
   }, [petitions, parameters, results, groupMembership, gapValues]);
@@ -332,8 +332,7 @@ export default function LabResultSummary() {
     const col = (f: Exclude<CellKey, "note" | "sampleNo" | "sampleName" | "density">) => uniqSorted(real.flatMap((r) => r[f]));
     const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
     return {
-      receivedDate: col("receivedDate"), productionDate: col("productionDate"),
-      slipNo: col("slipNo"), analyzedDate: col("analyzedDate"), analyst: col("analyst"), sampleName: commonNames,
+      analyst: col("analyst"), sampleName: commonNames,
       manufacturer: uniqSorted(items.map(({ p, item }) => labelManufacturerName(p, item))),
       seller: uniqSorted(items.map(({ item }) => item.labelSeller)),
     } satisfies Partial<Record<GapField, string[]>>;
@@ -347,17 +346,22 @@ export default function LabResultSummary() {
       <Input key={v[field] ?? ""} defaultValue={v[field] ?? ""} placeholder={placeholder} aria-label={label} className="h-8 min-w-[5rem] px-2 text-xs"
         onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v[field] ?? "")) saveGap(row.sortKey, field, val); }}
         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
+    // เก็บเป็น dd/mm/พ.ศ. ให้ตรงกับแถวจริง; input type=date ใช้ yyyy-mm-dd (ค.ศ.)
+    const date = (field: GapField, label: string) => {
+      const [d, m, y] = (v[field] ?? "").split("/");
+      return <Input type="date" key={v[field] ?? ""} defaultValue={y ? `${+y - 543}-${m}-${d}` : ""} aria-label={label} className="h-8 min-w-[8rem] px-2 text-xs"
+        onChange={(e) => saveGap(row.sortKey, field, buddhistDate(e.target.value))} />;
+    };
     return {
-      sampleNo: combo("sampleNo", "เลขที่", [gapSampleNo(row.sortKey)]),
-      receivedDate: combo("receivedDate", "วันที่รับ", gapOptions.receivedDate),
+      receivedDate: date("receivedDate", "วันที่รับตัวอย่าง"),
       sampleName: combo("sampleName", "ชื่อสามัญ", gapOptions.sampleName),
-      productionDate: combo("productionDate", "วันที่ผลิต", gapOptions.productionDate),
+      productionDate: date("productionDate", "วันที่ผลิต/วันที่นำเข้า"),
       batchNo: text("batchNo", "Batch", "Batch No."),
       aiMain: text("aiMain", "หลัก", "%AI หลัก"),
       aiSub: text("aiSub", "รอง", "%AI รอง"),
       density: text("density", "Density", "Density (T30 °C)"),
-      slipNo: combo("slipNo", "เลขที่ใบนำส่ง", gapOptions.slipNo),
-      analyzedDate: combo("analyzedDate", "วันที่วิเคราะห์", gapOptions.analyzedDate),
+      slipNo: text("slipNo", "เลขที่ใบนำส่ง"),
+      analyzedDate: date("analyzedDate", "วันที่วิเคราะห์"),
       analyst: combo("analyst", "ผู้วิเคราะห์", gapOptions.analyst),
       note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", gapOptions.manufacturer)}{combo("seller", "ผู้ขาย", gapOptions.seller)}</div>,
     };
