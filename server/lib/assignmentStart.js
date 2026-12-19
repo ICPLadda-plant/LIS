@@ -55,6 +55,14 @@ function groupAssignees(doc, groupKey) {
   const found = assignmentsForGroup(entries, groupKey);
   if (found.length) return found;
   if (entries.length === 0 && doc?.assignedTo?.employeeId) return [{ ...plain(doc.assignedTo), groupKey }];
+  // งานพ่วง: ผู้รับเก็บรายชุดใบนำส่งใน slipStates เท่านั้น
+  if (entries.length === 0) {
+    const { label } = parseGroupKey(groupKey);
+    const { approvalSlipSets } = require('./approvalSlipSets');
+    const keys = new Set(approvalSlipSets(doc).filter((s) => label === undefined || s.labels.some((l) => normLabel(label).endsWith(normLabel(l)))).map((s) => s.key));
+    return (doc?.slipStates || []).filter((e) => keys.has(e.key) && plain(e.assignee)?.employeeId)
+      .map((e) => ({ ...plain(e.assignee), groupKey }));
+  }
   return [];
 }
 
