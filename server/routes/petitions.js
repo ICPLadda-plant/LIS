@@ -1608,12 +1608,13 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     doc.labRecheckRequestedBy = actor;
     doc.labRecheckReason = reason;
     doc.labRecheckCount = round;
-    // ระบุชุดใบนำส่ง → บันทึก Re-check ที่ชุดนั้น (Timeline/สถานะรายชุด) และล้างผู้รับของชุด
-    if (typeof req.body?.slipKey === 'string' && approvalSlipSets(doc).some((s) => s.key === req.body.slipKey)) {
-      const entry = ensureSlipEntry(doc, req.body.slipKey);
-      Object.assign(entry, { recheckRequestedAt: now, recheckRequestedBy: actor, recheckReason: reason, assignee: undefined });
-      doc.markModified('slipStates');
+    // ผลถูกล้างทั้งใบ → ทุกชุดใบนำส่งต้องกลับคิว (ไม่งั้นผู้รับรายชุดค้างบน Board); ระบุ slipKey = บันทึกเฉพาะชุดนั้น
+    const recheckKeys = approvalSlipSets(doc).map((s) => s.key).filter(Boolean)
+      .filter((k) => typeof req.body?.slipKey !== 'string' || k === req.body.slipKey);
+    for (const k of recheckKeys) {
+      Object.assign(ensureSlipEntry(doc, k), { recheckRequestedAt: now, recheckRequestedBy: actor, recheckReason: reason, assignee: undefined });
     }
+    if (recheckKeys.length) doc.markModified('slipStates');
     clearSideApprovals(doc, 'lab');
     refreshLabExpected(doc);
     doc.status = 'pendingReview';
