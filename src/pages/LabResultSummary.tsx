@@ -10,9 +10,11 @@ import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
 import PrintPreviewDialog from "@/components/lis/PrintPreviewDialog";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 import { labSlipLabel } from "@/lib/petitionQueueVisibility";
+import { labelManufacturerName } from "@/lib/petitionSampler";
 import { productionItemNote } from "@/lib/samplePart";
 import { usePetitionList } from "@/hooks/usePetition";
 import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
@@ -125,22 +127,24 @@ function SummaryTableHead({ className }: { className?: string }) {
   );
 }
 
-function SummaryCells({ row, className = "", center = "", nameCell }: { row: SummaryRow; className?: string; center?: string; nameCell?: ReactNode }) {
+type CellKey = "sampleNo" | "receivedDate" | "sampleName" | "productionDate" | "batchNo" | "aiMain" | "aiSub" | "density" | "slipNo" | "analyzedDate" | "analyst" | "note";
+
+function SummaryCells({ row, className = "", center = "", edit }: { row: SummaryRow; className?: string; center?: string; edit?: Partial<Record<CellKey, ReactNode>> }) {
   const c = `${className} ${center}`;
   return (
     <>
-      <td className={c}>{row.sampleNo}</td>
-      <td className={`${c} nw`}>{row.receivedDate}</td>
-      <td className={className}>{nameCell ?? row.sampleName}</td>
-      <td className={`${c} nw`}>{row.productionDate}</td>
-      <td className={className}>{row.batchNo}</td>
-      <td className={c}>{row.aiMain}</td>
-      <td className={c}>{row.aiSub.map((v, i) => <div key={i}>{v}</div>)}</td>
-      <td className={c}>{row.density}</td>
-      <td className={c}>{row.slipNo}</td>
-      <td className={`${c} nw`}>{row.analyzedDate}</td>
-      <td className={className}>{row.analyst}</td>
-      <td className={`${className} note min-w-[16rem] text-xs`}>{row.note}</td>
+      <td className={c}>{edit?.sampleNo ?? row.sampleNo}</td>
+      <td className={`${c} nw`}>{edit?.receivedDate ?? row.receivedDate}</td>
+      <td className={className}>{edit?.sampleName ?? row.sampleName}</td>
+      <td className={`${c} nw`}>{edit?.productionDate ?? row.productionDate}</td>
+      <td className={className}>{edit?.batchNo ?? row.batchNo}</td>
+      <td className={c}>{edit?.aiMain ?? row.aiMain}</td>
+      <td className={c}>{edit?.aiSub ?? row.aiSub.map((v, i) => <div key={i}>{v}</div>)}</td>
+      <td className={c}>{edit?.density ?? row.density}</td>
+      <td className={c}>{edit?.slipNo ?? row.slipNo}</td>
+      <td className={`${c} nw`}>{edit?.analyzedDate ?? row.analyzedDate}</td>
+      <td className={className}>{edit?.analyst ?? row.analyst}</td>
+      <td className={`${className} note min-w-[16rem] text-xs`}>{edit?.note ?? row.note}</td>
     </>
   );
 }
@@ -215,24 +219,35 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
   });
 }
 
-/** ช่องเลือกชื่อสามัญจาก master items สำหรับแถวเลขตัวอย่างที่ว่าง */
-function GapNamePicker({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
+// ค่าที่ Lab เติมเองในแถวเลขตัวอย่างที่ว่าง (เก็บที่ /lab-summary-gaps)
+type GapField = Exclude<CellKey, "note"> | "manufacturer" | "seller";
+type GapValues = Partial<Record<GapField, string>>;
+const uniqSorted = (values: (string | undefined)[]) =>
+  [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
+const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
+const gapNote = (v: GapValues) => [v.manufacturer && `ผู้ผลิต ${v.manufacturer}`, v.seller && `ผู้ขาย ${v.seller}`].filter(Boolean).join(" / ");
+
+/** dropdown ค้นหาได้ + พิมพ์ค่าใหม่เองได้ สำหรับแถวเลขตัวอย่างที่ว่าง */
+function GapCombo({ value = "", options, placeholder, onChange }: { value?: string; options: string[]; placeholder: string; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
-  const pick = (v: string) => { setOpen(false); if (v !== value) onChange(v); };
+  const [query, setQuery] = useState("");
+  const typed = query.trim();
+  const pick = (v: string) => { setOpen(false); setQuery(""); if (v !== value) onChange(v); };
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" role="combobox" aria-expanded={open} className="h-8 w-full min-w-[12rem] justify-between font-normal">
-          <span className={value ? "truncate" : "truncate text-muted-foreground"}>{value || "เลือกชื่อสามัญ"}</span>
-          <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
+        <Button variant="outline" size="sm" role="combobox" aria-expanded={open} aria-label={placeholder} className="h-8 w-full min-w-[6rem] justify-between gap-1 px-2 text-xs font-normal">
+          <span className={value ? "truncate" : "truncate text-muted-foreground"}>{value || placeholder}</span>
+          <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[22rem] p-0" align="start">
+      <PopoverContent className="w-[20rem] p-0" align="start">
         <Command>
-          <CommandInput placeholder="ค้นหาชื่อสามัญ…" />
+          <CommandInput placeholder={`ค้นหา${placeholder}…`} value={query} onValueChange={setQuery} />
           <CommandList>
-            <CommandEmpty>ไม่พบชื่อสามัญ</CommandEmpty>
+            <CommandEmpty>ไม่พบข้อมูล</CommandEmpty>
             <CommandGroup>
+              {typed && !options.includes(typed) && <CommandItem value={`__custom__ ${typed}`} onSelect={() => pick(typed)}>ใช้ “{typed}”</CommandItem>}
               {value && <CommandItem value="__clear__" onSelect={() => pick("")} className="text-muted-foreground">ล้างค่า</CommandItem>}
               {options.map((name) => (
                 <CommandItem key={name} value={name} onSelect={() => pick(name)}>
@@ -267,18 +282,19 @@ export default function LabResultSummary() {
       return [...new Set(names)].sort((a, b) => a.localeCompare(b, "th"));
     },
   });
-  const { data: gapNames } = useQuery({
+  const { data: gapValues } = useQuery({
     queryKey: ["lab-summary-gaps"],
-    queryFn: async () => new Map(((await api.get<{ sortKey: number; commonName: string }[]>("/lab-summary-gaps")).data.data ?? []).map((g) => [g.sortKey, g.commonName])),
+    queryFn: async () => new Map(((await api.get<{ sortKey: number; values: GapValues }[]>("/lab-summary-gaps")).data.data ?? []).map((g) => [g.sortKey, g.values ?? {}])),
   });
-  const saveGapName = async (sortKey: number, commonName: string) => {
-    const prev = gapNames;
-    queryClient.setQueryData(["lab-summary-gaps"], new Map(prev).set(sortKey, commonName));
+  const saveGap = async (sortKey: number, field: GapField, value: string) => {
+    const prev = gapValues;
+    const values = { ...prev?.get(sortKey), [field]: value };
+    queryClient.setQueryData(["lab-summary-gaps"], new Map(prev).set(sortKey, values));
     try {
-      await api.put(`/lab-summary-gaps/${sortKey}`, { commonName });
+      await api.put(`/lab-summary-gaps/${sortKey}`, { values });
     } catch {
       queryClient.setQueryData(["lab-summary-gaps"], prev);
-      toast.error("บันทึกชื่อสามัญไม่สำเร็จ");
+      toast.error("บันทึกข้อมูลไม่สำเร็จ");
     }
   };
 
@@ -302,8 +318,48 @@ export default function LabResultSummary() {
     results.forEach((r) => byPetition.set(r.petitionId, [...(byPetition.get(r.petitionId) ?? []), r]));
     return fillGaps(petitions
       .flatMap((p) => summaryRows(p, parameters, byPetition.get(p._id) ?? [], groupMembership))
-      .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, (k) => ({ ...blankRow(k), sampleName: gapNames?.get(k) ?? "" }));
-  }, [petitions, parameters, results, groupMembership, gapNames]);
+      .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, (k) => {
+        const v = gapValues?.get(k) ?? {};
+        return {
+          ...blankRow(k), ...v, sampleNo: v.sampleNo || "\u00a0", aiSub: v.aiSub ? [v.aiSub] : [], note: gapNote(v),
+        };
+      });
+  }, [petitions, parameters, results, groupMembership, gapValues]);
+
+  // ตัวเลือก dropdown ของแถวว่าง: ค่าที่มีอยู่แล้วในตาราง, ชื่อสามัญจาก master items, ผู้ผลิต/ผู้ขายจากคำร้อง
+  const gapOptions = useMemo(() => {
+    const real = rows.filter((r) => r.petitionId);
+    const col = (f: Exclude<CellKey, "note" | "sampleNo" | "sampleName" | "density">) => uniqSorted(real.flatMap((r) => r[f]));
+    const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
+    return {
+      receivedDate: col("receivedDate"), productionDate: col("productionDate"), batchNo: col("batchNo"), aiMain: col("aiMain"),
+      aiSub: col("aiSub"), slipNo: col("slipNo"), analyzedDate: col("analyzedDate"), analyst: col("analyst"), sampleName: commonNames,
+      manufacturer: uniqSorted(items.map(({ p, item }) => labelManufacturerName(p, item))),
+      seller: uniqSorted(items.map(({ item }) => item.labelSeller)),
+    } satisfies Partial<Record<GapField, string[]>>;
+  }, [rows, petitions, commonNames]);
+
+  const gapEditors = (row: SummaryRow): Partial<Record<CellKey, ReactNode>> => {
+    const v = gapValues?.get(row.sortKey) ?? {};
+    const combo = (field: GapField, placeholder: string, options: string[]) =>
+      <GapCombo value={v[field]} options={options} placeholder={placeholder} onChange={(val) => saveGap(row.sortKey, field, val)} />;
+    return {
+      sampleNo: combo("sampleNo", "เลขที่", [gapSampleNo(row.sortKey)]),
+      receivedDate: combo("receivedDate", "วันที่รับ", gapOptions.receivedDate),
+      sampleName: combo("sampleName", "ชื่อสามัญ", gapOptions.sampleName),
+      productionDate: combo("productionDate", "วันที่ผลิต", gapOptions.productionDate),
+      batchNo: combo("batchNo", "Batch", gapOptions.batchNo),
+      aiMain: combo("aiMain", "หลัก", gapOptions.aiMain),
+      aiSub: combo("aiSub", "รอง", gapOptions.aiSub),
+      density: <Input key={v.density ?? ""} defaultValue={v.density ?? ""} placeholder="Density" aria-label="Density (T30 °C)" className="h-8 min-w-[5rem] px-2 text-xs"
+        onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v.density ?? "")) saveGap(row.sortKey, "density", val); }}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />,
+      slipNo: combo("slipNo", "เลขที่ใบนำส่ง", gapOptions.slipNo),
+      analyzedDate: combo("analyzedDate", "วันที่วิเคราะห์", gapOptions.analyzedDate),
+      analyst: combo("analyst", "ผู้วิเคราะห์", gapOptions.analyst),
+      note: <div className="space-y-1">{combo("manufacturer", "ผู้ผลิต", gapOptions.manufacturer)}{combo("seller", "ผู้ขาย", gapOptions.seller)}</div>,
+    };
+  };
 
   const busy = loading || !parameters || !results;
   const colCount = COL_WIDTHS.length;
@@ -323,8 +379,7 @@ export default function LabResultSummary() {
               {!busy && rows.length === 0 && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">ยังไม่มีตัวอย่างที่หัวหน้า Lab ออกผล</td></tr>}
               {!busy && rows.map((row) => (
                 <tr key={row.key} onClick={row.petitionId ? () => navigate(`/lab-results/${row.petitionId}`) : undefined} className={row.petitionId ? "cursor-pointer align-top hover:bg-accent" : "align-top"}>
-                  <SummaryCells row={row} className="px-3 py-2" center="whitespace-nowrap text-center"
-                    nameCell={row.petitionId ? undefined : <GapNamePicker value={row.sampleName} options={commonNames} onChange={(v) => saveGapName(row.sortKey, v)} />} />
+                  <SummaryCells row={row} className="px-3 py-2" center="whitespace-nowrap text-center" edit={row.petitionId ? undefined : gapEditors(row)} />
                 </tr>
               ))}
             </tbody>

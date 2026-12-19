@@ -1,10 +1,10 @@
 const mongoose = require('mongoose');
 
-// ชื่อสามัญที่ Lab เลือกเติมให้เลขตัวอย่างที่ขาดช่วงในหน้า "สรุปผลการวิเคราะห์" (sortKey = ปี*1e6 + เลขตัวอย่าง)
+// ค่าที่ Lab เติมให้เลขตัวอย่างที่ขาดช่วงในหน้า "สรุปผลการวิเคราะห์" (sortKey = ปี*1e6 + เลขตัวอย่าง)
 const LabSummaryGapSchema = new mongoose.Schema({
   sortKey: { type: Number, required: true, unique: true },
-  commonName: { type: String, required: true, trim: true },
+  values: { type: mongoose.Schema.Types.Mixed, default: {} }, // { sampleNo, receivedDate, sampleName, ... , manufacturer, seller }
   updatedBy: { type: String, default: '' },
-}, { timestamps: true });
+}, { timestamps: true, minimize: false });
 
 module.exports = mongoose.model('LabSummaryGap', LabSummaryGapSchema);
