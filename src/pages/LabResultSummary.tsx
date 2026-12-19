@@ -55,8 +55,8 @@ type SummaryRow = {
 // คอลัมน์ตามแบบฟอร์ม FM-QP-07-04-002 R02 (%AI แยก หลัก/รอง เป็น header 2 ชั้น)
 const FORM_CODE = "FM-QP-07-04-002-R02 (09/02/69)";
 
-// ponytail: ตายตัวหน้าละ 17 ตัวอย่างตามที่ผู้ใช้กำหนด; ถ้าหมายเหตุยาวหลายบรรทัดจนล้น ค่อยลดจำนวนหรือกลับไปแบ่งตามความสูงจริง
-const ROWS_PER_PAGE = 17;
+// ponytail: ตายตัวหน้าละ 19 ตัวอย่างตามที่ผู้ใช้กำหนด; ถ้าหมายเหตุยาวหลายบรรทัดจนล้น ค่อยลดจำนวนหรือกลับไปแบ่งตามความสูงจริง
+const ROWS_PER_PAGE = 19;
 
 const dash = (v?: string | null) => v?.trim() || "-";
 const noEmoji = (v?: string | null) => v?.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
