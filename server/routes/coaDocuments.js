@@ -783,6 +783,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
         const requestSource = mfProduct
           ? {
             ...sampleSource,
+            allowCommonNameBatchFallback: true,
             sampleSnapshots: [{ ...sample, commonName: manualText(mfProduct.common_name || mfProduct.commonName) }],
           }
           : sampleSource;

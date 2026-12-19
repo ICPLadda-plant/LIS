@@ -788,6 +788,23 @@ test('finished-good COA request does not use a bulk-item Batch by common name', 
   assert.equal(requestMatch, null);
 });
 
+test('finished-good COA uses the exact common-name Batch after MF confirms the formula', () => {
+  const requestMatch = findBestRequestItem([{
+    updatedAt: '2026-12-17',
+    items: [{
+      itemNo: 'RS-FPN0_3', commonName: 'FIPRONIL 0.3% GR',
+      batchNo: '26S-FPN0.3-226', productionDate: '2026-12-17',
+    }],
+  }], {
+    allowCommonNameBatchFallback: true,
+    sampleSnapshots: [{ commonName: 'FIPRONIL 0.3% GR' }],
+    externalCoaRequest: { itemNo: 'F-FACHA-15', shipmentDate: '2026-12-19' },
+  });
+
+  assert.equal(requestMatch.item.batchNo, '26S-FPN0.3-226');
+  assert.equal(requestMatch.item.productionDate, '2026-12-17');
+});
+
 test('finished-good production date uses the nearest closed MF before Stock registration', () => {
   const result = sampleFromSources({
     strictLotDescriptionDate: true,
