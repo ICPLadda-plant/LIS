@@ -719,6 +719,29 @@ test('externalCoaRowsToDocuments applies both confirmed ERP lots for SO26110167'
   ]);
 });
 
+test('SO26120046 uses only the three latest confirmed batches', () => {
+  const [request] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120046', Line: 10000, ItemNo: 'F-FACHA-15',
+    TradeName: 'ฟลาเช่', CommonName: 'FIPRONIL 0.3% GR', OutstandingQty: 2000, remark: 'COA',
+  }]);
+
+  assert.deepEqual(request.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '26S-FPN0.3-225', productionDate: '2026-12-16' },
+    { batchNo: '26S-FPN0.3-226', productionDate: '2026-12-17' },
+    { batchNo: '26S-FPN0.3-217', productionDate: '2026-12-14' },
+  ]);
+  assert.equal(router.externalRequestMatchesDocument({
+    externalRequestId: request._id,
+    externalCoaRequest: request.externalCoaRequest,
+    sampleSnapshots: [{ batchNo: '26S-FPN0.3-206', productionDate: '2026-12-07' }],
+  }, request), false);
+  assert.equal(router.externalRequestMatchesDocument({
+    externalRequestId: request._id,
+    externalCoaRequest: request.externalCoaRequest,
+    sampleSnapshots: [...request.sampleSnapshots].reverse(),
+  }, request), true);
+});
+
 test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26120137', Line: 10000, ItemNo: 'FPH-CY25-1X12',

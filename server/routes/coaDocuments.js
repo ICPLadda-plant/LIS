@@ -85,6 +85,13 @@ const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
     lotNo: 'NEW-26S-BRM0.005-GMP(R)-278-101269',
     productionDate: '2026-12-10',
   }],
+  ['SO26120046\u000010000', {
+    batches: [
+      { batchNo: '26S-FPN0.3-225', productionDate: '2026-12-16' },
+      { batchNo: '26S-FPN0.3-226', productionDate: '2026-12-17' },
+      { batchNo: '26S-FPN0.3-217', productionDate: '2026-12-14' },
+    ],
+  }],
 ]);
 let legacyAutoApprovalRepairDone = false;
 
@@ -226,21 +233,21 @@ function externalCoaKey(link) {
 }
 
 function externalRequestMatchesDocument(doc, request) {
-  if (doc.externalRequestId && doc.externalRequestId === request._id) return true;
   if (externalCoaKey(doc.externalCoaRequest) !== externalCoaKey(request.externalCoaRequest)) return false;
   if (normalizeIsoDate(doc.externalCoaRequest?.shipmentDate)
     !== normalizeIsoDate(request.externalCoaRequest?.shipmentDate)) return false;
-  if (doc.externalCoaRequest?.outstandingQty != null) {
-    return doc.externalCoaRequest.outstandingQty === request.externalCoaRequest?.outstandingQty;
-  }
-  const saved = doc.sampleSnapshots?.[0] || {};
-  const current = request.sampleSnapshots?.[0] || {};
-  if (!current.batchNo && !current.productionDate) return true;
-  if (saved.batchNo || saved.productionDate) {
-    return normalizeCoaMatchValue(saved.batchNo) === normalizeCoaMatchValue(current.batchNo)
-      && normalizeIsoDate(saved.productionDate) === normalizeIsoDate(current.productionDate);
-  }
-  return true;
+  if (doc.externalCoaRequest?.outstandingQty != null
+    && doc.externalCoaRequest.outstandingQty !== request.externalCoaRequest?.outstandingQty) return false;
+  const signature = (samples = []) => samples
+    .filter((sample) => sample?.batchNo || sample?.productionDate)
+    .map((sample) => [
+      normalizeCoaMatchValue(sample.batchNo),
+      normalizeIsoDate(sample.productionDate),
+    ].join('|'))
+    .sort();
+  const current = signature(request.sampleSnapshots);
+  if (!current.length) return true;
+  return JSON.stringify(signature(doc.sampleSnapshots)) === JSON.stringify(current);
 }
 
 async function assertExternalCoaRequest(link) {
@@ -2305,4 +2312,5 @@ module.exports.sortCoaRows = sortCoaRows;
 module.exports.fetchExternalCoaDocuments = fetchExternalCoaDocuments;
 module.exports.persistExternalCoaDocuments = persistExternalCoaDocuments;
 module.exports.loadPersistedExternalCoaDocuments = loadPersistedExternalCoaDocuments;
+module.exports.externalRequestMatchesDocument = externalRequestMatchesDocument;
 module.exports.clearExternalCoaDocumentsCache = () => { externalCoaDocumentsCache = null; };
