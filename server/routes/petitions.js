@@ -1312,6 +1312,13 @@ router.post('/:id/lab-slip-approve', serializePetitionWrite(async (req, res) => 
       slipAssignmentEntries(doc, slipItems, slip).forEach((a) => { a.completedAt = undefined; a.completedBy = undefined; });
       doc.markModified('substanceAssignments');
       doc.markModified('labCompletedSlips');
+      // บันทึก Re-check ลงชุดใบนำส่ง (batch+part) ของใบนี้ — ผู้รับงานเดิมของชุดแก้ต่อ
+      const seqs = new Set((entry.itemSeqs || []).map(Number));
+      const set = approvalSlipSets(doc).find((s) => s.key && s.itemSeqs.some((q) => seqs.has(Number(q))));
+      if (set) {
+        Object.assign(ensureSlipEntry(doc, set.key), { recheckRequestedAt: now, recheckRequestedBy: actor, recheckReason: note });
+        doc.markModified('slipStates');
+      }
       doc.reviewHistory.push({ action: 'lab-recheck', reviewedBy: actor, reviewedAt: now, note: `ใบนำส่ง ${slip}: ${note}` });
       await doc.save();
       logAudit(doc, {
