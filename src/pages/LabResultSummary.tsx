@@ -164,10 +164,24 @@ function SummaryCells({ row, className = "", center = "", edit, onEdit }: { row:
 
 function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
   // render รอบแรกเป็นหน้าเดียวเพื่อวัดความสูงแถวจริง แล้วค่อยแบ่งหน้า A4
-  const [split, setSplit] = useState<{ rows: SummaryRow[]; pages: number[][] } | null>(null);
+  const [split, setSplit] = useState<{ rows: SummaryRow[]; pages: number[][]; heights: number[]; budget: number } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (split?.rows === rows) return;
+    if (split?.rows === rows) {
+      // ตรวจหลัง render จริง: ถ้าแถวท้ายหน้าใดล้นทับรหัสฟอร์ม ให้ลดพื้นที่ต่อหน้าตามส่วนที่ล้นแล้วแบ่งหน้าใหม่
+      let over = 0;
+      ref.current?.querySelectorAll<HTMLElement>(".lrs-page").forEach((sec, i) => {
+        if (split.pages[i]?.length < 2) return; // แถวเดียวที่สูงเกินหน้า แบ่งต่อไม่ได้
+        const scale = sec.getBoundingClientRect().height / sec.offsetHeight || 1; // preview ถูก scale ด้วย transform
+        const bottom = sec.querySelector("tbody")!.getBoundingClientRect().bottom;
+        over = Math.max(over, (bottom - sec.querySelector(".lrs-foot")!.getBoundingClientRect().top) / scale);
+      });
+      if (over > 0.5) {
+        const budget = split.budget - over - 2;
+        setSplit({ ...split, budget, pages: splitByHeight(split.heights, budget) });
+      }
+      return;
+    }
     const page = ref.current?.querySelector<HTMLElement>(".lrs-page");
     const table = page?.querySelector("table");
     if (!page || !table) return;
@@ -178,7 +192,8 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
     const fixed = head.offsetHeight + parseFloat(getComputedStyle(head).marginBottom) + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + (tops[0] ?? 0);
     const cs = getComputedStyle(page); // clientHeight รวม padding 10mm บน/ล่าง ต้องหักออก
     const inner = page.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    setSplit({ rows, pages: splitByHeight(heights, inner - fixed - 4) });
+    const budget = inner - fixed - 4;
+    setSplit({ rows, heights, budget, pages: splitByHeight(heights, budget) });
   }, [rows, split]);
   const pages = split?.rows === rows ? split.pages.map((idx) => idx.map((i) => rows[i])) : [rows];
   return (
