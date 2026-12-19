@@ -68,6 +68,20 @@ function batchProductionLabel(sample: CoaSampleSnapshot) {
   return [batch, productionDate].filter(Boolean).join(" / ");
 }
 
+function BatchProductionDetails({ doc }: { doc: CoaDocument }) {
+  const labels = Array.from(new Set((doc.sampleSnapshots ?? []).map(batchProductionLabel).filter(Boolean)));
+  if (!labels.length) return <>-</>;
+  if (labels.length === 1) return <>{labels[0]}</>;
+  return (
+    <div className="space-y-1.5">
+      <Badge variant="yellow-soft">พบ {labels.length} แบชจากรหัสสินค้าเดียวกัน</Badge>
+      {labels.map((label, index) => (
+        <div key={label} className="whitespace-nowrap text-xs">แบช {index + 1}: {label}</div>
+      ))}
+    </div>
+  );
+}
+
 function externalRequestQuantityLabel(doc: CoaDocument) {
   const request = doc.externalCoaRequest;
   if (!request) return "-";
@@ -1265,7 +1279,7 @@ export default function CoaCenterPage() {
                     <td className="px-4 py-3">{displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.sampleName)))}</td>
                     {showCompanyColumn && <td className="px-4 py-3">{customerName(doc)}</td>}
                     {showCommonNameColumn && <td className="px-4 py-3">{displayDrugName(joinValues(doc.sampleSnapshots?.map((sample) => sample.commonName)))}</td>}
-                    {showLotColumn && <td className="px-4 py-3">{joinValues(doc.sampleSnapshots?.map(batchProductionLabel))}</td>}
+                    {showLotColumn && <td className="px-4 py-3"><BatchProductionDetails doc={doc} /></td>}
                     {showQuantityColumn && <td className="whitespace-nowrap px-4 py-3">{externalRequestQuantityLabel(doc)}</td>}
                     {showStatusColumn && (
                       <td className="px-4 py-3">
