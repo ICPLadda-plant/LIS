@@ -227,7 +227,7 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
       batchNo: dash(item.batchNo),
       aiMain: aiRows[0] ? aiLabel(aiRows[0]) : "-",
       aiSub: aiRows.length > 1 ? aiRows.slice(1).map(aiLabel) : ["-"],
-      density: dash(density),
+      density: dash(density?.replace(/\s*g\s*\/\s*(cm|ml).*$/i, "")), // หน่วยอยู่ที่หัวคอลัมน์แล้ว
       slipNo: dash(labSlipLabel(petition, item)),
       analyst: firstNameOnly(page?.analystName ?? "") || "-",
       analyzedDate: buddhistDate(slip?.completedAt) || page?.sample.testedDate || "-",
