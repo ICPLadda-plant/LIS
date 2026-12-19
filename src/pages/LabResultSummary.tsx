@@ -152,7 +152,7 @@ function SummaryCells({ row, className = "", center = "", edit }: { row: Summary
       <td className={c}>{edit?.slipNo ?? row.slipNo}</td>
       <td className={`${c} nw`}>{edit?.analyzedDate ?? row.analyzedDate}</td>
       <td className={className}>{edit?.analyst ?? row.analyst}</td>
-      <td className={`${className} note min-w-[16rem] text-xs`}>{edit?.note ?? row.note}</td>
+      <td className={`${className} note text-xs`}>{edit?.note ?? row.note}</td>
     </>
   );
 }
@@ -245,7 +245,7 @@ function GapCombo({ value = "", options, placeholder, onChange }: { value?: stri
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <Button variant="outline" size="sm" role="combobox" aria-expanded={open} aria-label={placeholder} className="h-8 w-full min-w-[6rem] justify-between gap-1 px-2 text-xs font-normal">
+        <Button variant="outline" size="sm" role="combobox" aria-expanded={open} aria-label={placeholder} className="h-8 w-full min-w-0 justify-between gap-1 px-2 text-xs font-normal">
           <span className={value ? "truncate" : "truncate text-muted-foreground"}>{value || placeholder}</span>
           <ChevronsUpDown className="h-3.5 w-3.5 shrink-0 opacity-50" />
         </Button>
@@ -352,7 +352,7 @@ export default function LabResultSummary() {
     const combo = (field: GapField, placeholder: string, options: string[]) =>
       <GapCombo value={v[field]} options={options} placeholder={placeholder} onChange={(val) => saveGap(row.sortKey, field, val)} />;
     const text = (field: GapField, placeholder: string, label = placeholder) =>
-      <Input key={v[field] ?? ""} defaultValue={v[field] ?? ""} placeholder={placeholder} aria-label={label} className="h-8 min-w-[5rem] px-2 text-xs"
+      <Input key={v[field] ?? ""} defaultValue={v[field] ?? ""} placeholder={placeholder} aria-label={label} className="h-8 w-full min-w-0 px-1.5 text-xs"
         onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v[field] ?? "")) saveGap(row.sortKey, field, val); }}
         onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
     // เก็บเป็น dd/mm/พ.ศ. ให้ตรงกับแถวจริง; input type=date ใช้ yyyy-mm-dd (ค.ศ.)
@@ -363,9 +363,9 @@ export default function LabResultSummary() {
       return (
         <Popover>
           <PopoverTrigger asChild>
-            <Button type="button" variant="outline" aria-label={label} className="h-8 min-w-[7.5rem] justify-start gap-1.5 px-2 text-xs font-normal">
-              <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground" />
-              {v[field] || <span className="text-muted-foreground">วว/ดด/ปปปป</span>}
+            <Button type="button" variant="outline" aria-label={label} className="h-8 w-full min-w-0 justify-start gap-1 px-1.5 text-xs font-normal">
+              <CalendarIcon className="hidden h-3 w-3 shrink-0 text-muted-foreground 2xl:block" />
+              <span className={`truncate ${v[field] ? "" : "text-muted-foreground"}`}>{v[field] || "วว/ดด/ปปปป"}</span>
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-auto p-0" align="start">
@@ -393,7 +393,7 @@ export default function LabResultSummary() {
 
   const busy = loading || !parameters || !results;
   const colCount = COL_WIDTHS.length;
-  const th = "whitespace-nowrap border-b border-border bg-muted px-3 py-2 text-center text-xs text-muted-foreground";
+  const th = "border-b border-border bg-muted px-1.5 py-2 text-center text-xs text-muted-foreground";
 
   return (
     <AppLayout>
@@ -402,14 +402,16 @@ export default function LabResultSummary() {
           actions={<Button onClick={() => setPrintOpen(true)} disabled={busy || rows.length === 0}><Printer className="h-4 w-4" />พิมพ์</Button>}
         />
         <div className="overflow-x-auto rounded-lg border bg-card text-card-foreground shadow-sm">
-          <table className="w-full text-xs">
+          <table className="w-full table-fixed text-xs">
+            {/* px สำหรับคอลัมน์สั้น, ชื่อสาร/Batch/หมายเหตุ แบ่งพื้นที่ที่เหลือ */}
+            <colgroup>{[60, 76, 0, 52, 76, 0, 50, 50, 72, 56, 76, 70, 0].map((w, j) => <col key={j} style={w ? { width: w } : undefined} />)}</colgroup>
             <SummaryTableHead className={th} />
             <tbody className="divide-y divide-border">
               {busy && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">กำลังโหลด…</td></tr>}
               {!busy && rows.length === 0 && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">ยังไม่มีตัวอย่างที่หัวหน้า Lab ออกผล</td></tr>}
               {!busy && rows.map((row) => (
                 <tr key={row.key} onClick={row.petitionId ? () => navigate(`/lab-results/${row.petitionId}`) : undefined} className={row.petitionId ? "cursor-pointer align-top hover:bg-accent" : "align-top"}>
-                  <SummaryCells row={row} className="px-3 py-2" center="whitespace-nowrap text-center" edit={row.petitionId ? undefined : gapEditors(row)} />
+                  <SummaryCells row={row} className="break-words px-1.5 py-2" center="whitespace-nowrap text-center" edit={row.petitionId ? undefined : gapEditors(row)} />
                 </tr>
               ))}
             </tbody>
