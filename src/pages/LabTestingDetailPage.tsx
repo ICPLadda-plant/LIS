@@ -761,9 +761,11 @@ export default function LabTestingDetailPage() {
   const groupMembership = useItemGroupMembership();
   const resultGroupKey = (petition: Petition, item: PetitionItem) => {
     const groups = buildSubstanceGroups(petition, new Map(), { labOnly: true }).filter((group) => group.items.some((candidate) => candidate.seq === item.seq));
-    if (isFullAccess) return groups[0]?.groupKey;
     const mine = assignmentGroupKeysForUser(petition, user);
-    return mine.find((key) => groups.some((group) => assignmentKeyCovers(key, group.groupKey)));
+    const own = mine.find((key) => groups.some((group) => assignmentKeyCovers(key, group.groupKey)));
+    if (own || !isFullAccess) return own;
+    // หัวหน้า: มอบหมายรายสารแล้ว server รับเฉพาะ groupKey ที่มี $$index — ส่งกลุ่มรวมจะโดน 403 บันทึกไม่ได้
+    return (petition.substanceAssignments ?? []).find((e) => groups.some((group) => assignmentKeyCovers(e.groupKey, group.groupKey)))?.groupKey ?? groups[0]?.groupKey;
   };
   const idsFor = (it: Parameters<typeof itemGroupKey>[0]) =>
     groupMembership.get(itemGroupKey(it)) ?? [];
@@ -1505,7 +1507,8 @@ export default function LabTestingDetailPage() {
     calcPetition,
     buildLabReportPages(calcPetition, [], calculationGroups).map((page, index) => {
       const recorder = recorderOf(calcPetition.items?.[index]?.seq);
-      return recorder ? { ...page, analystName: fullThaiTitle(recorder), substanceAnalystNames: undefined } : page;
+      // สารผสมที่มอบหมายแยกรายสาร: ใช้ชื่อรายสาร (Cartap คนหนึ่ง Feno อีกคน) ห้ามให้คนบันทึกผลคนแรกทับ
+      return recorder && !page.substanceAnalystNames?.length ? { ...page, analystName: fullThaiTitle(recorder) } : page;
     }),
     calculationGroups,
     (seq) => {
