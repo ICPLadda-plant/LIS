@@ -215,6 +215,7 @@ export type CoaLabAiLookup = {
     unit?: string;
   } | null;
   analysisDate: string;
+  results: CoaResultSnapshot[];
   match: {
     petitionId: string;
     petitionNo?: string;

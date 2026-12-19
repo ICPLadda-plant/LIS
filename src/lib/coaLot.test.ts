@@ -14,6 +14,8 @@ describe("productionDateFromLotNo", () => {
 
   it("rejects invalid or missing Lot No. dates", () => {
     expect(productionDateFromLotNo("26S-PCB25-480-311369")).toBe("");
+    expect(productionDateFromLotNo("20260413")).toBe("");
+    expect(productionDateFromLotNo("2026052301")).toBe("");
     expect(productionDateFromLotNo("L-CUSTOMER")).toBe("");
   });
 });

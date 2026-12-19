@@ -584,6 +584,71 @@ test('externalCoaRowsToDocuments maps only ERP rows that ask for COA', () => {
   assert.equal(docs[0].externalCoaRequest.appearance, 'เม็ดยาสีแดง');
 });
 
+test('external COA Batch follows the SO Lot Description before inventory history', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120138',
+    Line: 10000,
+    ItemNo: 'FPH-BROMD-20',
+    TradeName: 'โบรมาดิโอการ์ด - อ.ย.',
+    CommonName: 'BROMADIOLONE 0.005% W/W (PUBLIC HEALTH)',
+    'Lot Description': 'NEW-26S-BRM0.005-GMP(R)-278-101269',
+    remark: 'ส่ง COA',
+  }]);
+
+  assert.equal(doc.sampleSnapshots[0].batchNo, 'NEW-26S-BRM0.005-GMP(R)-278');
+  assert.equal(doc.sampleSnapshots[0].lotNo, 'NEW-26S-BRM0.005-GMP(R)-278-101269');
+  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-12-10');
+
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [{
+      item_no: 'FPH-BROMD-20',
+      'Lot Description': '26S-BRM0.005-GMP(R)-272-151269',
+      stock_qty: 10,
+    }],
+    mfRows: [],
+  });
+  assert.equal(enriched.sampleSnapshots[0].batchNo, 'NEW-26S-BRM0.005-GMP(R)-278');
+});
+
+test('external COA without NAV Lot Description never guesses a Batch from generic inventory', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-WITHOUT-BATCH', Line: 10000, ItemNo: 'ITEM-A',
+    TradeName: 'Trade A', CommonName: 'PRODUCT 5% SL', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [{
+      item_no: 'ITEM-A', lot_no: 'FG261217-999', stock_qty: 10,
+    }],
+    mfRows: [],
+  });
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].lotNo, undefined);
+});
+
+test('external COA reads Batch and production date only from matching NAV Lot Description', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-NAV-LOT', Line: 10000, ItemNo: 'ITEM-A',
+    TradeName: 'Trade A', CommonName: 'PRODUCT 5% SL', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [
+      { item_no: 'ITEM-A', 'Lot Description': '26S-PRODUCT-003-091269', stock_qty: 10 },
+      { item_no: 'ITEM-A', 'Lot Description': '26S-PRODUCT-004-091269', stock_qty: 10 },
+      { item_no: 'ITEM-B', 'Lot Description': '26S-WRONG-999-101269', stock_qty: 10 },
+      { item_no: 'ITEM-A', lot_no: 'FG261209-001', stock_qty: 10 },
+    ],
+    mfRows: [],
+  });
+
+  assert.deepEqual(enriched.sampleSnapshots.map(({ batchNo, productionDate, batchSource }) => ({
+    batchNo, productionDate, batchSource,
+  })), [
+    { batchNo: '26S-PRODUCT-003', productionDate: '2026-12-09', batchSource: 'navLotDescription' },
+    { batchNo: '26S-PRODUCT-004', productionDate: '2026-12-09', batchSource: 'navLotDescription' },
+  ]);
+});
+
 test('externalCoaRowsToDocuments keeps duplicate SO lines when shipment dates differ', () => {
   const docs = router.externalCoaRowsToDocuments([
     { SaleOrderNo: 'SO26110144', Line: 10000, ShipmentDate: '2026-11-20', remark: 'COA' },
@@ -625,6 +690,38 @@ test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO2
   }]);
   assert.equal(enriched.sampleSnapshots[0].batchNo, '014');
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-14');
+});
+
+test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120137', Line: 10000, ItemNo: 'FPH-CY25-1X12',
+    TradeName: 'ไซเพอร์การ์ด 25 อีซี - อ.ย.',
+    CommonName: 'CYPERMETHRIN 25% W/V EC (PUBLIC HEALTH)',
+    remark: 'ส่งของพร้อมเอกสาร COA',
+  }]);
+
+  assert.deepEqual(doc.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '26S-CY25-LS-003', productionDate: '2026-12-09' },
+    { batchNo: '26S-CY25-LS-004', productionDate: '2026-12-09' },
+  ]);
+});
+
+test('persisted ERP cache removes guessed Batches and keeps confirmed SO Batches', async () => {
+  const model = {
+    findOne: () => ({ lean: async () => ({ documents: [{
+      petitionNoSnapshot: 'SO26120137',
+      sampleSnapshots: [
+        { itemSeq: 10000, batchNo: '26S-CY25-LS-003', productionDate: '2026-12-09' },
+        { itemSeq: 20000, batchNo: '26S-BRM0.005-GMP(R)-272', productionDate: '2026-12-03' },
+      ],
+    }] }) }),
+  };
+
+  const [doc] = await router.loadPersistedExternalCoaDocuments(model, true);
+  assert.equal(doc.sampleSnapshots[0].batchNo, '26S-CY25-LS-003');
+  assert.equal(doc.sampleSnapshots[0].batchSource, 'so');
+  assert.equal(doc.sampleSnapshots[1].batchNo, undefined);
+  assert.equal(doc.sampleSnapshots[1].productionDate, undefined);
 });
 
 test('ERP enrichment keeps each requested Batch production date', () => {
@@ -679,7 +776,7 @@ test('ERP enrichment keeps each production request Batch paired with its product
   ]);
 });
 
-test('ERP enrichment reads the production date encoded in an FG Lot instead of its registering date', () => {
+test('ERP enrichment uses Stock registering_date as the production date', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-FG-DATE', Line: 10000, ItemNo: 'FPH-CY25B-1X12',
     TradeName: 'Cyperguard', CommonName: 'CYPERMETHRIN 25% EC', remark: 'COA',
@@ -693,7 +790,7 @@ test('ERP enrichment reads the production date encoded in an FG Lot instead of i
   });
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, 'FG251105-009');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2025-11-05');
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-20');
 });
 
 test('ERP enrichment keeps every Inventory Lot Description Batch and Product Date for one SO item', () => {
@@ -913,6 +1010,21 @@ test('externalCoaRowsToDocuments groups different Batch lines for the same custo
   assert.equal(docs.length, 1);
   assert.deepEqual(docs[0].selectedItemSeqs, [10000, 20000]);
   assert.deepEqual(docs[0].sampleSnapshots.map((sample) => sample.batchNo), ['026', '029']);
+});
+
+test('externalCoaRowsToDocuments separates trade names and groups only the same trade name and date', () => {
+  const docs = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-TRADE', Line: 10000, TradeName: 'อะเคสซี่', ShipmentDate: '2026-12-15', remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE', Line: 20000, TradeName: 'อะเคสซี่', ShipmentDate: '2026-12-15', remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE', Line: 30000, TradeName: 'โฟตี้การ์ด', ShipmentDate: '2026-12-15', remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE', Line: 40000, TradeName: 'อะเคสซี่', ShipmentDate: '2026-12-16', remark: 'COA' },
+  ]);
+
+  assert.equal(docs.length, 3);
+  assert.deepEqual(
+    docs.map((doc) => doc.sampleSnapshots.map((sample) => sample.itemSeq)),
+    [[10000, 20000], [30000], [40000]],
+  );
 });
 
 test('ERP COA groups many Batches on one production date and splits one Batch across dates', () => {
@@ -1144,7 +1256,7 @@ test('enrichExternalCoaDocumentsWithErpLots adds the ERP Lot to a COA request ro
   });
 
   assert.equal(enriched.sampleSnapshots[0].lotNo, '26S-BPR20-080-091069');
-  assert.equal(enriched.sampleSnapshots[0].batchNo, '080');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, '26S-BPR20-080');
   assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-10-09');
 });
 
@@ -2492,6 +2604,7 @@ test('real-time Lab AI lookup averages duplicate results from the exact batch', 
       return { sort: () => ({ lean: async () => [
         { petitionId: 'petition-rnd-newer', itemSeq: 1, parameterName: '%AI', values: { '%AI::glyphosate': '24.28' }, updatedAt: '2026-10-12T01:00:00.000Z' },
         { petitionId: 'petition-rnd-newer', itemSeq: 6, parameterName: '%AI', values: { '%AI::glyphosate': '24.33' }, updatedAt: '2026-10-12T02:00:00.000Z' },
+        { petitionId: 'petition-rnd-newer', itemSeq: 1, parameterName: 'กายภาพ', values: { ลักษณะ: 'ของเหลวใส', สี: 'ขาว' }, updatedAt: '2026-10-12T02:00:00.000Z' },
       ] }) };
     };
 
@@ -2501,6 +2614,7 @@ test('real-time Lab AI lookup averages duplicate results from the exact batch', 
 
     assert.equal(res.statusCode, 200);
     assert.equal(res.body.ai.result, '24.305%');
+    assert.equal(res.body.results.find((row) => row.testItem === 'Appearance').criteria, 'Clear liquid, White');
     assert.equal(res.body.analysisDate, '2026-10-12');
     assert.equal(res.body.match.petitionId, 'petition-rnd-newer');
     assert.equal(res.body.match.itemSeq, 1);

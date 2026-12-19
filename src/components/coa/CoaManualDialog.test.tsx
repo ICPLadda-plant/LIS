@@ -12,7 +12,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/lib/api", () => ({
   api: {
     getErpCoaAutofill: vi.fn(),
-    getCoaLabAiByBatch: vi.fn().mockResolvedValue({ ai: null, analysisDate: "", match: null }),
+    getCoaLabAiByBatch: vi.fn().mockResolvedValue({ ai: null, results: [], analysisDate: "", match: null }),
     createErpManualCoaDocument: vi.fn(),
     updateCoaDocument: vi.fn(),
   },
@@ -268,5 +268,29 @@ describe("CoaManualDialog", () => {
     await waitFor(() => expect(screen.getByLabelText("วันที่ผลิต *")).toHaveValue("2026-05-05"));
     fireEvent.change(screen.getByLabelText("Batch No. *"), { target: { value: "FG260601-003" } });
     expect(screen.getByLabelText("วันที่ผลิต *")).toHaveValue("2026-06-01");
+  });
+
+  it("ดึงผลวิเคราะห์ใหม่ทันทีเมื่อแก้ Batch ที่ระบบเลือกผิด", async () => {
+    vi.mocked(api.getCoaLabAiByBatch).mockImplementation(async ({ batchNo }) => ({
+      batchNo, commonName: "PRODUCT 5% SL",
+      ai: { testItem: "%AI content (W/V)", result: batchNo === "B-101" ? "5.01%" : "4.98%", criteria: "5% ± 0.50" },
+      results: [{ itemSeq: 1, testItem: "%AI content (W/V)", result: batchNo === "B-101" ? "5.01%" : "4.98%", criteria: "5% ± 0.50" }],
+      analysisDate: batchNo === "B-101" ? "2026-12-01" : "2026-11-30",
+      match: { batchNo, matchKind: "exact" },
+    }));
+    const request = {
+      _id: "manual-coa-batch-correction", sourceType: "erpManual", externalRequestId: "external-batch-correction",
+      revision: 0, status: "draft", petitionId: "", petitionNoSnapshot: "SO-BATCH", selectedItemSeqs: [1],
+      sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade A", commonName: "PRODUCT 5% SL", batchNo: "B-100", productionDate: "2026-11-30" }],
+      resultSnapshots: [{ itemSeq: 1, testItem: "%AI content (W/V)", result: "4.98%", criteria: "5% ± 0.50" }],
+    } as CoaDocument;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(<QueryClientProvider client={client}><CoaManualDialog open onOpenChange={vi.fn()} request={request} onSaved={vi.fn()} /></QueryClientProvider>);
+
+    await waitFor(() => expect(screen.getByLabelText("%AI content (W/V) *")).toHaveValue("4.98%"));
+    fireEvent.change(screen.getByLabelText("Batch No. *"), { target: { value: "B-101" } });
+    await waitFor(() => expect(screen.getByLabelText("%AI content (W/V) *")).toHaveValue("5.01%"));
+    expect(screen.getByLabelText("Date of analysis *")).toHaveValue("2026-12-01");
   });
 });

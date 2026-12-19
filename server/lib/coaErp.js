@@ -250,7 +250,8 @@ function lotFromRow(row) {
 
 function inventoryLotSnapshot(row) {
   const snapshot = lotSnapshot(lotFromRow(row), productionDateFromRow(row));
-  return { ...snapshot, productionDate: explicitProductionDateFromRow(row) || snapshot.productionDate };
+  const registeringDate = normalizeIsoDate(pick(row, ['registering_date', 'registeringDate']));
+  return { ...snapshot, productionDate: registeringDate || explicitProductionDateFromRow(row) || snapshot.productionDate };
 }
 
 function rowMatchesItem(row, normalizedItemNo) {
@@ -779,6 +780,7 @@ function cleanLegacyBatch(value) {
 
 function legacyIdentityText(value) {
   return text(value).toUpperCase()
+    .replace(/\bAZOZYSTROBIN\b/g, 'AZOXYSTROBIN')
     .replace(/\bTRIFLOXYSTRONIN\b/g, 'TRIFLOXYSTROBIN')
     .replace(/\bBENSOATE\b/g, 'BENZOATE')
     .replace(/\bANILOPHOS\b/g, 'ANILOFOS')
