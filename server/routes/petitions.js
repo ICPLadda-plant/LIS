@@ -2608,6 +2608,13 @@ router.patch('/:id/reassign', serializePetitionWrite(async (req, res) => {
       force: true,
       note: `เปลี่ยนผู้รับงานเป็น ${String(name).trim()} (${groupKeys.length} รายการ)`,
     });
+    // ชุดที่มีผู้รับรายชุด (งานพ่วง): เปลี่ยนที่ชุดนั้นด้วย ไม่งั้นยังแสดงคนเดิม — คนใหม่ต้องกดเริ่มงานเอง
+    const slipEntry = typeof req.body?.slipKey === 'string' ? (doc.slipStates || []).find((e) => e.key === req.body.slipKey) : null;
+    if (slipEntry?.assignee) {
+      slipEntry.assignee = { employeeId, name: String(name).trim(), department, position, assignedAt: new Date(), assignedBy: user.name || user.email };
+      doc.markModified('slipStates');
+      await doc.save();
+    }
     res.json(doc);
   } catch (err) {
     res.status(400).json({ error: { message: err.message } });

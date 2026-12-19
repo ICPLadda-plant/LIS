@@ -340,6 +340,7 @@ export default function LabTestingPage() {
       await api.patch<Petition>(`/petitions/${card._id}/reassign`, {
         employeeId: employee.employeeId, name: employee.name, department: employee.department, position: employee.position,
         groupKeys, allGroupKeys: allGroups.map((g) => g.groupKey),
+        slipKey: card.labGroupKey,
       });
       toast.success(`เปลี่ยนผู้รับงาน ${card.labLabelKey || card.petitionNo} เป็น ${employee.name} แล้ว`);
       setReassignTarget(null);
