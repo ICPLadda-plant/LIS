@@ -75,8 +75,11 @@ function waitingReceiveBadge(p: ReceiveFields, side: 'qc' | 'lab'): StatusBadge 
  */
 /** เจ้าหน้าที่รับงานที่หัวหน้า assign แล้ว (งานเก่าที่เริ่มบันทึกผลไปแล้วถือว่ารับแล้ว) */
 export function isLabWorkAccepted(
-  p: Pick<Petition, 'assignedTo' | 'firstResultAt' | 'labCompletedAt'> & Partial<Pick<Petition, 'reviewHistory'>>,
+  p: Pick<Petition, 'assignedTo' | 'firstResultAt' | 'labCompletedAt'> & Partial<Pick<Petition, 'reviewHistory' | 'slipStates'>> & { labGroupKey?: string },
 ): boolean {
+  // การ์ดรายชุดใบนำส่ง (งานพ่วง) ที่มีผู้รับของชุดเอง: ดูการเริ่มงานของชุดนั้น
+  const own = p.labGroupKey ? p.slipStates?.find((e) => e.key === p.labGroupKey)?.assignee : undefined;
+  if (own?.employeeId || own?.name) return !!(own.acceptedAt || p.labCompletedAt);
   // งานที่ assign แล้ว ต้องกดเริ่มงาน (acceptedAt) เอง; firstResultAt อาจมาจากการบันทึกผลฝั่ง QC/ผลทางกายภาพ จึงไม่นับ
   if (p.assignedTo?.employeeId || p.assignedTo?.name) return !!(p.assignedTo.acceptedAt || p.labCompletedAt);
   return !!(p.assignedTo?.acceptedAt || p.firstResultAt || p.labCompletedAt)
