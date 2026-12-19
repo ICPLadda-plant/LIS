@@ -54,14 +54,15 @@ function groupAssignees(doc, groupKey) {
   const entries = (doc?.substanceAssignments || []).map(plain);
   const found = assignmentsForGroup(entries, groupKey);
   if (found.length) return found;
-  if (entries.length === 0 && doc?.assignedTo?.employeeId) return [{ ...plain(doc.assignedTo), groupKey }];
-  // งานพ่วง: ผู้รับเก็บรายชุดใบนำส่งใน slipStates เท่านั้น
   if (entries.length === 0) {
+    // ผู้รับของชุดก่อน (งานพ่วงเปลี่ยนคนรายชุดใน slipStates) แล้วจึงผู้รับหลัก
     const { label } = parseGroupKey(groupKey);
     const { approvalSlipSets } = require('./approvalSlipSets');
     const keys = new Set(approvalSlipSets(doc).filter((s) => label === undefined || s.labels.some((l) => normLabel(label).endsWith(normLabel(l)))).map((s) => s.key));
-    return (doc?.slipStates || []).filter((e) => keys.has(e.key) && plain(e.assignee)?.employeeId)
+    const own = (doc?.slipStates || []).filter((e) => keys.has(e.key) && plain(e.assignee)?.employeeId)
       .map((e) => ({ ...plain(e.assignee), groupKey }));
+    if (own.length) return own;
+    if (doc?.assignedTo?.employeeId) return [{ ...plain(doc.assignedTo), groupKey }];
   }
   return [];
 }
@@ -116,4 +117,4 @@ function slipAssignmentEntries(doc, items, slip) {
   });
 }
 
-module.exports = { slipAssignmentEntries, parseGroupKey, assignmentKeyCovers, assignmentsForGroup, groupDayKey, bangkokDayKey, groupAssignee, groupAssignees, isGroupStarted, anyGroupStarted };
+module.exports = { itemDayKey, slipAssignmentEntries, parseGroupKey, assignmentKeyCovers, assignmentsForGroup, groupDayKey, bangkokDayKey, groupAssignee, groupAssignees, isGroupStarted, anyGroupStarted };

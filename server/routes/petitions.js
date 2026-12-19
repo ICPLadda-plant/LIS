@@ -2767,22 +2767,26 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
       };
       doc.markModified('assignedTo');
     }
+    // เริ่มงานรายชุด: หาชุดก่อน — งานพ่วงอาจมีผู้รับเฉพาะใน slipStates (ไม่มี assignedTo ระดับคำร้อง)
+    const slipKey = typeof req.body?.slipKey === 'string' ? req.body.slipKey : null;
+    const slipSet = slipKey !== null ? approvalSlipSets(doc).find((s) => s.key === slipKey) : null;
+    if (slipKey !== null && !slipSet) return badRequest(res, 'ไม่พบชุดใบนำส่งนี้');
+    const slipOwn = slipSet ? (doc.slipStates || []).find((e) => e.key === slipKey)?.assignee : null;
     const assignee = doc.assignedTo;
-    if (!assignee?.employeeId && !(doc.adminOnly && assignee?.name)) return res.status(409).json({ error: { message: 'งานนี้ยังไม่ได้มอบหมาย' } });
+    if (!slipOwn?.name && !assignee?.employeeId && !(doc.adminOnly && assignee?.name)) return res.status(409).json({ error: { message: 'งานนี้ยังไม่ได้มอบหมาย' } });
     if (['success', 'approved', 'rejected'].includes(doc.status)) return badRequest(res, 'งานนี้ปิดแล้ว');
     if (labNotReceived(doc)) {
       return res.status(409).json({ error: { message: 'Lab ต้องรับตัวอย่างก่อนจึงจะเริ่มงานได้' } });
     }
     // คำร้องเฉพาะ Admin ไม่ต้องเลือกเลขตัวอย่าง
     // รับทีละป้าย/ทีละวัน: ต้องมีเลขอย่างน้อยหนึ่งรายการ รายการวันอื่นที่ยังไม่รับยังไม่มีเลขได้ (ตรงกับ setLabSampleNumbers)
-    const numberedLabIds = labItems(doc).map((item) => String(item.sampleId || '').trim()).filter(Boolean);
+    // ชุดที่เลือก: ตรวจเลขเฉพาะรายการของชุดนั้น
+    const numberedLabIds = labItems(doc).filter((item) => !slipSet || slipSet.itemSeqs.includes(Number(item.seq))).map((item) => String(item.sampleId || '').trim()).filter(Boolean);
     if (!doc.adminOnly && (!numberedLabIds.length || numberedLabIds.some((sampleId) => !isValidLabSampleNumber(sampleId, doc.adminOnly)))) {
       return res.status(409).json({ error: { message: 'กรุณาสแกนรับตัวอย่างและเลือกเลขตัวอย่างก่อนเริ่มงาน' } });
     }
     const name = user.name || user.email;
     const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
-    const slipKey = typeof req.body?.slipKey === 'string' ? req.body.slipKey : null;
-    const slipOwn = slipKey !== null ? (doc.slipStates || []).find((e) => e.key === slipKey)?.assignee : null;
     if (slipOwn?.name) {
       // เริ่มงานรายชุด: เฉพาะผู้รับของชุดหรือหัวหน้า
       if (slipOwn.employeeId !== employeeId && slipOwn.name !== name && !isLabAssignHead(user)) {
