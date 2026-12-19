@@ -305,7 +305,7 @@ export default function LabResultSummary() {
   useEffect(() => {
     if (!parameters || loading) return;
     let alive = true;
-    setResults(null);
+    // ไม่ล้าง results ก่อนโหลดใหม่: คำร้อง refresh เองทุกช่วง (poll/focus/realtime) ถ้าล้างตารางจะกลายเป็น "กำลังโหลด…" แล้วกลับมา = กระพริบ
     api.getQCResultsByPetitions(petitions.map((p) => p._id), parameters.map((p) => String(p._id)))
       .then((res) => { if (alive) setResults(res); })
       .catch(() => { if (alive) setResults([]); });
