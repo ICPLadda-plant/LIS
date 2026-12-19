@@ -17,7 +17,8 @@ import { productionItemNote } from "@/lib/samplePart";
 export function sheetSentAt(petition: Petition, items: PetitionItem[]): string | undefined {
   const keys = new Set(items.map((item) => sampleLabelGroupKey(item)));
   const times = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key) && d.sentAt).map((d) => d.sentAt as string).sort();
-  return times[0];
+  // ส่งทั้งคำร้อง (ไม่มี labelDeliveries) Scanner V บันทึกที่ sampleSentAt
+  return times[0] ?? (petition.labelDeliveries?.length ? undefined : petition.sampleSentAt ?? undefined);
 }
 
 /** ฟอร์ม F-CHM-01-01 Rev 04 มีช่องตัวอย่าง 7 ช่องต่อหนึ่งใบ */
