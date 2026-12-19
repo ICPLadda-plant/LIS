@@ -91,9 +91,12 @@ export function setApprovalView(petition: Petition, set: ApprovalSlipSet): "pend
   return kinds.every((kind) => kind === "approved") ? "approved" : "pending";
 }
 
-/** วันที่ส่งใบนำส่งของชุด (เร็วสุดของรายการในชุด) — fallback วันที่ส่งคำร้อง */
+/** วันที่ส่งใบนำส่งของชุด: สแกนส่งจริงของชุดก่อน → วันเก็บตัวอย่างของรายการ → วันที่ส่งคำร้อง (ข้อมูลเก่า) */
 export function setSendDayKey(petition: Petition, set: ApprovalSlipSet): string | null {
-  const days = setItems(petition, set).map((item) => toDayKey(item.labelSampledDate)).filter((day): day is string => Boolean(day)).sort();
+  const items = setItems(petition, set);
+  const keys = new Set(items.map(sampleLabelGroupKey));
+  const sent = (petition.labelDeliveries ?? []).filter((d) => keys.has(d.key)).map((d) => toDayKey(d.sentAt));
+  const days = (sent.some(Boolean) ? sent : items.map((item) => toDayKey(item.labelSampledDate))).filter((day): day is string => Boolean(day)).sort();
   return days[0] ?? petitionSendDayKey(petition);
 }
 
