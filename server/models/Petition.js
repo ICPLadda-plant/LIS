@@ -364,21 +364,6 @@ const PetitionSchema = new mongoose.Schema(
       type: [new mongoose.Schema({ key: String, labels: [String], itemSeqs: [Number], at: Date, by: String, conclusion: String }, { _id: false })],
       default: undefined,
     },
-    // สถานะรายชุดใบนำส่ง (ผู้รับงาน/Re-check/ส่งกลับ/สรุปผล) — ไม่มีจึงใช้ฟิลด์ระดับคำร้องเดิม ดู server/lib/slipSetState.js
-    slipStates: {
-      type: [new mongoose.Schema({
-        key: String,
-        assignee: PetitionAssigneeSchema,
-        recheckRequestedAt: Date,
-        recheckRequestedBy: String,
-        recheckReason: String,
-        labReturnNote: String,
-        qcReturnNote: String,
-        conclusion: String,
-        conclusionNote: String,
-      }, { _id: false })],
-      default: undefined,
-    },
     itemApprovals: {
       type: [new mongoose.Schema({
         seq: { type: Number, required: true },

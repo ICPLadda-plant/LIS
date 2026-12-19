@@ -64,7 +64,7 @@ export function buildLabResultReportPages(input: {
   const recorderBySeq = new Map<number, string>();
   qcResults.forEach((r) => { const name = r.enteredBy?.name || r.updatedBy?.name; if (name && labIds.has(String(r.parameterId))) recorderBySeq.set(Number(r.itemSeq), name); });
   return buildLabReportPages(petition, labRequests, groups).map((page, index) => {
-    const recorder = page.substanceAnalystNames?.length ? undefined : recorderBySeq.get(Number(petition.items?.[index]?.seq));
+    const recorder = recorderBySeq.get(Number(petition.items?.[index]?.seq));
     const analystName = recorder ? fullThaiTitle(recorder) : page.analystName;
     return { ...page, analystName, labHeadName: approverNotAnalyst(page.labHeadName, analystName), ...(recorder ? { substanceAnalystNames: undefined } : {}) };
   });
