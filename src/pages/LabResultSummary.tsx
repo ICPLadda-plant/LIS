@@ -171,11 +171,14 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
     const page = ref.current?.querySelector<HTMLElement>(".lrs-page");
     const table = page?.querySelector("table");
     if (!page || !table) return;
-    const fixed = page.querySelector<HTMLElement>(".lrs-head")!.offsetHeight + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + table.tHead!.offsetHeight;
-    const heights = [...table.tBodies[0].rows].map((tr) => tr.offsetHeight);
+    // วัดจากตำแหน่งแถวจริง (offsetTop) เพราะ border-collapse ทำให้ผลรวม offsetHeight ของแถวน้อยกว่าความสูงตารางจริง แถวท้ายจึงล้นทับรหัสฟอร์ม
+    const head = page.querySelector<HTMLElement>(".lrs-head")!;
+    const tops = [...[...table.tBodies[0].rows].map((tr) => tr.offsetTop), table.offsetHeight];
+    const heights = tops.slice(1).map((t, i) => t - tops[i]);
+    const fixed = head.offsetHeight + parseFloat(getComputedStyle(head).marginBottom) + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + (tops[0] ?? 0);
     const cs = getComputedStyle(page); // clientHeight รวม padding 10mm บน/ล่าง ต้องหักออก
     const inner = page.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
-    setSplit({ rows, pages: splitByHeight(heights, inner - fixed - 8) });
+    setSplit({ rows, pages: splitByHeight(heights, inner - fixed - 4) });
   }, [rows, split]);
   const pages = split?.rows === rows ? split.pages.map((idx) => idx.map((i) => rows[i])) : [rows];
   return (
@@ -193,7 +196,7 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
               {chunk.map((row) => <tr key={row.key}><SummaryCells row={row} center="c" /></tr>)}
             </tbody>
           </table>
-          <div className="lrs-foot"><span>{FORM_CODE}</span><span>P1/1</span></div>
+          <div className="lrs-foot"><span>{FORM_CODE}</span><span>P{i + 1}/{pages.length}</span></div>
         </section>
       ))}
     </div>
