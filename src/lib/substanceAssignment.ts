@@ -2,13 +2,14 @@ import type { Petition, PetitionAssignee, PetitionItem, PetitionSubstanceAssignm
 import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from '@/lib/labSubstanceGroups';
 import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
 import { isLabWorkAccepted } from '@/lib/receiveStatus';
+import { toDayKey } from '@/lib/petitionQueueVisibility';
 import { matchSubstanceKey, parseSubstances } from '@/lib/substances';
 
 // การมอบหมายแยกตามสาร: คำร้องเดียวให้หลายคนรับคนละสารได้
 // - ไม่มี substanceAssignments แต่มี assignedTo = ผู้รับงานคนเดียวถือทุกสาร
 // - มี substanceAssignments = แต่ละ groupKey มีเจ้าของของตัวเอง สารที่ไม่มีรายการยังรอมอบหมาย
 
-type GroupLike = { groupKey: string };
+type GroupLike = { groupKey: string; dayKey?: string };
 type PetitionAssignmentLike = Pick<Petition, 'assignedTo' | 'substanceAssignments'>;
 
 function entries(petition: PetitionAssignmentLike) {
@@ -54,7 +55,20 @@ export function isLabWorkPendingOnAssignBoard(
   // ยังไม่มีผู้รับเลย ต้องอยู่บนบอร์ด แม้ QC บันทึกผล (firstResultAt) ไปก่อนแล้ว
   if (!petition.assignedTo && !petition.labCompletedAt) return true;
   if (!isLabWorkAccepted(petition)) return true;
-  return entries(petition).length > 0 && unassignedGroups(petition, groups).length > 0;
+  if (entries(petition).length > 0 && unassignedGroups(petition, groups).length > 0) return true;
+  // งานพ่วง: ใบนำส่งวันส่งใหม่ที่ผู้รับเดิมถือไว้จาก assign ก่อนวันส่ง (key ไม่แยกวัน) ต้องกลับมาให้เลือกคนใหม่
+  return groups.some((g) => isCarriedOverGroup(petition, g));
+}
+
+function isCarriedOverGroup(petition: PetitionAssignmentLike, group: GroupLike): boolean {
+  if (!group.dayKey) return false;
+  const list = entries(petition);
+  const owners = list.length ? assignmentsForGroup(list, group.groupKey) : petition.assignedTo ? [petition.assignedTo] : [];
+  const dayOf = (e: PetitionAssignee) => toDayKey(e.assignedAt);
+  return owners.length > 0 && owners.every((e) => {
+    const day = dayOf(e);
+    return !!day && day < group.dayKey! && !('groupKey' in e && String(e.groupKey).includes('@@' + group.dayKey));
+  });
 }
 
 /** ผู้ใช้เป็นผู้รับงานหลักหรือผู้รับสารบางตัวของคำร้อง */
