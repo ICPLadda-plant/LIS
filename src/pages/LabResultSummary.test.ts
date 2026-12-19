@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { fillGaps } from "./LabResultSummary";
+import { fillGaps, packRows } from "./LabResultSummary";
+
+describe("packRows", () => {
+  it("ใส่แถวเต็มหน้าตามความสูง แถวสูงเกินหน้าได้หน้าของตัวเอง", () => {
+    expect(packRows([10, 10, 10, 25, 40, 5], 30)).toEqual([[0, 1, 2], [3], [4], [5]]);
+    expect(packRows([], 30)).toEqual([[]]);
+  });
+});
 
 describe("fillGaps", () => {
   it("เริ่มที่เลขที่กำหนดของปีล่าสุด และเติมแถวว่างแทนเลขที่ขาด", () => {
