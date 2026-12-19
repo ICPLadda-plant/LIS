@@ -125,7 +125,7 @@ function SummaryTableHead({ className, children }: { className?: string; childre
       <tr>
         {["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อสาร", "เวลา", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
         <th colSpan={2} scope="colgroup" className={className}>%AI</th>
-        <th rowSpan={2} scope="col" className={className}>Density (T<sub>30 °C</sub>)<br />g/cm<sup>3</sup></th>
+        <th rowSpan={2} scope="col" className={className}>Density <span className="whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>(T<sub>30&nbsp;°C</sub>)</span><br />g/cm<sup>3</sup></th>
         {["เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
         {children}
       </tr>
