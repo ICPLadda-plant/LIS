@@ -477,6 +477,23 @@ export default function PetitionAssignPage() {
   async function unassignPetition(petitionId: string, fromEmployeeId?: string) {
     const petition = allPetitions.find((p) => p._id === petitionId);
     if (!petition?.assignedTo) return;
+    // ผู้รับรายชุด (งานพ่วง) ที่ยังไม่เริ่ม — คืนเฉพาะชุดนั้น
+    const slipEntry = (petition.slipStates ?? []).find((e) => e.assignee && !e.assignee.acceptedAt
+      && (!fromEmployeeId || e.assignee.employeeId === fromEmployeeId));
+    if (slipEntry) {
+      setSavingId(petition._id);
+      try {
+        await api.delete<Petition>(`/petitions/${petition._id}/assign?slipKey=${encodeURIComponent(slipEntry.key)}`);
+        toast.success(`ย้าย ${petition.petitionNo} กลับไปรอมอบหมายแล้ว`);
+        refreshPetitions();
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'ยกเลิกการมอบหมายไม่สำเร็จ');
+        refreshPetitions();
+      } finally {
+        setSavingId(null);
+      }
+      return;
+    }
     if (returningStarted(petition, fromEmployeeId)) {
       const who = (fromEmployeeId && resolveEmployee(fromEmployeeId)?.name) || petition.assignedTo.name;
       toast.error(`${who} เริ่มงานแล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`);

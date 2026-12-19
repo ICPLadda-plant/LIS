@@ -1601,6 +1601,12 @@ router.post('/:id/lab-recheck', serializePetitionWrite(async (req, res) => {
     doc.labRecheckRequestedBy = actor;
     doc.labRecheckReason = reason;
     doc.labRecheckCount = round;
+    // ระบุชุดใบนำส่ง → บันทึก Re-check ที่ชุดนั้น (Timeline/สถานะรายชุด) และล้างผู้รับของชุด
+    if (typeof req.body?.slipKey === 'string' && approvalSlipSets(doc).some((s) => s.key === req.body.slipKey)) {
+      const entry = ensureSlipEntry(doc, req.body.slipKey);
+      Object.assign(entry, { recheckRequestedAt: now, recheckRequestedBy: actor, recheckReason: reason, assignee: undefined });
+      doc.markModified('slipStates');
+    }
     clearSideApprovals(doc, 'lab');
     refreshLabExpected(doc);
     doc.status = 'pendingReview';
@@ -1644,6 +1650,10 @@ router.post('/:id/lab-reject', serializePetitionWrite(async (req, res) => {
     doc.labApprovedAt = null;
     doc.labApprovedBy = undefined;
     doc.labReturnNote = note;
+    if (typeof req.body?.slipKey === 'string' && approvalSlipSets(doc).some((s) => s.key === req.body.slipKey)) {
+      ensureSlipEntry(doc, req.body.slipKey).labReturnNote = note;
+      doc.markModified('slipStates');
+    }
     clearSideApprovals(doc, 'lab');
     doc.reviewHistory.push({ action: 'lab-reject', reviewedBy: actor, reviewedAt: new Date(), note });
     await doc.save();
@@ -2606,6 +2616,18 @@ router.delete('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (!isLabAssignHead(user)) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab ที่ยกเลิกการมอบหมายได้' } });
     const doc = await Petition.findOne(petitionQuery(req.params.id));
     if (!doc) return res.status(404).json({ error: { message: 'ไม่พบคำร้อง' } });
+    // ยกเลิกผู้รับรายชุดใบนำส่ง (งานพ่วง) — ไม่แตะผู้รับหลัก
+    if (typeof req.query.slipKey === 'string') {
+      const entry = (doc.slipStates || []).find((e) => e.key === req.query.slipKey);
+      if (!entry?.assignee) return res.json(doc);
+      if (entry.assignee.acceptedAt) {
+        return res.status(409).json({ error: { message: `${entry.assignee.name} เริ่มงานชุดนี้แล้ว จึงย้ายกลับไปรอมอบหมายไม่ได้`, code: 'ASSIGNMENT_STARTED' } });
+      }
+      entry.assignee = undefined;
+      doc.markModified('slipStates');
+      await doc.save();
+      return res.json(doc);
+    }
     const assignee = doc.assignedTo;
     if (!assignee?.employeeId) return res.json(doc);
     if (doc.labCompletedAt) {
