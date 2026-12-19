@@ -86,10 +86,10 @@ const blankRow = (sortKey: number): SummaryRow => ({
 const SUMMARY_PRINT_CSS = `
 @page { size: A4 landscape; margin: 0; }
 body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
-.lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:12pt!important;line-height:1.15;}
+.lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:10pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
 .lrs sub,.lrs sup{font-size:8pt!important;}
-.lrs-page{position:relative;width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
+.lrs-page{width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
 .lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
 .lrs-head img{height:44px;}
@@ -100,8 +100,7 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs th{text-align:center;vertical-align:middle;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
-.lrs td.note{font-size:10pt!important;}
-.lrs-foot{position:absolute;left:10mm;right:10mm;bottom:3mm;display:flex;justify-content:space-between;}
+.lrs-foot{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;}
 `;
 // สัดส่วนความกว้าง (อิงแบบฟอร์ม แล้วปรับให้วันที่/ชื่อผู้วิเคราะห์ไม่ล้น และหมายเหตุตัวเล็กใช้พื้นที่น้อยลง)
 const COL_WIDTHS = [850, 1050, 2100, 650, 1050, 1900, 850, 850, 950, 850, 1050, 1050, 2150];
