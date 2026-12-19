@@ -24,6 +24,8 @@ const { router: additionalSamplesRouter, changeAdditionalSampleState, currentUse
 const { normalizeRoles } = require('../lib/roles');
 const { isLabHeadTester, annotateLabHeadTesters, labApproverGateError, LAB_APPROVER_ROLE } = require('../lib/labApprover');
 const { serializePetitionWrite } = require('../lib/petitionWriteQueue');
+const { approvalSlipSets } = require('../lib/approvalSlipSets');
+const { ensureSlipEntry } = require('../lib/slipSetState');
 const { pendingAdditionalSamples, additionalSampleCompletionError } = require('../lib/additionalSamples');
 router.use(additionalSamplesRouter);
 const { normalizeAnalysisName, canonicalAnalysisName } = require('../lib/analysisName');
@@ -2502,6 +2504,19 @@ router.patch('/:id/assign', serializePetitionWrite(async (req, res) => {
     if (req.body?.sampleNumbers) await setLabSampleNumbers(doc, req.body.sampleNumbers);
 
     if (!isValidAssigneeInput(employeeId, name)) return badRequest(res, 'ข้อมูลเจ้าหน้าที่ไม่ถูกต้อง');
+    // มอบหมายรายชุดใบนำส่ง (งานพ่วง): เขียนเฉพาะชุดนั้น ไม่แตะผู้รับหลักเดิม
+    const slipKey = typeof req.body?.slipKey === 'string' ? req.body.slipKey : null;
+    if (slipKey !== null) {
+      if (!approvalSlipSets(doc).some((s) => s.key === slipKey)) return badRequest(res, 'ไม่พบชุดใบนำส่งนี้');
+      const entry = ensureSlipEntry(doc, slipKey);
+      if (entry.assignee?.acceptedAt && entry.assignee.employeeId !== String(employeeId).trim()) {
+        return res.status(409).json({ error: { message: `${entry.assignee.name} เริ่มงานชุดนี้แล้ว`, code: 'ASSIGNMENT_STARTED' } });
+      }
+      entry.assignee = { employeeId: String(employeeId).trim(), name: String(name).trim(), department, position, assignedAt: new Date(), assignedBy: user.name || user.email };
+      doc.markModified('slipStates');
+      await doc.save();
+      return res.json(doc);
+    }
     // Re-check จริง = สั่งผ่าน /lab-recheck (นับรอบ labRecheckCount) — เหมือน recheckAssignmentContext
     const recheck = isLabRecheckOpenForReassign(doc);
     const groupKeys = Array.isArray(req.body?.groupKeys) ? req.body.groupKeys.filter((k) => typeof k === 'string' && k) : [];
@@ -2727,6 +2742,16 @@ router.post('/:id/accept', serializePetitionWrite(async (req, res) => {
     }
     const name = user.name || user.email;
     const employeeId = user.employeeId || (!user._id ? String(req.body?.employeeId || '').trim() : '');
+    const slipKey = typeof req.body?.slipKey === 'string' ? req.body.slipKey : null;
+    const slipOwn = slipKey !== null ? (doc.slipStates || []).find((e) => e.key === slipKey)?.assignee : null;
+    if (slipOwn?.name) {
+      // เริ่มงานรายชุด: เฉพาะผู้รับของชุดหรือหัวหน้า
+      if (slipOwn.employeeId !== employeeId && slipOwn.name !== name && !isLabAssignHead(user)) {
+        return res.status(403).json({ error: { message: `ชุดนี้มอบหมายให้ ${slipOwn.name}` } });
+      }
+      if (!slipOwn.acceptedAt) { slipOwn.acceptedAt = new Date(); slipOwn.acceptedBy = name; doc.markModified('slipStates'); await doc.save(); }
+      return res.json(doc);
+    }
     const isAssignee = isPetitionAssignee(doc, employeeId, name);
     if (!isAssignee && !isLabAssignHead(user) && !(doc.adminOnly && isAdminUser)) {
       return res.status(403).json({ error: { message: `งานนี้มอบหมายให้ ${assignee.name}` } });
