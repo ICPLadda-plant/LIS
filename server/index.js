@@ -111,6 +111,7 @@ mountApi('/master-item-meta', require('./routes/masterItemMeta'));
 mountApi('/simple-methods', require('./routes/simpleMethods'));
 mountApi('/standard-times', require('./routes/standardTimes'));
 mountApi('/simple-method-exclusions', require('./routes/simpleMethodExclusions'));
+mountApi('/lab-summary-gaps', require('./routes/labSummaryGaps'));
 mountApi('/common-name-overrides', require('./routes/commonNameOverrides'));
 mountApi('/item-groups', require('./routes/itemGroups'));
 mountApi('/machines', require('./routes/machines'));

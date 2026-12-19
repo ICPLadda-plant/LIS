@@ -51,6 +51,8 @@ export function isLabWorkPendingOnAssignBoard(
   petition: PetitionAssignmentLike & Parameters<typeof isLabWorkAccepted>[0],
   groups: GroupLike[],
 ): boolean {
+  // ยังไม่มีผู้รับเลย ต้องอยู่บนบอร์ด แม้ QC บันทึกผล (firstResultAt) ไปก่อนแล้ว
+  if (!petition.assignedTo && !petition.labCompletedAt) return true;
   if (!isLabWorkAccepted(petition)) return true;
   return entries(petition).length > 0 && unassignedGroups(petition, groups).length > 0;
 }
