@@ -176,7 +176,7 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
         const bottom = sec.querySelector("tbody")!.getBoundingClientRect().bottom;
         over = Math.max(over, (bottom - sec.querySelector(".lrs-foot")!.getBoundingClientRect().top) / scale);
       });
-      if (over > 0.5) {
+      if (over > 2) { // ตารางที่ยืดเต็มหน้าแตะรหัสฟอร์มพอดี (เส้นขอบ ~1px) ไม่นับว่าล้น ไม่งั้นจะแบ่งจนเหลือหน้าละแถว
         const budget = split.budget - over - 2;
         setSplit({ ...split, budget, pages: splitByHeight(split.heights, budget) });
       }
