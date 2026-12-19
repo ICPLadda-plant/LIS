@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Check, ChevronsUpDown, Printer } from "lucide-react";
+import { CalendarIcon, Check, ChevronsUpDown, Printer } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -11,6 +11,7 @@ import PageHeader from "@/components/lis/PageHeader";
 import PrintPreviewDialog from "@/components/lis/PrintPreviewDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Calendar } from "@/components/ui/calendar";
 import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 import { labSlipLabel } from "@/lib/petitionQueueVisibility";
@@ -349,8 +350,22 @@ export default function LabResultSummary() {
     // เก็บเป็น dd/mm/พ.ศ. ให้ตรงกับแถวจริง; input type=date ใช้ yyyy-mm-dd (ค.ศ.)
     const date = (field: GapField, label: string) => {
       const [d, m, y] = (v[field] ?? "").split("/");
-      return <Input type="date" key={v[field] ?? ""} defaultValue={y ? `${+y - 543}-${m}-${d}` : ""} aria-label={label} className="h-8 min-w-[8rem] px-2 text-xs"
-        onChange={(e) => saveGap(row.sortKey, field, buddhistDate(e.target.value))} />;
+      const selected = y ? new Date(+y - 543, +m - 1, +d) : undefined;
+      const pad = (n: number) => String(n).padStart(2, "0");
+      return (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button type="button" variant="outline" aria-label={label} className="h-8 min-w-[7.5rem] justify-start gap-1.5 px-2 text-xs font-normal">
+              <CalendarIcon className="h-3.5 w-3.5 text-muted-foreground" />
+              {v[field] || <span className="text-muted-foreground">วว/ดด/ปปปป</span>}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent className="w-auto p-0" align="start">
+            <Calendar mode="single" selected={selected} defaultMonth={selected ?? new Date()} initialFocus
+              onSelect={(dt) => saveGap(row.sortKey, field, dt ? `${pad(dt.getDate())}/${pad(dt.getMonth() + 1)}/${dt.getFullYear() + 543}` : "")} />
+          </PopoverContent>
+        </Popover>
+      );
     };
     return {
       receivedDate: date("receivedDate", "วันที่รับตัวอย่าง"),
