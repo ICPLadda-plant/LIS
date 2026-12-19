@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { CalendarIcon, Check, ChevronsUpDown, Printer } from "lucide-react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -55,8 +55,20 @@ type SummaryRow = {
 // คอลัมน์ตามแบบฟอร์ม FM-QP-07-04-002 R02 (%AI แยก หลัก/รอง เป็น header 2 ชั้น)
 const FORM_CODE = "FM-QP-07-04-002-R02 (09/02/69)";
 
-// ponytail: ตายตัวหน้าละ 18 ตัวอย่างตามที่ผู้ใช้กำหนด; ถ้าหมายเหตุยาวหลายบรรทัดจนล้น ค่อยลดจำนวนหรือกลับไปแบ่งตามความสูงจริง
-const ROWS_PER_PAGE = 18;
+// พื้นที่ในหน้า A4 แนวนอน (px ที่ 96dpi): สูง 210mm − padding บน 10mm − ล่าง 7mm (ต้องตรงกับ .lrs-page)
+const PAGE_INNER_PX = ((210 - 17) * 96) / 25.4;
+
+/** แบ่ง index แถวเป็นหน้าตามความสูงจริง ใส่ให้เต็มที่สุดโดยไม่เกิน budget; แถวที่สูงเกินหน้าได้หน้าเดียวของมันเอง */
+export function packRows(heights: number[], budget: number): number[][] {
+  const pages: number[][] = [[]];
+  let used = 0;
+  heights.forEach((h, i) => {
+    if (used + h > budget && pages.at(-1)!.length) { pages.push([]); used = 0; }
+    pages.at(-1)!.push(i);
+    used += h;
+  });
+  return pages;
+}
 
 const dash = (v?: string | null) => v?.trim() || "-";
 const noEmoji = (v?: string | null) => v?.replace(/[\p{Extended_Pictographic}\uFE0F\u200D]/gu, "").replace(/\s+/g, " ").trim();
@@ -91,15 +103,16 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs sub,.lrs sup{font-size:8pt!important;}
 .lrs-page{width:297mm;height:210mm;padding:10mm 10mm 7mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
-.lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
+.lrs-head{position:relative;display:flex;align-items:center;margin-bottom:6px;}
 .lrs-head img{height:44px;}
-.lrs-title{flex:1;text-align:center;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
+.lrs-title{position:absolute;left:0;right:0;text-align:center;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs table{border-collapse:collapse;width:100%;table-layout:fixed;}
 .lrs th,.lrs td{border:1px solid #000;padding:2px 4px;vertical-align:middle;word-break:break-word;}
 .lrs th{text-align:center;vertical-align:middle;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
-.lrs-foot{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;}
+.lrs-foot{padding-top:4mm;display:flex;justify-content:space-between;}
+.lrs-page.lrs-measure{height:auto;}
 `;
 // สัดส่วนความกว้าง (อิงแบบฟอร์ม แล้วปรับให้วันที่/ชื่อผู้วิเคราะห์ไม่ล้น และหมายเหตุตัวเล็กใช้พื้นที่น้อยลง)
 const COL_WIDTHS = [850, 1050, 2100, 650, 1050, 1900, 850, 850, 950, 850, 1050, 1050, 2150];
@@ -112,7 +125,7 @@ function SummaryTableHead({ className, children }: { className?: string; childre
       <tr>
         {["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อสาร", "เวลา", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
         <th colSpan={2} scope="colgroup" className={className}>%AI</th>
-        <th rowSpan={2} scope="col" className={className}>Density (T<sub>30 °C</sub>)<br />g/cm<sup>3</sup></th>
+        <th rowSpan={2} scope="col" className={className}>Density <span className="whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>(T<sub>30&nbsp;°C</sub>)</span><br />g/cm<sup>3</sup></th>
         {["เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
         {children}
       </tr>
@@ -152,11 +165,26 @@ function SummaryCells({ row, className = "", center = "", edit, onEdit }: { row:
 }
 
 function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
-  const pages = Array.from({ length: Math.max(1, Math.ceil(rows.length / ROWS_PER_PAGE)) }, (_, i) => rows.slice(i * ROWS_PER_PAGE, (i + 1) * ROWS_PER_PAGE));
+  // รอบแรกวางทุกแถวในหน้าเดียว (ไม่จำกัดความสูง) เพื่อวัดความสูงจริงของแต่ละแถว แล้วค่อยแบ่งหน้า; วัดใหม่เมื่อข้อมูลหรือฟอนต์เปลี่ยน
+  const ref = useRef<HTMLDivElement>(null);
+  const [fontTick, setFontTick] = useState(0);
+  const [fit, setFit] = useState<{ rows: SummaryRow[]; tick: number; pages: SummaryRow[][] } | null>(null);
+  useEffect(() => { void document.fonts?.ready.then(() => setFontTick(1)); }, []);
+  const measuring = !fit || fit.rows !== rows || fit.tick !== fontTick;
+  useLayoutEffect(() => {
+    if (!measuring) return;
+    const page = ref.current?.querySelector<HTMLElement>(".lrs-page");
+    if (!page) return;
+    const h = (sel: string) => page.querySelector<HTMLElement>(sel)?.offsetHeight ?? 0;
+    const fixed = h(".lrs-head") + 6 + h("thead") + h(".lrs-foot") + 4; // 6 = margin ใต้หัว, 4 = กันเศษเส้นขอบ
+    const heights = Array.from(page.querySelectorAll<HTMLElement>("tbody tr"), (tr) => tr.offsetHeight);
+    setFit({ rows, tick: fontTick, pages: packRows(heights, PAGE_INNER_PX - fixed).map((g) => g.map((i) => rows[i])) });
+  });
+  const pages = measuring ? [rows] : fit.pages;
   return (
-    <div className="lrs bg-white text-black">
+    <div ref={ref} className="lrs bg-white text-black">
       {pages.map((chunk, i) => (
-        <section key={i} className="lrs-page">
+        <section key={i} className={measuring ? "lrs-page lrs-measure" : "lrs-page"}>
           <div className="lrs-head">
             <img src={ICP_LADDA_LOGO_URL} alt="ICP Ladda" />
             <div className="lrs-title">บันทึกการรับตัวอย่างทดสอบ</div>
@@ -199,7 +227,7 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
       batchNo: dash(item.batchNo),
       aiMain: aiRows[0] ? aiLabel(aiRows[0]) : "-",
       aiSub: aiRows.length > 1 ? aiRows.slice(1).map(aiLabel) : ["-"],
-      density: dash(density),
+      density: dash(density?.replace(/\s*g\s*\/\s*(cm|ml).*$/i, "")), // หน่วยอยู่ที่หัวคอลัมน์แล้ว
       slipNo: dash(labSlipLabel(petition, item)),
       analyst: firstNameOnly(page?.analystName ?? "") || "-",
       analyzedDate: buddhistDate(slip?.completedAt) || page?.sample.testedDate || "-",
