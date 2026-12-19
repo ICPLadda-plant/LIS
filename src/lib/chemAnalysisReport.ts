@@ -123,11 +123,11 @@ function aiRow(rows: LabReportRow[], item: PetitionItem): LabReportRow | undefin
 // ยาผสม (A + B) มีแถว %AI หลายแถว: รายงาน Lab ต่อหน่วย "% W/V|W/W" เฉพาะแถวสารออกฤทธิ์ ถ้าไม่เจอใช้แถวเดียวแบบเดิม
 function aiRows(rows: LabReportRow[], item: PetitionItem): LabReportRow[] {
   const withUnit = rows.filter((row) => /%\s*W\/[VW]/i.test(row.result));
-  if (withUnit.length) return withUnit;
-  // ยังไม่มีผล (result "-") ไม่มีหน่วย %W/V|W/W — จับแถวจากชื่อสาร เพื่อให้เกณฑ์ยังแสดง
+  // ยังไม่มีผล/กรอกไม่ใส่หน่วย %W/V|W/W — จับแถวจากชื่อสารด้วย ไม่งั้นยาผสมเหลือสารเดียว
   const keys = parseSubstances(item.commonName ?? "").map(matchSubstanceKey);
   const named = rows.filter((row) => !SG_PATTERN.test(row.testItem) && keys.includes(matchSubstanceKey(row.testItem)));
-  if (named.length) return named;
+  const merged = rows.filter((row) => withUnit.includes(row) || named.includes(row));
+  if (merged.length) return merged;
   const single = aiRow(rows, item);
   return single ? [single] : [];
 }
