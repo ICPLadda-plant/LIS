@@ -403,8 +403,7 @@ export default function LabResultSummary() {
         />
         <div className="overflow-x-auto rounded-lg border bg-card text-card-foreground shadow-sm">
           <table className="w-full table-fixed text-xs">
-            {/* px สำหรับคอลัมน์สั้น, ชื่อสาร/Batch/หมายเหตุ แบ่งพื้นที่ที่เหลือ */}
-            <colgroup>{[60, 76, 0, 52, 76, 0, 50, 50, 72, 56, 76, 70, 0].map((w, j) => <col key={j} style={w ? { width: w } : undefined} />)}</colgroup>
+            <colgroup>{COL_WIDTHS.map((w, j) => <col key={j} style={{ width: `${(w / COL_TOTAL) * 100}%` }} />)}</colgroup>
             <SummaryTableHead className={th} />
             <tbody className="divide-y divide-border">
               {busy && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">กำลังโหลด…</td></tr>}
