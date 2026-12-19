@@ -411,6 +411,8 @@ export default function LabResultSummary() {
 
   const busy = loading || !parameters || !results;
   const colCount = COL_WIDTHS.length + 1;
+  // แถวว่างที่บันทึกแล้วแสดงเป็นข้อความปกติ; ดับเบิลคลิกเพื่อเปิดช่องแก้ทั้งแถว
+  const gapOpen = (row: SummaryRow) => !!drafts[row.sortKey] || !Object.values(gapValues?.get(row.sortKey) ?? {}).some(Boolean);
 
   // แถวจริง: ดับเบิลคลิกช่องเพื่อแก้ แล้วกดบันทึกท้ายแถว; เลขที่ตัวอย่างคลิกเพื่อเปิดผล Lab
   const startEdit = (row: SummaryRow, k: CellKey) => setDrafts((d) => ({
@@ -446,9 +448,10 @@ export default function LabResultSummary() {
               {!busy && rows.map((row) => (
                 <tr key={row.key} className="align-top hover:bg-accent">
                   <SummaryCells row={row} className="break-words px-1.5 py-2" center="whitespace-nowrap text-center"
-                    edit={row.petitionId ? draftEditors(row) : gapEditors(row)} onEdit={row.petitionId ? (k) => startEdit(row, k) : undefined} />
+                    edit={row.petitionId ? draftEditors(row) : gapOpen(row) ? gapEditors(row) : undefined}
+                    onEdit={row.petitionId ? (k) => startEdit(row, k) : gapOpen(row) ? undefined : () => setDrafts((d) => ({ ...d, [row.sortKey]: {} }))} />
                   <td className="px-1 py-1.5 text-center">
-                    {(drafts[row.sortKey] || !row.petitionId) &&
+                    {(drafts[row.sortKey] || (!row.petitionId && gapOpen(row))) &&
                       <Button type="button" size="sm" className="h-8 px-1.5 text-xs" disabled={!drafts[row.sortKey]} onClick={() => saveDraft(row.sortKey)}>บันทึก</Button>}
                   </td>
                 </tr>
