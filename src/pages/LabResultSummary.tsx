@@ -39,6 +39,7 @@ type SummaryRow = {
   sortKey: number;
   sampleNo: string;
   receivedDate: string;
+  receivedTime: string;
   sampleName: string;
   productionDate: string;
   batchNo: string;
@@ -87,14 +88,14 @@ export function fillGaps<T extends { sortKey: number }>(rows: T[], start: number
 }
 
 const blankRow = (sortKey: number): SummaryRow => ({
-  key: `gap-${sortKey}`, petitionId: "", sortKey, sampleNo: "\u00a0", receivedDate: "", sampleName: "", productionDate: "", batchNo: "",
+  key: `gap-${sortKey}`, petitionId: "", sortKey, sampleNo: "\u00a0", receivedDate: "", receivedTime: "", sampleName: "", productionDate: "", batchNo: "",
   aiMain: "", aiSub: [], density: "", slipNo: "", analyst: "", analyzedDate: "", note: "",
 });
 
 const SUMMARY_PRINT_CSS = `
 @page { size: A4 landscape; margin: 0; }
 body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
-.lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:14pt!important;line-height:1.15;}
+.lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:12pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
 .lrs-page{width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
@@ -107,11 +108,11 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs th{text-align:center;vertical-align:middle;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
-.lrs td.note{font-size:11pt!important;}
+.lrs td.note{font-size:10pt!important;}
 .lrs-foot{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;}
 `;
 // สัดส่วนความกว้าง (อิงแบบฟอร์ม แล้วปรับให้วันที่/ชื่อผู้วิเคราะห์ไม่ล้น และหมายเหตุตัวเล็กใช้พื้นที่น้อยลง)
-const COL_WIDTHS = [850, 1050, 2300, 1050, 1900, 900, 900, 950, 850, 1050, 1050, 2300];
+const COL_WIDTHS = [850, 1050, 2100, 650, 1050, 1900, 850, 850, 950, 850, 1050, 1050, 2150];
 const COL_TOTAL = COL_WIDTHS.reduce((a, b) => a + b, 0);
 
 function SummaryTableHead({ className }: { className?: string }) {
@@ -119,7 +120,7 @@ function SummaryTableHead({ className }: { className?: string }) {
   return (
     <thead>
       <tr>
-        {["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อสาร", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
+        {["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อสาร", "เวลา", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
         <th colSpan={2} scope="colgroup" className={className}>%AI</th>
         {["Density (T30 °C)", "เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
       </tr>
@@ -128,7 +129,12 @@ function SummaryTableHead({ className }: { className?: string }) {
   );
 }
 
-type CellKey = "sampleNo" | "receivedDate" | "sampleName" | "productionDate" | "batchNo" | "aiMain" | "aiSub" | "density" | "slipNo" | "analyzedDate" | "analyst" | "note";
+type CellKey = "sampleNo" | "receivedDate" | "receivedTime" | "sampleName" | "productionDate" | "batchNo" | "aiMain" | "aiSub" | "density" | "slipNo" | "analyzedDate" | "analyst" | "note";
+
+const receiptTime = (iso?: string) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !isNaN(+d) ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "-";
+};
 
 function SummaryCells({ row, className = "", center = "", edit }: { row: SummaryRow; className?: string; center?: string; edit?: Partial<Record<CellKey, ReactNode>> }) {
   const c = `${className} ${center}`;
@@ -137,6 +143,7 @@ function SummaryCells({ row, className = "", center = "", edit }: { row: Summary
       <td className={c}>{edit?.sampleNo ?? row.sampleNo}</td>
       <td className={`${c} nw`}>{edit?.receivedDate ?? row.receivedDate}</td>
       <td className={className}>{edit?.sampleName ?? row.sampleName}</td>
+      <td className={`${c} nw`}>{edit?.receivedTime ?? row.receivedTime}</td>
       <td className={`${c} nw`}>{edit?.productionDate ?? row.productionDate}</td>
       <td className={className}>{edit?.batchNo ?? row.batchNo}</td>
       <td className={c}>{edit?.aiMain ?? row.aiMain}</td>
@@ -206,6 +213,7 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
       sortKey: (petition.sampleLabelNumbers?.year ?? 0) * 1e6 + (Number(item.sampleId) || 0),
       sampleNo: formatLabSampleNo(petition, item.sampleId),
       receivedDate: buddhistDate(labReceiptForItem(petition, item)?.receivedAt) || page?.sample.receivedDate || "-",
+      receivedTime: receiptTime(labReceiptForItem(petition, item)?.receivedAt),
       sampleName: displayDrugName(item.sampleName || item.commonName || "-"),
       productionDate: buddhistDate(item.productionDate ?? undefined) || "-",
       batchNo: dash(item.batchNo),
@@ -330,7 +338,7 @@ export default function LabResultSummary() {
   // ตัวเลือก dropdown ของแถวว่าง: ค่าที่มีอยู่แล้วในตาราง, ชื่อสามัญจาก master items, ผู้ผลิต/ผู้ขายจากคำร้อง
   const gapOptions = useMemo(() => {
     const real = rows.filter((r) => r.petitionId);
-    const col = (f: Exclude<CellKey, "note" | "sampleNo" | "sampleName" | "density">) => uniqSorted(real.flatMap((r) => r[f]));
+    const col = (f: Exclude<CellKey, "note" | "sampleNo" | "sampleName" | "density" | "receivedTime">) => uniqSorted(real.flatMap((r) => r[f]));
     const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
     return {
       analyst: col("analyst"), sampleName: commonNames,
@@ -370,6 +378,7 @@ export default function LabResultSummary() {
     return {
       receivedDate: date("receivedDate", "วันที่รับตัวอย่าง"),
       sampleName: combo("sampleName", "ชื่อสามัญ", gapOptions.sampleName),
+      receivedTime: text("receivedTime", "00:00", "เวลา"),
       productionDate: date("productionDate", "วันที่ผลิต/วันที่นำเข้า"),
       batchNo: text("batchNo", "Batch", "Batch No."),
       aiMain: text("aiMain", "หลัก", "%AI หลัก"),
@@ -393,7 +402,7 @@ export default function LabResultSummary() {
           actions={<Button onClick={() => setPrintOpen(true)} disabled={busy || rows.length === 0}><Printer className="h-4 w-4" />พิมพ์</Button>}
         />
         <div className="overflow-x-auto rounded-lg border bg-card text-card-foreground shadow-sm">
-          <table className="w-full text-sm">
+          <table className="w-full text-xs">
             <SummaryTableHead className={th} />
             <tbody className="divide-y divide-border">
               {busy && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">กำลังโหลด…</td></tr>}
