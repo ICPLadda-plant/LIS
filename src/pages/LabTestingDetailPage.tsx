@@ -1505,7 +1505,8 @@ export default function LabTestingDetailPage() {
     calcPetition,
     buildLabReportPages(calcPetition, [], calculationGroups).map((page, index) => {
       const recorder = recorderOf(calcPetition.items?.[index]?.seq);
-      return recorder ? { ...page, analystName: fullThaiTitle(recorder), substanceAnalystNames: undefined } : page;
+      // สารผสมที่มอบหมายแยกรายสาร: ใช้ชื่อรายสาร (Cartap คนหนึ่ง Feno อีกคน) ห้ามให้คนบันทึกผลคนแรกทับ
+      return recorder && !page.substanceAnalystNames?.length ? { ...page, analystName: fullThaiTitle(recorder) } : page;
     }),
     calculationGroups,
     (seq) => {
