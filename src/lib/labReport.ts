@@ -9,7 +9,6 @@ import { isPaclobutrazolItem } from "@/lib/paclobutrazolFields";
 import { assignmentKeyCovers, assignmentsForGroup, buildSubstanceGroups, groupKeyWithoutSubstance, substanceIndexOfGroupKey } from "@/lib/labSubstanceGroups";
 import { labReceivedAt } from "@/lib/receiveStatus";
 import { sampleLabelGroupKey } from "@/lib/petitionSampler";
-import { slipConclusionNote } from "@/lib/slipSetState";
 
 /** ป้าย L ที่ Lab รับของรายการนี้ (คำร้องที่รับทีละป้าย) — ไม่มี = รับทั้งคำร้องแบบเดิม */
 export function labReceiptForItem(petition: Petition, item: PetitionItem) {
@@ -317,7 +316,7 @@ export function buildLabReportPages(
       analystName: analystForItem(item),
       substanceAnalystNames: substanceAnalystsForItem(item),
       labHeadName: approverForItem(item),
-      remark: slipConclusionNote(petition, sampleLabelGroupKey(item)) || "",
+      remark: petition.conclusionNote || "",
     };
   });
 }

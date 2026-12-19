@@ -61,7 +61,6 @@ import PersonFilterSelect from '@/components/lis/PersonFilterSelect';
 import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
 import { buildSubstanceGroups } from '@/lib/labSubstanceGroups';
 import { itemAssignees } from '@/lib/substanceAssignment';
-import { slipSetsToStart } from '@/lib/slipSetState';
 import { matchesPerson, mergePersonOptions, personOptions } from '@/lib/personFilter';
 
 import { displayDrugName } from '@/lib/drugDisplayName';
@@ -249,8 +248,7 @@ export default function LabTestingPage() {
     if (acceptingId) return;
     setAcceptingId(p._id);
     try {
-      const slipKey = slipSetsToStart(p, user)[0];
-      await api.post<Petition>(`/petitions/${p._id}/accept`, { employeeId: user?.employeeId, machines, ...(slipKey !== undefined ? { slipKey } : {}) });
+      await api.post<Petition>(`/petitions/${p._id}/accept`, { employeeId: user?.employeeId, machines });
       toast.success(`เริ่มงาน ${p.petitionNo} แล้ว`);
       setStartTarget(null);
       refresh();
@@ -340,7 +338,6 @@ export default function LabTestingPage() {
       await api.patch<Petition>(`/petitions/${card._id}/reassign`, {
         employeeId: employee.employeeId, name: employee.name, department: employee.department, position: employee.position,
         groupKeys, allGroupKeys: allGroups.map((g) => g.groupKey),
-        slipKey: card.labGroupKey,
       });
       toast.success(`เปลี่ยนผู้รับงาน ${card.labLabelKey || card.petitionNo} เป็น ${employee.name} แล้ว`);
       setReassignTarget(null);

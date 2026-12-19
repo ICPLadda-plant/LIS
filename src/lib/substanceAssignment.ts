@@ -74,8 +74,6 @@ function isCarriedOverGroup(petition: PetitionAssignmentLike, group: GroupLike):
 /** ผู้ใช้เป็นผู้รับงานหลักหรือผู้รับสารบางตัวของคำร้อง */
 export function isPetitionAssignee(petition: PetitionAssignmentLike, user: AssigneeRef | null | undefined): boolean {
   if (isAssignedTo(petition.assignedTo, user)) return true;
-  // ผู้รับรายชุดใบนำส่ง (งานพ่วง)
-  if ((petition as { slipStates?: { assignee?: PetitionAssignee | null }[] }).slipStates?.some((e) => e.assignee && isAssignedTo(e.assignee, user))) return true;
   return entries(petition).some((e: PetitionAssignee) => isAssignedTo(e, user));
 }
 
