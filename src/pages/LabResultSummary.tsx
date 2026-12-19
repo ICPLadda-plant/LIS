@@ -53,7 +53,7 @@ type SummaryRow = {
 };
 
 // คอลัมน์ตามแบบฟอร์ม FM-QP-07-04-002 R02 (%AI แยก หลัก/รอง เป็น header 2 ชั้น)
-const FORM_CODE = "FM-QP-07-04-002-R02 (22/01/69)";
+const FORM_CODE = "FM-QP-07-04-002-R02 (09/02/69)";
 
 /** แบ่ง index แถวเป็นหน้า ๆ ตามความสูงจริง ไม่ให้เกิน maxHeight (แถวเดียวที่สูงเกินหน้าได้หน้าของตัวเอง) */
 export function splitByHeight(heights: number[], maxHeight: number): number[][] {
@@ -97,6 +97,7 @@ const SUMMARY_PRINT_CSS = `
 body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs,.lrs *{font-family:${A4_PRINT_FONT_FAMILY};font-size:12pt!important;line-height:1.15;}
 .lrs .lrs-title{font-size:${A4_PRINT_FONT_SIZE}!important;}
+.lrs sub{font-size:8pt!important;}
 .lrs-page{width:297mm;height:210mm;padding:10mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
 .lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
@@ -122,7 +123,8 @@ function SummaryTableHead({ className }: { className?: string }) {
       <tr>
         {["เลขที่ตัวอย่าง", "วันที่รับตัวอย่าง", "ชื่อสาร", "เวลา", "วันที่ผลิต/วันที่นำเข้า", "Batch No."].map(cell)}
         <th colSpan={2} scope="colgroup" className={className}>%AI</th>
-        {["Density (T30 °C)", "เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
+        <th rowSpan={2} scope="col" className={className}>Density (T<sub>30 °C</sub>)</th>
+        {["เลขที่ใบนำส่ง", "วันที่วิเคราะห์", "ผู้ทำการวิเคราะห์", "หมายเหตุ"].map(cell)}
       </tr>
       <tr><th scope="col" className={className}>หลัก</th><th scope="col" className={className}>รอง</th></tr>
     </thead>
