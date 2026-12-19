@@ -220,12 +220,12 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
 }
 
 // ค่าที่ Lab เติมเองในแถวเลขตัวอย่างที่ว่าง (เก็บที่ /lab-summary-gaps)
-type GapField = Exclude<CellKey, "note"> | "manufacturer" | "seller";
+type GapField = CellKey | "manufacturer" | "seller";
 type GapValues = Partial<Record<GapField, string>>;
 const uniqSorted = (values: (string | undefined)[]) =>
   [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
 const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
-const gapNote = (v: GapValues) => [v.manufacturer && `ผู้ผลิต ${v.manufacturer}`, v.seller && `ผู้ขาย ${v.seller}`].filter(Boolean).join(" / ");
+const gapNote = (v: GapValues) => [v.note, v.manufacturer && `ผู้ผลิต ${v.manufacturer}`, v.seller && `ผู้ขาย ${v.seller}`].filter(Boolean).join(" / ");
 
 /** dropdown ค้นหาได้ + พิมพ์ค่าใหม่เองได้ สำหรับแถวเลขตัวอย่างที่ว่าง */
 function GapCombo({ value = "", options, placeholder, onChange }: { value?: string; options: string[]; placeholder: string; onChange: (v: string) => void }) {
@@ -332,8 +332,8 @@ export default function LabResultSummary() {
     const col = (f: Exclude<CellKey, "note" | "sampleNo" | "sampleName" | "density">) => uniqSorted(real.flatMap((r) => r[f]));
     const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
     return {
-      receivedDate: col("receivedDate"), productionDate: col("productionDate"), batchNo: col("batchNo"), aiMain: col("aiMain"),
-      aiSub: col("aiSub"), slipNo: col("slipNo"), analyzedDate: col("analyzedDate"), analyst: col("analyst"), sampleName: commonNames,
+      receivedDate: col("receivedDate"), productionDate: col("productionDate"),
+      slipNo: col("slipNo"), analyzedDate: col("analyzedDate"), analyst: col("analyst"), sampleName: commonNames,
       manufacturer: uniqSorted(items.map(({ p, item }) => labelManufacturerName(p, item))),
       seller: uniqSorted(items.map(({ item }) => item.labelSeller)),
     } satisfies Partial<Record<GapField, string[]>>;
@@ -343,21 +343,23 @@ export default function LabResultSummary() {
     const v = gapValues?.get(row.sortKey) ?? {};
     const combo = (field: GapField, placeholder: string, options: string[]) =>
       <GapCombo value={v[field]} options={options} placeholder={placeholder} onChange={(val) => saveGap(row.sortKey, field, val)} />;
+    const text = (field: GapField, placeholder: string, label = placeholder) =>
+      <Input key={v[field] ?? ""} defaultValue={v[field] ?? ""} placeholder={placeholder} aria-label={label} className="h-8 min-w-[5rem] px-2 text-xs"
+        onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v[field] ?? "")) saveGap(row.sortKey, field, val); }}
+        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />;
     return {
       sampleNo: combo("sampleNo", "เลขที่", [gapSampleNo(row.sortKey)]),
       receivedDate: combo("receivedDate", "วันที่รับ", gapOptions.receivedDate),
       sampleName: combo("sampleName", "ชื่อสามัญ", gapOptions.sampleName),
       productionDate: combo("productionDate", "วันที่ผลิต", gapOptions.productionDate),
-      batchNo: combo("batchNo", "Batch", gapOptions.batchNo),
-      aiMain: combo("aiMain", "หลัก", gapOptions.aiMain),
-      aiSub: combo("aiSub", "รอง", gapOptions.aiSub),
-      density: <Input key={v.density ?? ""} defaultValue={v.density ?? ""} placeholder="Density" aria-label="Density (T30 °C)" className="h-8 min-w-[5rem] px-2 text-xs"
-        onBlur={(e) => { const val = e.target.value.trim(); if (val !== (v.density ?? "")) saveGap(row.sortKey, "density", val); }}
-        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }} />,
+      batchNo: text("batchNo", "Batch", "Batch No."),
+      aiMain: text("aiMain", "หลัก", "%AI หลัก"),
+      aiSub: text("aiSub", "รอง", "%AI รอง"),
+      density: text("density", "Density", "Density (T30 °C)"),
       slipNo: combo("slipNo", "เลขที่ใบนำส่ง", gapOptions.slipNo),
       analyzedDate: combo("analyzedDate", "วันที่วิเคราะห์", gapOptions.analyzedDate),
       analyst: combo("analyst", "ผู้วิเคราะห์", gapOptions.analyst),
-      note: <div className="space-y-1">{combo("manufacturer", "ผู้ผลิต", gapOptions.manufacturer)}{combo("seller", "ผู้ขาย", gapOptions.seller)}</div>,
+      note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", gapOptions.manufacturer)}{combo("seller", "ผู้ขาย", gapOptions.seller)}</div>,
     };
   };
 
