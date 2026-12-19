@@ -29,7 +29,7 @@ const { qcResultAuditEvent, qcResultNote } = require('../lib/auditEvents');
 const { pendingAdditionalSamples, requiredSampleRoundId } = require('../lib/additionalSamples');
 const { currentUser, canTestSide } = require('./additionalSamples');
 const { normalizeRoles } = require('../lib/roles');
-const { canWriteLabResult } = require('../lib/resultWriteAccess');
+const { canWriteLabResult, labResultLock } = require('../lib/resultWriteAccess');
 const { notifyPetitionEvent } = require('../lib/lineNotify');
 const { serializePetitionWrite } = require('../lib/petitionWriteQueue');
 const { sampleIdentityKey } = require('../lib/sampleIdentity');
@@ -84,9 +84,7 @@ async function resultRoundContext(req, res, parameter) {
   const sampleRoundId = requiredSampleRoundId(petition, side, req.body.itemSeq);
   // ผล Lab ที่บันทึกแล้วเป็นโหมดดูอย่างเดียว — แก้ได้เฉพาะหลังกด "แก้ไข" (มี labEditSession);
   // หลังออกผลแล้วมีแต่หัวหน้า Lab ที่เปิด labEditSession ได้ (ดู lab-result-action)
-  const completedSlip = side === 'lab' && (petition.labCompletedSlips || []).some((slip) => (slip.itemSeqs || []).map(Number).includes(Number(item.seq)));
-  const editCoversItem = side === 'lab' && petition.labEditSession && (!petition.labEditSession.itemSeqs?.length || petition.labEditSession.itemSeqs.map(Number).includes(Number(item.seq)));
-  if (side === 'lab' && !editCoversItem && (petition.labApprovedAt || petition.labCompletedAt || completedSlip)) {
+  if (side === 'lab' && labResultLock(petition, item) === 'edit') {
     res.status(409).json({ error: 'ผล Lab บันทึกแล้ว กรุณากด "แก้ไข" และระบุเหตุผลก่อนแก้ค่า' });
     return null;
   }
@@ -729,11 +727,13 @@ router.put("/remark", serializePetitionWrite(async (req, res) => {
       return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     }
     const enteredBy = Object.fromEntries(Object.entries({ name: user.name || user.email, email: user.email, employeeId: user.employeeId }).filter(([, value]) => value != null));
-    // กฎเดียวกับการแก้ค่าผล Lab: บันทึกแล้วต้องเปิด "แก้ไข" (labEditSession) ก่อน
-    if (side === 'lab' && !petition.labEditSession && (petition.labApprovedAt || petition.labCompletedAt)) {
+    // กฎเดียวกับการแก้ค่าผล Lab: บันทึกแล้ว (รายชุดหรือทั้งใบ) ต้องเปิด "แก้ไข" ที่ครอบรายการนี้ก่อน
+    const lock = side === 'lab' ? labResultLock(petition, item) : null;
+    if (lock === 'edit') {
       return res.status(409).json({ error: 'ผล Lab บันทึกแล้ว กรุณากด "แก้ไข" และระบุเหตุผลก่อนแก้หมายเหตุ' });
     }
-    if (['approved', 'rejected'].includes(petition.status)) {
+    // คำร้องหรือชุดใบนำส่งที่ออก Final Result แล้ว: เฉพาะหัวหน้า
+    if (lock === 'closed' || ['approved', 'rejected'].includes(petition.status) || (petition.finalResultSets || []).some((set) => (set.itemSeqs || []).map(Number).includes(itemSeq))) {
       const roles = normalizeRoles(user);
       if (!roles.includes('admin') && !roles.includes(`${side}-head`)) {
         return res.status(403).json({ error: 'แก้ไขหมายเหตุของงานที่ปิดแล้วได้เฉพาะหัวหน้า' });
