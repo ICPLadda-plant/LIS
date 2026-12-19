@@ -19,6 +19,31 @@ vi.mock("@/lib/api", () => ({
 }));
 
 describe("CoaManualDialog", () => {
+  it("does not overwrite the SO batch and production date with an autofill guess", async () => {
+    const linkedRequest = {
+      _id: "request-linked", externalRequestId: "request-linked", status: "requested", revision: 0,
+      petitionId: "request-linked", petitionNoSnapshot: "SO-LINKED", selectedItemSeqs: [1],
+      customerSnapshot: { name: "Customer A" }, resultSnapshots: [],
+      sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade SO", commonName: "PRODUCT 10% SL", batchNo: "B-SO", productionDate: "2026-12-14" }],
+      createdAt: "2026-12-19", externalCoaRequest: { saleOrderNo: "SO-LINKED", line: 1 },
+    } as CoaDocument;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    vi.mocked(api.getErpCoaAutofill).mockResolvedValueOnce({
+      externalRequestId: linkedRequest._id, source: {},
+      sample: { itemSeq: 1, sampleName: "Trade ERP", commonName: "PRODUCT 10% SL", batchNo: "B-GUESSED", productionDate: "2026-11-30" },
+      results: [], match: null, candidates: [], stockCandidates: [], mfCandidates: [],
+      form: { template: "liquid", aiCriteria: "", needsDensity: true },
+      warnings: ["ไม่พบ Batch No. หรือวันที่ผลิตจริงจาก ERP"],
+      dataSources: { erp: true, stock: false, mf: false, lab: false, density: false },
+    });
+    render(<QueryClientProvider client={client}><CoaManualDialog open onOpenChange={vi.fn()} request={linkedRequest} onSaved={vi.fn()} /></QueryClientProvider>);
+
+    expect(await screen.findByDisplayValue("Trade ERP")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("B-SO")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("2026-12-14")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("B-GUESSED")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("ไม่พบ Batch No. หรือวันที่ผลิตจริงจาก ERP");
+  });
   beforeEach(() => {
     vi.clearAllMocks();
   });
