@@ -103,15 +103,15 @@ body{margin:0;color:#000;font-family:${A4_PRINT_FONT_FAMILY};}
 .lrs sub,.lrs sup{font-size:8pt!important;}
 .lrs-page{width:297mm;height:210mm;padding:10mm 10mm 7mm;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box;break-after:page;page-break-after:always;}
 .lrs-page:last-child{break-after:auto;page-break-after:auto;}
-.lrs-head{display:flex;align-items:center;gap:12px;margin-bottom:6px;}
+.lrs-head{position:relative;display:flex;align-items:center;margin-bottom:6px;}
 .lrs-head img{height:44px;}
-.lrs-title{flex:1;text-align:center;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
+.lrs-title{position:absolute;left:0;right:0;text-align:center;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs table{border-collapse:collapse;width:100%;table-layout:fixed;}
 .lrs th,.lrs td{border:1px solid #000;padding:2px 4px;vertical-align:middle;word-break:break-word;}
 .lrs th{text-align:center;vertical-align:middle;font-weight:${A4_PRINT_HEADING_FONT_WEIGHT}!important;}
 .lrs td.c{text-align:center;}
 .lrs td.nw{white-space:nowrap;}
-.lrs-foot{margin-top:auto;padding-top:4px;display:flex;justify-content:space-between;}
+.lrs-foot{padding-top:4mm;display:flex;justify-content:space-between;}
 .lrs-page.lrs-measure{height:auto;}
 `;
 // สัดส่วนความกว้าง (อิงแบบฟอร์ม แล้วปรับให้วันที่/ชื่อผู้วิเคราะห์ไม่ล้น และหมายเหตุตัวเล็กใช้พื้นที่น้อยลง)
