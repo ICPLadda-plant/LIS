@@ -20,6 +20,7 @@ const {
 const { currentUser } = require('./additionalSamples');
 const { approvalSlipSets, findSlipSet, isItemSideReady, isSetFullyApproved, isSetFinal } = require('../lib/approvalSlipSets');
 const { sampleLabelGroupKey } = require('../lib/sampleLabelNumber');
+const { ensureSlipEntry } = require('../lib/slipSetState');
 
 const CLOSED = ['approved', 'rejected'];
 
@@ -62,11 +63,17 @@ function writeAudit(petition, payload, notify) {
 function markSetFinal(petition, set, actor, now) {
   if (isSetFinal(petition, set) || !isSetFullyApproved(petition, set)) return false;
   const seqs = new Set(set.itemSeqs.map(Number));
-  const oos = (petition.itemApprovals || []).some((e) => seqs.has(Number(e.seq)) && e.status === 'approved' && e.conclusion === 'accepted-oos');
+  const oosEntries = (petition.itemApprovals || []).filter((e) => seqs.has(Number(e.seq)) && e.status === 'approved' && e.conclusion === 'accepted-oos');
+  const oos = oosEntries.length > 0;
   petition.finalResultSets = [...(petition.finalResultSets || []), {
     key: set.key, labels: set.labels, itemSeqs: set.itemSeqs, at: now, by: actor, conclusion: oos ? 'accepted-oos' : 'pass',
   }];
   if (typeof petition.markModified === 'function') petition.markModified('finalResultSets');
+  // สรุปผล/หมายเหตุรายชุด — รายงานของชุดนี้ไม่ดึงหมายเหตุของ batch อื่น
+  const entry = ensureSlipEntry(petition, set.key);
+  entry.conclusion = oos ? 'accepted-oos' : 'pass';
+  entry.conclusionNote = oosEntries.map((e) => `รายการที่ ${e.seq} (${e.side === 'lab' ? 'Lab' : 'QC'}): ${e.note || '-'}`).join('\n');
+  if (typeof petition.markModified === 'function') petition.markModified('slipStates');
   return true;
 }
 
