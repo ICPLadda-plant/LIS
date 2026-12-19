@@ -626,6 +626,29 @@ test('external COA without NAV Lot Description never guesses a Batch from generi
   assert.equal(enriched.sampleSnapshots[0].lotNo, undefined);
 });
 
+test('external COA never displays an FG inventory lot as Batch', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-FG-FALLBACK', Line: 10000, ItemNo: 'FC-FOSTO-15',
+    TradeName: 'Fostru', CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [
+      { item_no: 'FC-FOSTO-15', lot_no: 'FG261219-001', registering_date: '2026-12-19', stock_qty: 10 },
+      { item_no: 'FC-FOSTO-15', lot_no: 'FG261219-002', registering_date: '2026-12-19', stock_qty: 10 },
+    ],
+    mfRows: [],
+  }, [{
+    updatedAt: '2026-12-19',
+    items: [
+      { commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', batchNo: '26S-ANF1.5+24D3.76-519', productionDate: '2026-12-19' },
+      { commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', batchNo: '26S-ANF1.5+24D3.76-520', productionDate: '2026-12-19' },
+    ],
+  }]);
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
+});
+
 test('external COA reads Batch and production date only from matching NAV Lot Description', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-NAV-LOT', Line: 10000, ItemNo: 'ITEM-A',

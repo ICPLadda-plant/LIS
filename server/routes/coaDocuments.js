@@ -736,7 +736,7 @@ function navLotDescriptionSamples(sample, stockRows) {
       'registering_date', 'registeringDate',
       'Product Date', 'ProductDate', 'product_date', 'productDate', 'Prod. Date', 'Prod Date',
     ])) || lotSnapshot(lotNo).productionDate;
-    if (candidateItemNo !== itemNo || !lotNo || !productionDate) return [];
+    if (candidateItemNo !== itemNo || !lotNo || !productionDate || /^FG/i.test(lotNo)) return [];
     return [{
       lotNo,
       batchNo: lotNo.replace(/-[0-3]\d[01]\d\d{2}$/, ''),
@@ -761,11 +761,11 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
         if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
         if (source.status === EXTERNAL_COA_STATUS && !sample.batchNo && !sample.lotNo) {
           const navLots = navLotDescriptionSamples(sample, stockRows);
-          return navLots.length ? navLots.map((lot, index) => ({
+          if (navLots.length) return navLots.map((lot, index) => ({
             ...sample, ...lot, batchSource: 'navLotDescription',
             sourceItemSeq: Number(sample.sourceItemSeq || sample.itemSeq),
             itemSeq: Number(sample.itemSeq) + index,
-          })) : [sample];
+          }));
         }
         const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
@@ -783,7 +783,14 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
         const requestBatches = (requestMatch?.items || [])
           .filter((item) => item.batchNo && item.productionDate)
           .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
-        const sourceData = sampleFromSources(requestSource, stockRows, mfRows, requestMatch?.item);
+        const batchStockRows = stockRows.filter((row) => {
+          const lotDescription = manualText(
+            row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
+          );
+          const lotNo = manualText(row.lot_no || row.lotNo || row.LotNo || row['Lot No.']);
+          return Boolean(lotDescription) || !/^FG/i.test(lotNo);
+        });
+        const sourceData = sampleFromSources(requestSource, batchStockRows, mfRows, requestMatch?.item);
         const resolved = sourceData.sample;
         const explicitInventoryBatches = sourceData.stockCandidates
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productDate)
