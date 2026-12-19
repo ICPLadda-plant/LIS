@@ -151,7 +151,9 @@ function SummaryPrintPages({ rows }: { rows: SummaryRow[] }) {
     if (!page || !table) return;
     const fixed = page.querySelector<HTMLElement>(".lrs-head")!.offsetHeight + page.querySelector<HTMLElement>(".lrs-foot")!.offsetHeight + table.tHead!.offsetHeight;
     const heights = [...table.tBodies[0].rows].map((tr) => tr.offsetHeight);
-    setSplit({ rows, pages: splitByHeight(heights, page.clientHeight - fixed - 8) });
+    const cs = getComputedStyle(page); // clientHeight รวม padding 10mm บน/ล่าง ต้องหักออก
+    const inner = page.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    setSplit({ rows, pages: splitByHeight(heights, inner - fixed - 8) });
   }, [rows, split]);
   const pages = split?.rows === rows ? split.pages.map((idx) => idx.map((i) => rows[i])) : [rows];
   return (
