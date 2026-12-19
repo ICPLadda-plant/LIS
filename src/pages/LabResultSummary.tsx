@@ -1,6 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Printer } from "lucide-react";
+import { Check, ChevronsUpDown, Printer } from "lucide-react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
+import { buildPetitionMasterItemOptions, normalizeMasterItemPayload } from "@/lib/petitionMasterItem";
 import AppLayout from "@/components/lis/AppLayout";
 import PageHeader from "@/components/lis/PageHeader";
 import PrintPreviewDialog from "@/components/lis/PrintPreviewDialog";
@@ -120,13 +125,13 @@ function SummaryTableHead({ className }: { className?: string }) {
   );
 }
 
-function SummaryCells({ row, className = "", center = "" }: { row: SummaryRow; className?: string; center?: string }) {
+function SummaryCells({ row, className = "", center = "", nameCell }: { row: SummaryRow; className?: string; center?: string; nameCell?: ReactNode }) {
   const c = `${className} ${center}`;
   return (
     <>
       <td className={c}>{row.sampleNo}</td>
       <td className={`${c} nw`}>{row.receivedDate}</td>
-      <td className={className}>{row.sampleName}</td>
+      <td className={className}>{nameCell ?? row.sampleName}</td>
       <td className={`${c} nw`}>{row.productionDate}</td>
       <td className={className}>{row.batchNo}</td>
       <td className={c}>{row.aiMain}</td>
@@ -210,8 +215,41 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
   });
 }
 
+/** ช่องเลือกชื่อสามัญจาก master items สำหรับแถวเลขตัวอย่างที่ว่าง */
+function GapNamePicker({ value, options, onChange }: { value: string; options: string[]; onChange: (v: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const pick = (v: string) => { setOpen(false); if (v !== value) onChange(v); };
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button variant="outline" size="sm" role="combobox" aria-expanded={open} className="h-8 w-full min-w-[12rem] justify-between font-normal">
+          <span className={value ? "truncate" : "truncate text-muted-foreground"}>{value || "เลือกชื่อสามัญ"}</span>
+          <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-50" />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent className="w-[22rem] p-0" align="start">
+        <Command>
+          <CommandInput placeholder="ค้นหาชื่อสามัญ…" />
+          <CommandList>
+            <CommandEmpty>ไม่พบชื่อสามัญ</CommandEmpty>
+            <CommandGroup>
+              {value && <CommandItem value="__clear__" onSelect={() => pick("")} className="text-muted-foreground">ล้างค่า</CommandItem>}
+              {options.map((name) => (
+                <CommandItem key={name} value={name} onSelect={() => pick(name)}>
+                  <Check className={`h-4 w-4 ${name === value ? "opacity-100" : "opacity-0"}`} />{name}
+                </CommandItem>
+              ))}
+            </CommandGroup>
+          </CommandList>
+        </Command>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 export default function LabResultSummary() {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const groupMembership = useItemGroupMembership();
   // ponytail: ช่วงข้อมูลเท่ากับหน้าผลวิเคราะห์ Lab (100 คำร้องล่าสุด); ต้องการย้อนหลังมากกว่านี้ค่อยเพิ่มตัวกรองวันที่ + ดึงจาก server
   const { data, loading } = usePetitionList({ labApproved: true, limit: 100 });
@@ -219,6 +257,30 @@ export default function LabResultSummary() {
   const [parameters, setParameters] = useState<ParameterItem[] | null>(null);
   const [results, setResults] = useState<QCTestResult[] | null>(null);
   const [printOpen, setPrintOpen] = useState(false);
+
+  const { data: commonNames = [] } = useQuery({
+    queryKey: ["master-item-common-names"],
+    queryFn: async () => {
+      const res = await api.get<unknown>("/master-items");
+      const names = buildPetitionMasterItemOptions(normalizeMasterItemPayload(res.data.data))
+        .map((o) => o.commonName.trim()).filter(Boolean);
+      return [...new Set(names)].sort((a, b) => a.localeCompare(b, "th"));
+    },
+  });
+  const { data: gapNames } = useQuery({
+    queryKey: ["lab-summary-gaps"],
+    queryFn: async () => new Map(((await api.get<{ sortKey: number; commonName: string }[]>("/lab-summary-gaps")).data.data ?? []).map((g) => [g.sortKey, g.commonName])),
+  });
+  const saveGapName = async (sortKey: number, commonName: string) => {
+    const prev = gapNames;
+    queryClient.setQueryData(["lab-summary-gaps"], new Map(prev).set(sortKey, commonName));
+    try {
+      await api.put(`/lab-summary-gaps/${sortKey}`, { commonName });
+    } catch {
+      queryClient.setQueryData(["lab-summary-gaps"], prev);
+      toast.error("บันทึกชื่อสามัญไม่สำเร็จ");
+    }
+  };
 
   useEffect(() => {
     api.getParameters().then((all) => setParameters(all.filter(isReportParameter))).catch(() => setParameters([]));
@@ -240,8 +302,8 @@ export default function LabResultSummary() {
     results.forEach((r) => byPetition.set(r.petitionId, [...(byPetition.get(r.petitionId) ?? []), r]));
     return fillGaps(petitions
       .flatMap((p) => summaryRows(p, parameters, byPetition.get(p._id) ?? [], groupMembership))
-      .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, blankRow);
-  }, [petitions, parameters, results, groupMembership]);
+      .sort((a, b) => a.sortKey - b.sortKey), START_SAMPLE_NO, (k) => ({ ...blankRow(k), sampleName: gapNames?.get(k) ?? "" }));
+  }, [petitions, parameters, results, groupMembership, gapNames]);
 
   const busy = loading || !parameters || !results;
   const colCount = COL_WIDTHS.length;
@@ -261,7 +323,8 @@ export default function LabResultSummary() {
               {!busy && rows.length === 0 && <tr><td colSpan={colCount} className="px-3 py-6 text-center text-muted-foreground">ยังไม่มีตัวอย่างที่หัวหน้า Lab ออกผล</td></tr>}
               {!busy && rows.map((row) => (
                 <tr key={row.key} onClick={row.petitionId ? () => navigate(`/lab-results/${row.petitionId}`) : undefined} className={row.petitionId ? "cursor-pointer align-top hover:bg-accent" : "align-top"}>
-                  <SummaryCells row={row} className="px-3 py-2" center="whitespace-nowrap text-center" />
+                  <SummaryCells row={row} className="px-3 py-2" center="whitespace-nowrap text-center"
+                    nameCell={row.petitionId ? undefined : <GapNamePicker value={row.sampleName} options={commonNames} onChange={(v) => saveGapName(row.sortKey, v)} />} />
                 </tr>
               ))}
             </tbody>
