@@ -35,7 +35,8 @@ export function currentSampleResults(petition: SamplePetition, results: QCTestRe
 export function createResultAutosaveQueue() {
   const pending = new Map<string, { save: () => Promise<void>; timer: ReturnType<typeof setTimeout>; serialKey: string }>();
   const running = new Map<string, Promise<void>>();
-  const failed = new Set<string>();
+  // ponytail: เก็บงานที่ล้มไว้ retry ตอน flush; ถ้าล้มซ้ำค่อยแจ้ง error จริงจาก server
+  const failed = new Map<string, { save: () => Promise<void>; serialKey: string; error: unknown }>();
 
   const run = (key: string, save: () => Promise<void>, serialKey = key) => {
     const previous = running.get(serialKey);
@@ -45,7 +46,7 @@ export function createResultAutosaveQueue() {
         await save();
         failed.delete(key);
       } catch (error) {
-        failed.add(key);
+        failed.set(key, { save, serialKey, error });
         throw error;
       }
     })();
@@ -66,6 +67,7 @@ export function createResultAutosaveQueue() {
       pending.set(key, { save, timer, serialKey });
     },
     async flush() {
+      for (const [key, { save, serialKey }] of failed) if (!pending.has(key)) pending.set(key, { save, serialKey, timer: setTimeout(() => {}, 0) });
       while (pending.size || running.size) {
         for (const [key, { save, timer, serialKey }] of pending) {
           clearTimeout(timer);
@@ -74,7 +76,10 @@ export function createResultAutosaveQueue() {
         }
         await Promise.allSettled([...running.values()]);
       }
-      if (failed.size) throw new Error('บันทึกผลไม่สำเร็จ กรุณาแก้ไขช่องที่บันทึกไม่สำเร็จแล้วลองใหม่');
+      if (failed.size) {
+        const reason = [...failed.values()].map(({ error }) => error instanceof Error ? error.message : '').find(Boolean);
+        throw new Error(`บันทึกผลไม่สำเร็จ${reason ? `: ${reason}` : ' กรุณาแก้ไขช่องที่บันทึกไม่สำเร็จแล้วลองใหม่'}`);
+      }
     },
   };
 }

@@ -1458,9 +1458,9 @@ router.post('/:id/lab-result-action', serializePetitionWrite(async (req, res) =>
     if (!canTestSide(user, doc, 'lab')) return res.status(403).json({ error: { message: 'ไม่มีสิทธิ์แก้ไขผล Lab นี้' } });
     // หัวหน้า Lab แก้ไขผลได้ทุกช่วง (หลังออกผล/หลัง Final Result) — ต้องมีเหตุผลและเก็บ log; ล้างค่ายังทำได้เฉพาะก่อนออกผล
     const isLabHeadUser = normalizeRoles(user).some((role) => role === 'admin' || role === 'lab-head');
-    if (!isLabHeadUser) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab หรือ Admin ที่แก้ไขผล Lab ได้' } });
     if (['success', 'approved', 'rejected'].includes(doc.status) || doc.labApprovedAt) {
       const headOverride = isLabHeadUser && doc.status !== 'rejected' && action !== 'clear';
+      if (!isLabHeadUser) return res.status(403).json({ error: { message: 'เฉพาะหัวหน้า Lab หรือ Admin ที่แก้ไขผล Lab ได้' } });
       if (!headOverride) return res.status(409).json({ error: { message: 'ผล Lab ออกผลแล้ว ไม่สามารถแก้ไขหรือล้างค่าได้' } });
     }
     const session = doc.labEditSession || null;
