@@ -519,6 +519,7 @@ function externalCoaDate(row) {
 
 function externalCoaProductionDate(row) {
   return firstExternalValue(row, [
+    'registering_date', 'registeringDate',
     'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
     'ProductionDate', 'Production Date', 'production_date', 'productionDate',
     'MfgDate', 'MFGDate', 'Mfg Date', 'MFG Date',

@@ -585,7 +585,7 @@ test('Inventory Product Date and compact Lot Description supply the requested Ba
   assert.equal(result.stockCandidates[0].productDate, '2025-08-28');
 });
 
-test('Lot Description trailing DDMMYY overrides request, MF, registration, and shipment dates', () => {
+test('Stock registering_date overrides the date encoded in Lot Description', () => {
   const result = sampleFromSources({
     strictLotDescriptionDate: true,
     selectedItemSeqs: [10000],
@@ -610,7 +610,7 @@ test('Lot Description trailing DDMMYY overrides request, MF, registration, and s
 
   assert.equal(result.sample.lotNo, '26S-PCB25-480-091069');
   assert.equal(result.sample.batchNo, '480');
-  assert.equal(result.sample.productionDate, '2026-10-09');
+  assert.equal(result.sample.productionDate, '2026-10-10');
 });
 
 test('request Batch keeps its matching request production date instead of an unrelated FG stock date', () => {
