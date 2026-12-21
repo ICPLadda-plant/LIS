@@ -21,6 +21,7 @@ const LEGACY_IGNORED_TOKENS = new Set([
 const PHYSICAL_ENGLISH = {
   'ของเหลวใส': 'Clear liquid', 'ของเหลวขุ่น': 'Cloudy liquid', 'ของเหลวหนืด': 'Viscous liquid',
   'เม็ดทรงกระบอก': 'Cylindrical granules', 'เกล็ด': 'Flakes', 'ผงละเอียด': 'Fine powder',
+  'ผงละเอียดสีเหลือง': 'Fine yellow powder',
   'ผงละเลียด': 'Fine powder', 'เม็ดทราย': 'Sand granules', 'เม็ดหยาบ': 'Coarse granules',
   'เม็ด': 'Granules', 'ก้อนเล็ก': 'Small blocks', 'ก้อนใหญ่': 'Large blocks',
   'ใส': 'Clear', 'ไม่มีสี': 'Colorless', 'ใสไม่มีสี': 'Colorless', 'ขาว': 'White',
