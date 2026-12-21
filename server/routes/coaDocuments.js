@@ -298,6 +298,11 @@ function commonNameRegexes(value) {
     .filter((regex, index, rows) => rows.findIndex((row) => String(row) === String(regex)) === index);
 }
 
+function legacyProductSearchRegex(value) {
+  const activeIngredient = String(value || '').match(/[A-Za-z]{4,}/)?.[0] || String(value || '');
+  return new RegExp(escapeRegex(activeIngredient), 'i');
+}
+
 function aiResultUpdatedTime(results, commonName) {
   return Math.max(0, ...(results || [])
     .filter((result) => resultRowsFromQc([result], commonName).ai)
@@ -1799,15 +1804,21 @@ router.get('/lab-ai-lookup', async (req, res) => {
       throw errorWithStatus('กรุณาระบุ Batch No. และชื่อสามัญเพื่อค้นหาผล %AI', 400);
     }
 
+    const productSearch = legacyProductSearchRegex(commonName);
     const [petitions, legacyRows] = await Promise.all([
       Petition.find({
-        'items.commonName': commonNameRegex(commonName),
+        $or: [
+          { 'items.commonName': commonNameRegex(commonName) },
+          { 'items.commonName': productSearch },
+          { 'items.sampleName': productSearch },
+        ],
         status: { $ne: 'rejected' },
       }).sort({ updatedAt: -1 }).limit(200).lean(),
       LegacyLabResult.find({
         $or: [
           { batch_no: exactTrimmedRegex(batchNo) },
           { sample_name: commonNameRegex(commonName) },
+          { sample_name: productSearch },
         ],
       }).lean(),
     ]);
@@ -2327,6 +2338,7 @@ module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaD
 module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocumentsWithHistory;
 module.exports.enrichExternalCoaDocumentsWithHistoricalBatches = enrichExternalCoaDocumentsWithHistoricalBatches;
 module.exports.productionPetitionMatchClausesForExternalRows = productionPetitionMatchClausesForExternalRows;
+module.exports.legacyProductSearchRegex = legacyProductSearchRegex;
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;
 module.exports.sortCoaRows = sortCoaRows;
 module.exports.fetchExternalCoaDocuments = fetchExternalCoaDocuments;

@@ -1275,6 +1275,12 @@ test('production petition lookup finds mixed formulas when active ingredients ar
   assert.match(String(clauses[2]['items.commonName']), /ANILOFOS.*PROPANIL/);
 });
 
+test('Lab lookup finds legacy product names that omit the salt suffix', () => {
+  const regex = router.legacyProductSearchRegex('BISPYRIBAC-SODIUM 20% WP');
+  assert.match('Bispyribac 20% WP', regex);
+  assert.doesNotMatch('Glyphosate 48% SL', regex);
+});
+
 test('externalCoaRowsToDocuments reads the production date from ERP Lot No.', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26040022',
