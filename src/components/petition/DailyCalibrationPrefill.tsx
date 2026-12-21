@@ -110,7 +110,15 @@ export function DailyCalibrationPrefill({ keys, values, savedValues, onChange, c
       const value = String(values[key] ?? "").trim();
       if (seenRef.current[key] === value) return;
       // ช่องที่เคยมีค่าแล้วถูกทำให้ว่าง (ปุ่มล้างค่าผล Lab / ลบเอง) = ผู้ใช้ตั้งใจล้าง → ห้ามเติมกลับ
-      if (!value && seenRef.current[key]) filledRef.current.add(key);
+      // และลืมค่านั้นจากหน่วยความจำหน้าเว็บ (เช่นกรอกผิดช่องแล้วลบ) ไม่ให้ไปเติมก้อนอื่น
+      const prev = seenRef.current[key];
+      if (!value && prev) {
+        filledRef.current.add(key);
+        const slot = local.slots[base];
+        const sub = subOf(key, SUBSTANCE_ONLY_LABELS.includes(base));
+        if (sub && slot?.bySubstance?.[sub] === prev) delete slot.bySubstance[sub];
+        if (slot?.any === prev) delete slot.any;
+      }
       seenRef.current[key] = value;
       if (!value || !DAILY_CALIBRATION_LABELS.includes(base)) return;
       if (value === String(savedValues?.[key] ?? "").trim() || value === autoRef.current[key]) return;

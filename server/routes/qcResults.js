@@ -384,7 +384,9 @@ router.post("/daily-calibration/clear", async (req, res) => {
   try {
     const user = await currentUser(req);
     if (!user) return res.status(401).json({ error: 'กรุณาเข้าสู่ระบบ' });
-    if (!canTestSide(user, {}, 'qc')) return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
+    // ปุ่มล้างค่าอยู่หน้าการทดสอบ Lab → ฝ่าย Lab ต้องล้างได้ (เดิมเช็กแค่ qc ทำให้ Lab โดน 403 เงียบ ค่าที่ล้างกลับมาเติมซ้ำ)
+    const clearRoles = ['admin', 'qc-head', 'qc-staff', 'lab-head', 'lab-analyze'];
+    if (!normalizeRoles(user).some((role) => clearRoles.includes(role))) return res.status(403).json({ error: 'ไม่มีสิทธิ์บันทึกผลให้ฝ่ายนี้' });
     const entries = Array.isArray(req.body?.entries) ? req.body.entries.slice(0, 50) : [];
     const commonName = String(req.body?.commonName || "");
     const now = new Date();
