@@ -505,11 +505,20 @@ function externalCoaDate(row) {
 
 function externalCoaProductionDate(row) {
   return firstExternalValue(row, [
+    'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
     'ProductionDate', 'Production Date', 'production_date', 'productionDate',
     'MfgDate', 'MFGDate', 'Mfg Date', 'MFG Date',
     'ManufactureDate', 'ManufacturingDate', 'manufacture_date',
     'ProdDate', 'Prod Date',
   ]);
+}
+
+function externalCoaBatchIdentity(row) {
+  return firstExternalValue(row, [
+    'BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch',
+    'Lot Description', 'LotDescription', 'lot_description', 'lotDescription',
+    'LotNo', 'Lot No.', 'lot_no', 'Lot',
+  ]).toUpperCase();
 }
 
 function externalCoaLotDescription(row) {
@@ -600,7 +609,11 @@ function externalCoaRowToDocument(row) {
 function externalCoaRowsToDocuments(payload) {
   const latestById = new Map();
   normalizeExternalPayload(payload).forEach((row, index) => {
-    const id = `${externalCoaRequestId(row)}\u0000${normalizeIsoDate(firstExternalValue(row, ['ShipmentDate']))}`;
+    const id = [
+      externalCoaRequestId(row),
+      normalizeIsoDate(firstExternalValue(row, ['ShipmentDate'])),
+      externalCoaBatchIdentity(row),
+    ].join('\u0000');
     const timestamp = Date.parse(externalCoaDate(row) || '');
     const current = latestById.get(id);
     if (!current || (Number.isFinite(timestamp) ? timestamp : index) >= current.sortValue) {
@@ -614,10 +627,12 @@ function externalCoaRowsToDocuments(payload) {
   const duplicateIds = new Set(documents
     .filter((doc, index, rows) => rows.findIndex((row) => row._id === doc._id) !== index)
     .map((doc) => doc._id));
-  documents = documents.map((doc) => {
+  documents = documents.map((doc, index) => {
     if (!duplicateIds.has(doc._id)) return doc;
     const date = normalizeIsoDate(doc.externalCoaRequest?.shipmentDate) || 'no-date';
-    const id = `${doc._id}-shipment-${date}`;
+    const batch = manualText(doc.sampleSnapshots?.[0]?.batchNo || doc.sampleSnapshots?.[0]?.lotNo)
+      .replace(/[^A-Za-z0-9_-]+/g, '-') || `row-${index + 1}`;
+    const id = `${doc._id}-shipment-${date}-batch-${batch}`;
     return { ...doc, _id: id, petitionId: id };
   });
   const groups = new Map();

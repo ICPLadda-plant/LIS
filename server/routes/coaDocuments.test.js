@@ -683,6 +683,30 @@ test('externalCoaRowsToDocuments keeps duplicate SO lines when shipment dates di
   assert.equal(new Set(docs.map((doc) => doc._id)).size, 2);
 });
 
+test('externalCoaRowsToDocuments keeps every GMP and 200-liter Batch on the same SO line', () => {
+  const docs = router.externalCoaRowsToDocuments([
+    {
+      SaleOrderNo: 'SO-GMP', Line: 10000, ItemNo: 'FPH-RIFEN-200',
+      TradeName: 'Rifen GMP', BatchNo: '26S-FPN5-GMP-041',
+      registiondate: '2026-12-18', ShipmentDate: '2026-12-21', remark: 'COA',
+    },
+    {
+      SaleOrderNo: 'SO-GMP', Line: 10000, ItemNo: 'FPH-RIFEN-200',
+      TradeName: 'Rifen GMP', BatchNo: '26S-FPN5-GMP-042',
+      registiondate: '2026-12-19', ShipmentDate: '2026-12-21', remark: 'COA',
+    },
+  ]);
+
+  assert.equal(docs.length, 2);
+  assert.deepEqual(docs.map((doc) => doc.sampleSnapshots[0].batchNo), [
+    '26S-FPN5-GMP-041', '26S-FPN5-GMP-042',
+  ]);
+  assert.deepEqual(docs.map((doc) => doc.sampleSnapshots[0].productionDate), [
+    '2026-12-18', '2026-12-19',
+  ]);
+  assert.equal(new Set(docs.map((doc) => doc._id)).size, 2);
+});
+
 test('externalCoaRowsToDocuments keeps the production date supplied by ERP', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110076', Line: 10000, ItemNo: 'FC-HODEN-250X24',
