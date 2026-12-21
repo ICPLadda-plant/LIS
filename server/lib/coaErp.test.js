@@ -548,6 +548,23 @@ test('ERP Lot Description supplies the batch and its trailing date', () => {
   assert.equal(result.sample.productionDate, '2026-10-15');
 });
 
+test('registiondate is the authoritative production date', () => {
+  const result = sampleFromSources({
+    selectedItemSeqs: [10000],
+    sampleSnapshots: [{ sampleName: 'Trade A', commonName: 'PRODUCT 10% SL' }],
+    externalCoaRequest: { itemNo: 'F-TEST-001' },
+  }, [{
+    item_no: 'F-TEST-001',
+    lot_no: 'BATCH-001',
+    registiondate: '2026-12-20',
+    production_date: '2026-12-18',
+    registering_date: '2026-12-19',
+    stock_qty: 1,
+  }], []);
+
+  assert.equal(result.sample.productionDate, '2026-12-20');
+});
+
 test('Inventory Product Date and compact Lot Description supply the requested Batch', () => {
   const result = sampleFromSources({
     selectedItemSeqs: [10000],

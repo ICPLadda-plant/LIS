@@ -708,7 +708,10 @@ function inventoryProductionDateForSample(sample, stockRows) {
       || lotNo.toUpperCase() === batchNo;
   });
   if (!row) return '';
-  return normalizeIsoDate(row.registering_date || row.registeringDate) || lotSnapshot(
+  return normalizeIsoDate(
+    row.registiondate || row.registion_date || row.registionDate || row.RegistionDate
+    || row.registering_date || row.registeringDate,
+  ) || lotSnapshot(
     row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
   ).productionDate;
 }
@@ -740,6 +743,7 @@ function navLotDescriptionSamples(sample, stockRows) {
       || row.lot_no || row.lotNo || row.LotNo || row['Lot No.'],
     );
     const productionDate = normalizeIsoDate(firstExternalValue(row, [
+      'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
       'registering_date', 'registeringDate',
       'Product Date', 'ProductDate', 'product_date', 'productDate', 'Prod. Date', 'Prod Date',
     ])) || lotSnapshot(lotNo).productionDate;

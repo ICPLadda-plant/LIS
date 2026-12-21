@@ -164,12 +164,13 @@ function explicitProductionDateFromRow(row) {
 }
 
 function productionDateFromRow(row, fallback = '') {
+  const registionDate = pick(row, ['registiondate', 'registion_date', 'registionDate', 'RegistionDate']);
   const actualProductionDate = explicitProductionDateFromRow(row);
   const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
   const registeringDate = pick(row, ['registering_date', 'registeringDate']);
-  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
-  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && !batchFromRow(row) && createdDate && productionDate) {
+  let productionDate = normalizeIsoDate(registionDate || actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
+  if (row?.__mfClosed && !registionDate && !actualProductionDate && !batchProductionDate && !batchFromRow(row) && createdDate && productionDate) {
     productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
       .toISOString().slice(0, 10);
   }
@@ -250,7 +251,10 @@ function lotFromRow(row) {
 
 function inventoryLotSnapshot(row) {
   const snapshot = lotSnapshot(lotFromRow(row), productionDateFromRow(row));
-  const registeringDate = normalizeIsoDate(pick(row, ['registering_date', 'registeringDate']));
+  const registeringDate = normalizeIsoDate(pick(row, [
+    'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
+    'registering_date', 'registeringDate',
+  ]));
   return { ...snapshot, productionDate: registeringDate || explicitProductionDateFromRow(row) || snapshot.productionDate };
 }
 
