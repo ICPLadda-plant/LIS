@@ -1011,9 +1011,18 @@ export default function LabTestingDetailPage() {
       const setValuesFn = phase === 2 ? setValuesPhase2 : setValues;
       const setStatesFn = phase === 2 ? setSaveStatesPhase2 : setSaveStates;
       const drugKey = sameDrugKey(item);
+      // ตัวอย่างที่บันทึกผลแล้วและไม่อยู่ในรอบ "แก้ไข" server จะปฏิเสธ (409) → ห้ามกระจายค่าไป ไม่งั้นปุ่มบันทึกล้มตลอด
+      const seqIn = (seqs: (number | string)[] | undefined, seq: number | string) => !!seqs?.map(Number).includes(Number(seq));
+      const labLocked = (candidate: PetitionItem) => {
+        const session = petition.labEditSession;
+        if (session && (!session.itemSeqs?.length || seqIn(session.itemSeqs, candidate.seq))) return false;
+        return !!(petition.labApprovedAt || petition.labCompletedAt
+          || (petition.labCompletedSlips ?? []).some((slip) => seqIn(slip.itemSeqs, candidate.seq)));
+      };
       const sameDrugItems = (petition.items ?? []).filter((candidate) =>
         drugKey !== ''
         && sameDrugKey(candidate) === drugKey
+        && !labLocked(candidate)
         && (isResearchAndDevelopmentPetition(petition) || shouldSendItemToLab(candidate))
         && !isItemLabelPending(petition, candidate, 'lab')
         && matchLabParametersForItem(petition, candidate, allParameters, groupMembership.get(itemGroupKey(candidate)) ?? [], densitySources)
