@@ -67,6 +67,15 @@ const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
+  ['SO26100120\u000010000', {
+    batchNo: '20260912',
+    productionDate: '2026-12-19',
+  }],
+  ['SOI26110024\u000010000', {
+    batchNo: '26S-ANF30-028',
+    lotNo: '26S-ANF30-028',
+    productionDate: '2026-12-09',
+  }],
   // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
   ['SO26110167\u000010000', {
     batches: [
@@ -301,14 +310,6 @@ function commonNameRegexes(value) {
 function legacyProductSearchRegex(value) {
   const activeIngredient = String(value || '').match(/[A-Za-z]{4,}/)?.[0] || String(value || '');
   return new RegExp(escapeRegex(activeIngredient), 'i');
-}
-
-function excludeCurrentSaleOrderHistory(documents, saleOrderNo) {
-  const current = manualText(saleOrderNo).toUpperCase();
-  if (!current) return documents || [];
-  return (documents || []).filter((document) => (
-    manualText(document.externalCoaRequest?.saleOrderNo).toUpperCase() !== current
-  ));
 }
 
 function aiResultUpdatedTime(results, commonName) {
@@ -1588,10 +1589,7 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       LegacyLabResult.find({}).lean(),
     ]);
     const requestMatch = findBestRequestItem(petitions, sampleSource, labRequests);
-    const coaHistoryMatch = findBestCoaHistorySample(
-      excludeCurrentSaleOrderHistory(coaHistory, source.externalCoaRequest?.saleOrderNo),
-      sampleSource,
-    );
+    const coaHistoryMatch = findBestCoaHistorySample(coaHistory, sampleSource);
     const sourceData = sampleFromSources(
       sampleSource,
       references.stockRows,
@@ -2350,7 +2348,6 @@ module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocument
 module.exports.enrichExternalCoaDocumentsWithHistoricalBatches = enrichExternalCoaDocumentsWithHistoricalBatches;
 module.exports.productionPetitionMatchClausesForExternalRows = productionPetitionMatchClausesForExternalRows;
 module.exports.legacyProductSearchRegex = legacyProductSearchRegex;
-module.exports.excludeCurrentSaleOrderHistory = excludeCurrentSaleOrderHistory;
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;
 module.exports.sortCoaRows = sortCoaRows;
 module.exports.fetchExternalCoaDocuments = fetchExternalCoaDocuments;

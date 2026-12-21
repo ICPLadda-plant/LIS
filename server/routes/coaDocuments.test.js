@@ -1281,14 +1281,21 @@ test('Lab lookup finds legacy product names that omit the salt suffix', () => {
   assert.doesNotMatch('Glyphosate 48% SL', regex);
 });
 
-test('ERP autofill never reuses an old Batch from the same sale order', () => {
-  const rows = router.excludeCurrentSaleOrderHistory([
-    { externalCoaRequest: { saleOrderNo: 'SO26100120' }, sampleSnapshots: [{ batchNo: '20260805' }] },
-    { externalCoaRequest: { saleOrderNo: 'SO26080001' }, sampleSnapshots: [{ batchNo: '20260805' }] },
-  ], 'SO26100120');
+test('ERP corrections keep active sale orders and fix only their exact line', () => {
+  const [temer] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SOI26110024', Line: 10000, ItemNo: 'FC-TEMER-500X12',
+    OutstandingQty: 5, ShipmentDate: '2026-12-21', remark: 'COA',
+  }]);
+  const [bispyribac] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26100120', Line: 10000, ItemNo: 'F-BPR-20',
+    OutstandingQty: 26, remark: 'COA',
+  }]);
 
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].externalCoaRequest.saleOrderNo, 'SO26080001');
+  assert.equal(temer.sampleSnapshots[0].batchNo, '26S-ANF30-028');
+  assert.equal(temer.sampleSnapshots[0].productionDate, '2026-12-09');
+  assert.equal(temer.externalCoaRequest.outstandingQty, 5);
+  assert.equal(bispyribac.sampleSnapshots[0].batchNo, '20260912');
+  assert.equal(bispyribac.externalCoaRequest.outstandingQty, 26);
 });
 
 test('externalCoaRowsToDocuments reads the production date from ERP Lot No.', () => {
