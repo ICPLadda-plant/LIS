@@ -48,6 +48,7 @@ export type CoaSampleSnapshot = {
   condition?: string;
   manufacturer?: string;
   analysisBatchNo?: string;
+  batchSource?: "so" | "navLotDescription";
 };
 
 export type CoaResultSnapshot = {

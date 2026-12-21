@@ -83,6 +83,16 @@ describe('result autosave barrier', () => {
     await expect(queue.flush()).resolves.toBeUndefined();
   });
 
+  it('retries a transiently failed save on flush and reports the server reason', async () => {
+    const queue = createResultAutosaveQueue();
+    let calls = 0;
+    await queue.run('field', async () => { calls += 1; if (calls === 1) throw new Error('offline'); }).catch(() => {});
+    await expect(queue.flush()).resolves.toBeUndefined();
+    expect(calls).toBe(2);
+    await queue.run('x', async () => { throw new Error('ค่านี้ถูกแก้ไขโดยผู้ใช้อื่น'); }).catch(() => {});
+    await expect(queue.flush()).rejects.toThrow('ค่านี้ถูกแก้ไขโดยผู้ใช้อื่น');
+  });
+
   it('serializes different fields of the same parameter when creating its first round result', async () => {
     const queue = createResultAutosaveQueue();
     const events: string[] = [];

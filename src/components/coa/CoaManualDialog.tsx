@@ -71,7 +71,6 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
   const active = samples[step];
   const review = step === samples.length;
   const form = active ? forms[active.itemSeq] || emptyResultForm() : emptyResultForm();
-
   const autofillTargets = request.sampleSnapshots.length
     ? request.sampleSnapshots
     : [{ itemSeq: request.selectedItemSeqs[0] || 1 }];
@@ -83,6 +82,7 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     })),
     combine: (results) => ({ data: results.flatMap((result) => result.data ? [result.data] : []), isFetching: results.some((result) => result.isFetching) }),
   });
+  const autofillWarnings = Array.from(new Set(autofills.data.flatMap((data) => data.warnings || [])));
   const labAi = useQuery({
     queryKey: ["coa", "lab-ai-lookup", active?.batchNo, active?.commonName, active?.sampleName],
     queryFn: () => api.getCoaLabAiByBatch({ batchNo: active?.batchNo || "", commonName: active?.commonName || "", sampleName: active?.sampleName }),
@@ -118,10 +118,13 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     setSamples((current) => current.map((sample) => {
       const data = pending.find((entry) => entry.sample.itemSeq === sample.itemSeq);
       if (!data) return sample;
+      const verifiedSource = (data.warnings || []).length === 0;
       const merged = {
         ...sample,
         ...data.sample,
-        productionDate: data.sample.productionDate || sample.productionDate,
+        batchNo: sample.batchNo || (verifiedSource ? data.sample.batchNo : ""),
+        lotNo: sample.lotNo || (verifiedSource ? data.sample.lotNo : ""),
+        productionDate: sample.productionDate || (verifiedSource ? data.sample.productionDate : ""),
       };
       return { ...merged, productionDate: productionDateForSample(merged) };
     }));
@@ -164,6 +167,12 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     {!review && active && <div className="space-y-4">
       <div className="flex items-center justify-between rounded-lg border bg-muted/50 px-3 py-2 text-sm"><span className="font-semibold">Batch {step + 1} จาก {samples.length}</span><span className="text-muted-foreground">{active.batchNo || "ยังไม่ระบุ Batch"}</span></div>
       {autofills.isFetching && <p className="text-sm text-muted-foreground">กำลังดึงข้อมูล ERP, MF, Stock และผล Lab...</p>}
+      {!autofills.isFetching && autofillWarnings.length > 0 && (
+        <div role="alert" className="space-y-1 rounded-lg border border-yellow-500 bg-muted p-3 text-sm text-foreground">
+          <p className="font-semibold">ข้อมูลที่ต้องตรวจสอบก่อนบันทึก</p>
+          {autofillWarnings.map((warning) => <p key={warning}>• {warning}</p>)}
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">{([[
         "sampleName", "ชื่อการค้า *", "text"], ["commonName", "ชื่อสามัญ *", "text"], ["batchNo", "Batch No. *", "text"], ["productionDate", "วันที่ผลิต *", "date"], ["lotNo", "Lot No.", "text"], ["manufacturer", "ผู้ผลิต", "text"],
       ] as Array<[keyof CoaSampleSnapshot, string, string]>).map(([key, label, type]) => <div key={key} className="space-y-1"><Label htmlFor={`manual-${active.itemSeq}-${key}`}>{label}</Label><Input id={`manual-${active.itemSeq}-${key}`} type={type} value={String(active[key] || "")} onChange={(event) => updateSample(key, event.target.value)} /></div>)}</div>

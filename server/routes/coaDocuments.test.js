@@ -626,6 +626,29 @@ test('external COA without NAV Lot Description never guesses a Batch from generi
   assert.equal(enriched.sampleSnapshots[0].lotNo, undefined);
 });
 
+test('external COA never displays an FG inventory lot as Batch', () => {
+  const [doc] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-FG-FALLBACK', Line: 10000, ItemNo: 'FC-FOSTO-15',
+    TradeName: 'Fostru', CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
+    stockRows: [
+      { item_no: 'FC-FOSTO-15', lot_no: 'FG261219-001', registering_date: '2026-12-19', stock_qty: 10 },
+      { item_no: 'FC-FOSTO-15', lot_no: 'FG261219-002', registering_date: '2026-12-19', stock_qty: 10 },
+    ],
+    mfRows: [],
+  }, [{
+    updatedAt: '2026-12-19',
+    items: [
+      { commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', batchNo: '26S-ANF1.5+24D3.76-519', productionDate: '2026-12-19' },
+      { commonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR', batchNo: '26S-ANF1.5+24D3.76-520', productionDate: '2026-12-19' },
+    ],
+  }]);
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
+});
+
 test('external COA reads Batch and production date only from matching NAV Lot Description', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-NAV-LOT', Line: 10000, ItemNo: 'ITEM-A',
@@ -669,15 +692,17 @@ test('externalCoaRowsToDocuments keeps the production date supplied by ERP', () 
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-12');
 });
 
-test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO26110167', () => {
+test('externalCoaRowsToDocuments applies both confirmed ERP lots for SO26110167', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110167', Line: 10000, ItemNo: 'FC-SMURF-1X12',
     TradeName: 'Smurf', CommonName: 'CLOMAZONE 12%+PROPANIL 27% W/V EC',
     ShipmentDate: '2026-12-17', remark: 'COA',
   }]);
 
-  assert.equal(doc.sampleSnapshots[0].batchNo, '014');
-  assert.equal(doc.sampleSnapshots[0].productionDate, '2026-12-14');
+  assert.deepEqual(doc.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '015', productionDate: '2026-12-14' },
+    { batchNo: '016', productionDate: '2026-12-14' },
+  ]);
 
   const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([doc], {
     stockRows: [],
@@ -688,8 +713,33 @@ test('externalCoaRowsToDocuments applies the confirmed Batch and MF date for SO2
       batchNo: '26S-CMZ12+PPN27-016', productionDate: '2026-12-03',
     }],
   }]);
-  assert.equal(enriched.sampleSnapshots[0].batchNo, '014');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-12-14');
+  assert.deepEqual(enriched.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '015', productionDate: '2026-12-14' },
+    { batchNo: '016', productionDate: '2026-12-14' },
+  ]);
+});
+
+test('SO26120046 uses only the three latest confirmed batches', () => {
+  const [request] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120046', Line: 10000, ItemNo: 'F-FACHA-15',
+    TradeName: 'ฟลาเช่', CommonName: 'FIPRONIL 0.3% GR', OutstandingQty: 2000, remark: 'COA',
+  }]);
+
+  assert.deepEqual(request.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '26S-FPN0.3-225', productionDate: '2026-12-16' },
+    { batchNo: '26S-FPN0.3-226', productionDate: '2026-12-17' },
+    { batchNo: '26S-FPN0.3-217', productionDate: '2026-12-14' },
+  ]);
+  assert.equal(router.externalRequestMatchesDocument({
+    externalRequestId: request._id,
+    externalCoaRequest: request.externalCoaRequest,
+    sampleSnapshots: [{ batchNo: '26S-FPN0.3-206', productionDate: '2026-12-07' }],
+  }, request), false);
+  assert.equal(router.externalRequestMatchesDocument({
+    externalRequestId: request._id,
+    externalCoaRequest: request.externalCoaRequest,
+    sampleSnapshots: [...request.sampleSnapshots].reverse(),
+  }, request), true);
 });
 
 test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137', () => {
@@ -720,8 +770,10 @@ test('persisted ERP cache removes guessed Batches and keeps confirmed SO Batches
   const [doc] = await router.loadPersistedExternalCoaDocuments(model, true);
   assert.equal(doc.sampleSnapshots[0].batchNo, '26S-CY25-LS-003');
   assert.equal(doc.sampleSnapshots[0].batchSource, 'so');
-  assert.equal(doc.sampleSnapshots[1].batchNo, undefined);
-  assert.equal(doc.sampleSnapshots[1].productionDate, undefined);
+  assert.equal(doc.sampleSnapshots[1].batchNo, '26S-CY25-LS-004');
+  assert.equal(doc.sampleSnapshots[1].batchSource, 'so');
+  assert.equal(doc.sampleSnapshots[2].batchNo, undefined);
+  assert.equal(doc.sampleSnapshots[2].productionDate, undefined);
 });
 
 test('ERP enrichment keeps each requested Batch production date', () => {

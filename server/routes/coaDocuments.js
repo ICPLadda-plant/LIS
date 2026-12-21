@@ -68,7 +68,12 @@ let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
   // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
-  ['SO26110167\u000010000', { batchNo: '014', productionDate: '2026-12-14' }],
+  ['SO26110167\u000010000', {
+    batches: [
+      { batchNo: '015', productionDate: '2026-12-14' },
+      { batchNo: '016', productionDate: '2026-12-14' },
+    ],
+  }],
   ['SO26120137\u000010000', {
     batches: [
       { batchNo: '26S-CY25-LS-003', productionDate: '2026-12-09' },
@@ -79,6 +84,13 @@ const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
     batchNo: 'NEW-26S-BRM0.005-GMP(R)-278',
     lotNo: 'NEW-26S-BRM0.005-GMP(R)-278-101269',
     productionDate: '2026-12-10',
+  }],
+  ['SO26120046\u000010000', {
+    batches: [
+      { batchNo: '26S-FPN0.3-225', productionDate: '2026-12-16' },
+      { batchNo: '26S-FPN0.3-226', productionDate: '2026-12-17' },
+      { batchNo: '26S-FPN0.3-217', productionDate: '2026-12-14' },
+    ],
   }],
 ]);
 let legacyAutoApprovalRepairDone = false;
@@ -221,21 +233,21 @@ function externalCoaKey(link) {
 }
 
 function externalRequestMatchesDocument(doc, request) {
-  if (doc.externalRequestId && doc.externalRequestId === request._id) return true;
   if (externalCoaKey(doc.externalCoaRequest) !== externalCoaKey(request.externalCoaRequest)) return false;
   if (normalizeIsoDate(doc.externalCoaRequest?.shipmentDate)
     !== normalizeIsoDate(request.externalCoaRequest?.shipmentDate)) return false;
-  if (doc.externalCoaRequest?.outstandingQty != null) {
-    return doc.externalCoaRequest.outstandingQty === request.externalCoaRequest?.outstandingQty;
-  }
-  const saved = doc.sampleSnapshots?.[0] || {};
-  const current = request.sampleSnapshots?.[0] || {};
-  if (!current.batchNo && !current.productionDate) return true;
-  if (saved.batchNo || saved.productionDate) {
-    return normalizeCoaMatchValue(saved.batchNo) === normalizeCoaMatchValue(current.batchNo)
-      && normalizeIsoDate(saved.productionDate) === normalizeIsoDate(current.productionDate);
-  }
-  return true;
+  if (doc.externalCoaRequest?.outstandingQty != null
+    && doc.externalCoaRequest.outstandingQty !== request.externalCoaRequest?.outstandingQty) return false;
+  const signature = (samples = []) => samples
+    .filter((sample) => sample?.batchNo || sample?.productionDate)
+    .map((sample) => [
+      normalizeCoaMatchValue(sample.batchNo),
+      normalizeIsoDate(sample.productionDate),
+    ].join('|'))
+    .sort();
+  const current = signature(request.sampleSnapshots);
+  if (!current.length) return true;
+  return JSON.stringify(signature(doc.sampleSnapshots)) === JSON.stringify(current);
 }
 
 async function assertExternalCoaRequest(link) {
@@ -731,7 +743,7 @@ function navLotDescriptionSamples(sample, stockRows) {
       'registering_date', 'registeringDate',
       'Product Date', 'ProductDate', 'product_date', 'productDate', 'Prod. Date', 'Prod Date',
     ])) || lotSnapshot(lotNo).productionDate;
-    if (candidateItemNo !== itemNo || !lotNo || !productionDate) return [];
+    if (candidateItemNo !== itemNo || !lotNo || !productionDate || /^FG/i.test(lotNo)) return [];
     return [{
       lotNo,
       batchNo: lotNo.replace(/-[0-3]\d[01]\d\d{2}$/, ''),
@@ -756,11 +768,11 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
         if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
         if (source.status === EXTERNAL_COA_STATUS && !sample.batchNo && !sample.lotNo) {
           const navLots = navLotDescriptionSamples(sample, stockRows);
-          return navLots.length ? navLots.map((lot, index) => ({
+          if (navLots.length) return navLots.map((lot, index) => ({
             ...sample, ...lot, batchSource: 'navLotDescription',
             sourceItemSeq: Number(sample.sourceItemSeq || sample.itemSeq),
             itemSeq: Number(sample.itemSeq) + index,
-          })) : [sample];
+          }));
         }
         const sampleSource = { ...source, strictLotDescriptionDate: true, selectedItemSeqs: [sample.itemSeq], sampleSnapshots: [sample],
           externalCoaRequest: { ...source.externalCoaRequest, itemNo: sample.sampleId } };
@@ -771,6 +783,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
         const requestSource = mfProduct
           ? {
             ...sampleSource,
+            allowCommonNameBatchFallback: true,
             sampleSnapshots: [{ ...sample, commonName: manualText(mfProduct.common_name || mfProduct.commonName) }],
           }
           : sampleSource;
@@ -778,7 +791,14 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
         const requestBatches = (requestMatch?.items || [])
           .filter((item) => item.batchNo && item.productionDate)
           .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
-        const sourceData = sampleFromSources(requestSource, stockRows, mfRows, requestMatch?.item);
+        const batchStockRows = stockRows.filter((row) => {
+          const lotDescription = manualText(
+            row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
+          );
+          const lotNo = manualText(row.lot_no || row.lotNo || row.LotNo || row['Lot No.']);
+          return Boolean(lotDescription) || !/^FG/i.test(lotNo);
+        });
+        const sourceData = sampleFromSources(requestSource, batchStockRows, mfRows, requestMatch?.item);
         const resolved = sourceData.sample;
         const explicitInventoryBatches = sourceData.stockCandidates
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productDate)
@@ -992,19 +1012,31 @@ async function loadPersistedExternalCoaDocuments(model = ExternalCoaRequestCache
       return null;
     });
   if (!Array.isArray(cache?.documents)) return [];
-  return cache.documents.map((doc) => ({
-    ...doc,
-    sampleSnapshots: (doc.sampleSnapshots || []).map((sample) => {
-      if (sample.batchSource === 'so') return sample;
-      const sourceItemSeq = Number(sample.sourceItemSeq || sample.itemSeq);
-      const correction = EXTERNAL_COA_SOURCE_CORRECTIONS.get(`${doc.petitionNoSnapshot}\u0000${sourceItemSeq}`);
-      const verifiedBatches = correction?.batches || (correction?.batchNo ? [correction] : []);
-      const verified = verifiedBatches.find((batch) => batch.batchNo === sample.batchNo);
-      if (verified) return { ...sample, ...verified, batchSource: 'so' };
-      const { batchNo, lotNo, productionDate, analysisBatchNo, ...clean } = sample;
-      return clean;
-    }),
-  }));
+  return cache.documents.map((doc) => {
+    const appliedCorrections = new Set();
+    return {
+      ...doc,
+      sampleSnapshots: (doc.sampleSnapshots || []).flatMap((sample) => {
+        const sourceItemSeq = Number(sample.sourceItemSeq || sample.itemSeq);
+        const correction = EXTERNAL_COA_SOURCE_CORRECTIONS.get(`${doc.petitionNoSnapshot}\u0000${sourceItemSeq}`);
+        const verifiedBatches = correction?.batches || (correction?.batchNo ? [correction] : []);
+        if (verifiedBatches.length && !appliedCorrections.has(sourceItemSeq)) {
+          appliedCorrections.add(sourceItemSeq);
+          return verifiedBatches.map((batch, index) => ({
+            ...sample,
+            ...batch,
+            itemSeq: sourceItemSeq + index,
+            ...(index ? { sourceItemSeq } : {}),
+            batchSource: 'so',
+          }));
+        }
+        if (verifiedBatches.length) return [];
+        if (sample.batchSource === 'so') return sample;
+        const { batchNo, lotNo, productionDate, analysisBatchNo, ...clean } = sample;
+        return clean;
+      }),
+    };
+  });
 }
 
 function shouldFetchExternalCoaRequests(query = {}) {
@@ -2281,4 +2313,5 @@ module.exports.sortCoaRows = sortCoaRows;
 module.exports.fetchExternalCoaDocuments = fetchExternalCoaDocuments;
 module.exports.persistExternalCoaDocuments = persistExternalCoaDocuments;
 module.exports.loadPersistedExternalCoaDocuments = loadPersistedExternalCoaDocuments;
+module.exports.externalRequestMatchesDocument = externalRequestMatchesDocument;
 module.exports.clearExternalCoaDocumentsCache = () => { externalCoaDocumentsCache = null; };

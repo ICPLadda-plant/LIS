@@ -703,8 +703,11 @@ function findBestRequestItem(petitions, source, labRequests = []) {
     }
   }
 
-  const eligibleCandidates = sourceItemNo
+  const exactItemCandidates = sourceItemNo
     ? candidates.filter((candidate) => candidate.identityTier === 3)
+    : [];
+  const eligibleCandidates = exactItemCandidates.length || !source?.allowCommonNameBatchFallback
+    ? exactItemCandidates
     : candidates;
   eligibleCandidates.sort((left, right) => right.identityTier - left.identityTier
     || right.identityScore - left.identityScore

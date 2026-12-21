@@ -478,6 +478,31 @@ describe("CoaCenterPage", () => {
     expect(api.getCoaSourceData).not.toHaveBeenCalled();
   });
 
+  it("shows every matched ERP batch separately when one item code has multiple lots", async () => {
+    vi.mocked(api.getCoaDocuments).mockResolvedValueOnce({
+      items: [{
+        _id: "external-coa-request-SO-MULTI-10000", coaNo: null, coaYear: new Date().getFullYear(),
+        revision: 0, status: "requested", petitionId: "external-coa-request-SO-MULTI-10000",
+        petitionNoSnapshot: "SO-MULTI", customerSnapshot: { name: "Customer A" },
+        selectedItemSeqs: [10000, 10001],
+        sampleSnapshots: [
+          { itemSeq: 10000, sampleId: "ITEM-A", sampleName: "Trade A", commonName: "PRODUCT A", batchNo: "B-001", productionDate: "2026-12-14" },
+          { itemSeq: 10001, sourceItemSeq: 10000, sampleId: "ITEM-A", sampleName: "Trade A", commonName: "PRODUCT A", batchNo: "B-002", productionDate: "2026-12-15" },
+        ],
+        resultSnapshots: [], print: { printCount: 0 }, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+        externalCoaRequest: { saleOrderNo: "SO-MULTI", line: 10000, itemNo: "ITEM-A" },
+      }],
+    });
+
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "สถานะ ขอ COA" }));
+
+    const row = await screen.findByRole("row", { name: /SO-MULTI/ });
+    expect(within(row).getByText("พบ 2 แบชจากรหัสสินค้าเดียวกัน")).toBeInTheDocument();
+    expect(within(row).getByText("แบช 1: B-001 / 14/12/2026")).toBeInTheDocument();
+    expect(within(row).getByText("แบช 2: B-002 / 15/12/2026")).toBeInTheDocument();
+  });
+
   it("prefills ERP COA fields from the shared ERP and Lab autofill endpoint", async () => {
     vi.mocked(api.getCoaDocuments).mockResolvedValueOnce({
       items: [{
