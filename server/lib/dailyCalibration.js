@@ -62,6 +62,8 @@ function pickDailyCalibration(docs, clears = [], now = new Date()) {
   const dayStart = bkkDayStart(now).getTime();
   const entries = [];
   for (const doc of docs) {
+    // ตัวอย่างเก่าที่ถูกแก้วันนี้ ไม่ใช่ค่ารอบวันนี้ (P-2612-0145 แก้ Area แล้วไปเติมให้ 0161)
+    if (doc.enteredAt && new Date(doc.enteredAt).getTime() < dayStart) continue;
     for (const [key, raw] of Object.entries(doc.values || {})) {
       const value = String(raw ?? '').trim();
       if (!value) continue;

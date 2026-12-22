@@ -81,6 +81,7 @@ vi.mock("@/components/dashboard/AnalyticsSection", () => ({
 vi.mock("@/components/dashboard/ActivityTimeline", () => ({ default: () => <div>Activity</div> }));
 vi.mock("@/components/dashboard/ConfigCoveragePies", () => ({ default: () => <div data-testid="config-coverage">Config coverage</div> }));
 vi.mock("@/components/dashboard/LabInventorySummary", () => ({ default: () => <div data-testid="inventory-summary">Inventory summary</div> }));
+vi.mock("@/components/dashboard/InstrumentUsageCard", () => ({ default: () => <div>Instrument usage</div> }));
 vi.mock("@/components/dashboard/GenericMenuGrid", () => ({ default: () => <div>Menu</div> }));
 vi.mock("@/components/dashboard/exec/ExecDashboard", () => ({ default: () => <div data-testid="exec-dashboard">Exec dashboard</div> }));
 

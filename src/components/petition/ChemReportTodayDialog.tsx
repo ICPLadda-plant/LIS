@@ -27,6 +27,12 @@ const itemKey = (petition: Petition, seq: number) => petition._id + ':' + seq;
 // ยาตัวเดียวกัน % เดียวกัน = ชื่อยาตรงกันทุกตัวอักษร (ไม่สนช่องว่างซ้ำ/ตัวพิมพ์)
 const drugKey = (item: PetitionItem) => (item.commonName || item.sampleName || '').trim().replace(/\s+/g, ' ').toUpperCase();
 const joinUnique = (values: Array<string | undefined>) => [...new Set(values.flatMap((v) => (v ?? '').split(', ')).filter(Boolean))].join(', ');
+// คนเดียวกันอาจมาเป็นชื่ออังกฤษล้วนในคำร้องหนึ่ง ชื่อไทยในอีกคำร้อง — มีชื่อไทยเมื่อไรใช้เฉพาะชื่อไทย
+const recipientNames = (values: string[]) => {
+  const names = joinUnique(values).split(', ').filter(Boolean);
+  const thai = names.filter((name) => /[\u0E00-\u0E7F]/.test(name));
+  return (thai.length ? thai : names).join(', ');
+};
 // "ผลิต 02" กับ "ผลิต 2" คือหน่วยงานเดียวกัน — เทียบโดยตัดเลข 0 นำหน้า
 const sameDept = (values: string[]) => [...new Map(values.filter(Boolean).map((v) => [v.replace(/\b0+(\d)/g, '$1').replace(/\s+/g, ''), v.replace(/\b0+(\d)/g, '$1')])).values()].join(', ');
 // ponytail: แทน Map.groupBy (ต้อง lib ES2024) เปลี่ยนเป็น Map.groupBy เมื่อ tsconfig อัปเป็น ES2024
@@ -49,7 +55,7 @@ export function mergeSheets(single: ChemReportSheet[]): ChemReportSheet[] {
     merged.push({
       runNo: join((s) => s.runNo),
       customer: {
-        recipientName: join((s) => s.customer.recipientName),
+        recipientName: recipientNames(chunk.map((s) => s.customer.recipientName)),
         department: sameDept(chunk.map((s) => s.customer.department)),
         sampleName: first.customer.sampleName,
         sampleCount: String(chunk.length),

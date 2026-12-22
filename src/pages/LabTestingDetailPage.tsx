@@ -1,6 +1,6 @@
 import { bangkokDayKey, labSlipLabel } from '@/lib/petitionQueueVisibility';
 import ChemReportTodayDialog from '@/components/petition/ChemReportTodayDialog';
-import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
+import { formatLabSampleNo, itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -1847,6 +1847,9 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Worklist tab strip */}
+        {activeLabItem?.sampleId?.trim() && (
+          <p className="text-2xl font-bold text-foreground">เลขที่ตัวอย่าง {formatLabSampleNo(petition, activeLabItem.sampleId)}</p>
+        )}
         {(switchablePetitions.length > 1 || multiSlip) && (
           <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
             <span className="text-xs text-muted-foreground shrink-0 mr-1">สลับไป:</span>
