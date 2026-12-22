@@ -373,7 +373,8 @@ export default function LabResultSummary() {
     const col = (f: Exclude<CellKey, "note" | "sampleNo" | "sampleName" | "density" | "receivedTime">) => uniqSorted(real.flatMap((r) => r[f]));
     const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
     return {
-      analyst: col("analyst"), sampleName: commonNames,
+      // รวมรายการจากไฟล์ผู้ผลิต/ผู้ขาย เพื่อให้เลือกสารที่จับคู่ได้แม้ master items ไม่มีหรือโหลดไม่ขึ้น
+      analyst: col("analyst"), sampleName: uniqSorted([...commonNames, ...IMPORTED_DRUG_SUPPLIERS.map(([n]) => n)]),
       manufacturer: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, , m]) => m), ...items.map(({ p, item }) => labelManufacturerName(p, item))]),
       seller: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, s]) => s), ...items.map(({ item }) => item.labelSeller)]),
     } satisfies Partial<Record<GapField, string[]>>;
