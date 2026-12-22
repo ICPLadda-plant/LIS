@@ -366,6 +366,8 @@ async function latestAiLabData(petitions, sample) {
     }).filter(Boolean);
     matches.sort((left, right) => (
       aiCandidateMatchRank(right.candidate) - aiCandidateMatchRank(left.candidate)
+      || (left.candidate.previousDistance ?? Number.POSITIVE_INFINITY)
+        - (right.candidate.previousDistance ?? Number.POSITIVE_INFINITY)
       || right.resultTime - left.resultTime
       || right.candidate.approvedTime - left.candidate.approvedTime
     ));

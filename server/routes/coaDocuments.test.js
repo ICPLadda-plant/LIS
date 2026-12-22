@@ -2877,6 +2877,41 @@ test('real-time Lab AI lookup skips previous batches without results and accepts
   }
 });
 
+test('real-time Lab AI lookup prefers the closest previous batch over a farther newer result', async () => {
+  const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
+  const commonName = 'CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR';
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [
+      {
+        _id: 'petition-166', petitionNo: 'P-166', labApprovedAt: '2026-12-22T06:57:32.966Z',
+        items: [{ seq: 1, sampleName: commonName, commonName, batchNo: '26S-CAH3+FNB3-166' }],
+      },
+      {
+        _id: 'petition-171', petitionNo: 'P-171', labApprovedAt: '2026-12-21T08:27:49.713Z',
+        items: [{ seq: 3, sampleName: commonName, commonName, batchNo: '26S-CAH3+FNB3-171' }],
+      },
+    ] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [
+      { petitionId: 'petition-166', itemSeq: 1, parameterName: '%AI', values: { '%AI::cartap': '3.20', '%AI::fenobucarb': '3.28' }, updatedAt: '2026-12-22T06:25:05.643Z' },
+      { petitionId: 'petition-171', itemSeq: 3, parameterName: '%AI', values: { '%AI::cartap': '3.04', '%AI::fenobucarb': '3.12' }, updatedAt: '2026-12-21T08:08:20.768Z' },
+    ] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '26S-CAH3+FNB3-172', commonName, sampleName: 'โลนแก๊ป 6 จี' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai.result, '3.04% + 3.12%');
+    assert.equal(res.body.match.batchNo, '26S-CAH3+FNB3-171');
+    assert.equal(res.body.match.matchKind, 'previous');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
 test('real-time Lab AI lookup never covers a GMP batch with a previous batch', async () => {
   const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
   try {
