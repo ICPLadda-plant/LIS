@@ -463,7 +463,9 @@ function previousBatchDistance(requested, candidate) {
   };
   const left = parse(requested);
   const right = parse(candidate);
-  if (!left || !right || left.prefix !== right.prefix || right.number >= left.number) return null;
+  if (!left || !right
+    || (left.prefix && right.prefix && left.prefix !== right.prefix)
+    || right.number >= left.number) return null;
   return left.number - right.number;
 }
 

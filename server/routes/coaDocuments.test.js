@@ -2798,7 +2798,7 @@ test('real-time Lab AI lookup averages duplicate results from the exact batch', 
   }
 });
 
-test('real-time Lab AI lookup requires the same common name and batch', async () => {
+test('real-time Lab AI lookup uses the nearest previous batch for a non-GMP product', async () => {
   const originals = {
     petitionFind: Petition.find,
     legacyFind: LegacyLabResult.find,
@@ -2808,8 +2808,8 @@ test('real-time Lab AI lookup requires the same common name and batch', async ()
     _id: 'petition-ai-lookup', petitionNo: 'P-AI-LOOKUP', updatedAt: '2026-10-08T00:00:00.000Z',
     approvedAt: '2026-10-08T00:00:00.000Z', submittedBy: { department: 'QC' },
     items: [
-      { seq: 1, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '080' },
-      { seq: 2, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '081' },
+      { seq: 1, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '26S-GLY48-080' },
+      { seq: 2, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '26S-GLY48-081' },
     ],
   };
   try {
@@ -2828,16 +2828,43 @@ test('real-time Lab AI lookup requires the same common name and batch', async ()
     assert.equal(found.statusCode, 200);
     assert.equal(found.body.ai.result, '48.15%');
     assert.equal(found.body.analysisDate, '2026-10-08');
-    assert.equal(found.body.match.batchNo, '080');
+    assert.equal(found.body.match.batchNo, '26S-GLY48-080');
 
     const fallback = await invoke('/lab-ai-lookup', 'get', {
       query: { batchNo: '081', commonName: 'GLYPHOSATE 48% W/V SL', sampleName: 'ช้างมาร์กี้' },
     });
     assert.equal(fallback.statusCode, 200);
-    assert.equal(fallback.body.ai, null);
-    assert.equal(fallback.body.analysisDate, '');
-    assert.equal(fallback.body.match.batchNo, '081');
-    assert.equal(fallback.body.match.matchKind, 'exact');
+    assert.equal(fallback.body.ai.result, '48.15%');
+    assert.equal(fallback.body.analysisDate, '2026-10-08');
+    assert.equal(fallback.body.match.batchNo, '26S-GLY48-080');
+    assert.equal(fallback.body.match.matchKind, 'previous');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
+test('real-time Lab AI lookup never covers a GMP batch with a previous batch', async () => {
+  const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [{
+      _id: 'petition-gmp-034', petitionNo: 'P-GMP-034', labApprovedAt: '2026-12-19T00:00:00.000Z',
+      items: [{ seq: 1, sampleName: 'Fipronil', commonName: 'FIPRONIL 5% W/V SC', batchNo: '26S-FPN5-GMP-034' }],
+    }] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [{
+      petitionId: 'petition-gmp-034', itemSeq: 1, parameterName: '%AI',
+      values: { '%AI::fipronil': '5.08' }, updatedAt: '2026-12-19T00:00:00.000Z',
+    }] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '035', commonName: 'FIPRONIL 5% W/V SC (PUBLIC HEALTH)', sampleName: 'คอมแพ็ค - อ.ย.' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai, null);
+    assert.equal(res.body.match, null);
   } finally {
     Petition.find = originals.petitionFind;
     LegacyLabResult.find = originals.legacyFind;

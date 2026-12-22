@@ -337,7 +337,10 @@ async function latestAiLabData(petitions, sample) {
   const commonName = manualText(sample?.commonName);
   const selection = findLatestAiLabItems(petitions, sample);
   const hasBatch = Boolean(manualText(sample?.batchNo || sample?.lotNo));
-  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact');
+  const allowPreviousBatch = !isGmpCoaSample(sample);
+  const batchCandidates = selection.candidates.filter((candidate) => (
+    candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous')
+  ));
   const candidates = (hasBatch ? batchCandidates : selection.candidates).slice(0, 100);
   if (candidates.length) {
     const petitionIds = [...new Set(candidates.map((candidate) => String(candidate.petition._id)))];
@@ -432,6 +435,11 @@ async function latestAiLabData(petitions, sample) {
       batchNo: first.batchNo || '',
     },
   };
+}
+
+function isGmpCoaSample(sample = {}) {
+  return /(?:^|[-\s])GMP(?:[-\s]|$)/i.test(manualText(sample.batchNo || sample.lotNo))
+    || /\(\s*PUBLIC\s+HEALTH\s*\)/i.test(manualText(sample.commonName));
 }
 
 function activeCoaSummary(coa, sample) {
@@ -1816,9 +1824,12 @@ router.get('/lab-ai-lookup', async (req, res) => {
     const sample = { batchNo, commonName, sampleName };
     const lab = await latestAiLabData(petitions, sample);
     const fullLabSelection = findBestLabItem(petitions, sample);
+    const allowPreviousBatch = !isGmpCoaSample(sample);
     const fullLab = {
       ...fullLabSelection,
-      best: fullLabSelection.candidates.find((candidate) => candidate.matchKind === 'exact') || null,
+      best: fullLabSelection.candidates.find((candidate) => (
+        candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous')
+      )) || null,
     };
     const fullQcResults = lab.qcResults?.length
       ? lab.qcResults
@@ -1833,7 +1844,7 @@ router.get('/lab-ai-lookup', async (req, res) => {
       externalCoaRequest: {},
     };
     const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName }, {
-      requireAi: true, allowPreviousBatch: false,
+      requireAi: true, allowPreviousBatch,
     });
     const legacyAggregate = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
     const legacySingle = resultRowsFromLegacyLab(legacyMatch?.row, commonName);
