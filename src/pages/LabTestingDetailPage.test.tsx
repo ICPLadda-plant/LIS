@@ -875,7 +875,7 @@ describe("LabTestingDetailPage", () => {
     await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeEnabled());
     expect(screen.queryByText(/รอ QC เลือกและบันทึกค่าถพ/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "L206/69" }));
+    fireEvent.click(screen.getByRole("button", { name: /L206\/69/ }));
     await waitFor(() => expect(screen.getAllByRole("spinbutton")[0]).toBeEnabled());
     expect(screen.getByText(/กรอกและบันทึกร่างได้/)).toBeInTheDocument();
   });

@@ -215,13 +215,17 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
     const aiLabel = (row: { result: string }) => row.result.replace(/\s*%W\/[VW]\s*/, "").trim();
     const density = page?.rows.find((row) => /^Density\b/.test(row.testItem))?.result;
     const slip = petition.labCompletedSlips?.find((s) => s.itemSeqs?.map(Number).includes(Number(item.seq)));
+    // รับทีละป้าย L ใช้เวลาของป้าย; รับทั้งคำร้องแบบเดิมไม่มีบันทึกรายป้าย ใช้เวลารับระดับคำร้อง (เหมือนวันที่ในใบรายงาน)
+    const receivedAt = petition.labelReceipts?.some((r) => r.side === "lab" && r.receivedAt)
+      ? labReceiptForItem(petition, item)?.receivedAt
+      : petition.labReceivedAt || petition.receivedAt || petition.sampleSentAt;
     return [{
       key: `${petition._id}-${item.seq}`,
       petitionId: petition._id,
       sortKey: (petition.sampleLabelNumbers?.year ?? 0) * 1e6 + (Number(item.sampleId) || 0),
       sampleNo: formatLabSampleNo(petition, item.sampleId),
-      receivedDate: buddhistDate(labReceiptForItem(petition, item)?.receivedAt) || page?.sample.receivedDate || "-",
-      receivedTime: receiptTime(labReceiptForItem(petition, item)?.receivedAt),
+      receivedDate: buddhistDate(receivedAt ?? undefined) || page?.sample.receivedDate || "-",
+      receivedTime: receiptTime(receivedAt ?? undefined),
       sampleName: displayDrugName(item.sampleName || item.commonName || "-"),
       productionDate: buddhistDate(item.productionDate ?? undefined) || "-",
       batchNo: dash(item.batchNo),

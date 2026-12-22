@@ -342,6 +342,7 @@ describe("BalanceRoomPage", () => {
     renderPage();
 
     expect(await screen.findAllByText(/กราฟมีข้อมูลแล้ว แต่ยังไม่มีเส้น Mean/)).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกรายวัน —/ }));
     expect(screen.getByRole("button", { name: "แสดงบันทึกตุ้ม 10 g" })).toHaveAttribute("aria-pressed", "true");
     fireEvent.click(screen.getByRole("button", { name: "แสดงบันทึกตุ้ม 500 g" }));
     expect(screen.getByRole("button", { name: "แสดงบันทึกตุ้ม 500 g" })).toHaveAttribute("aria-pressed", "true");
@@ -369,6 +370,9 @@ describe("BalanceRoomPage", () => {
     );
     renderPage();
     fireEvent.click(screen.getByText(/^LD-021 -/).closest("button")!);
+    fireEvent.click(screen.getByRole("button", { name: /บันทึกรายวัน —/ }));
+    expect(screen.getByRole("button", { name: "แสดงบันทึกตุ้ม 10 g" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "แสดงบันทึกตุ้ม 100 g" }));
 
     expect(await screen.findAllByRole("cell", { name: "99.9999" })).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: /Print/ }));

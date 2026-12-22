@@ -9,7 +9,8 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-root, .ca-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: 14pt; line-height: 1.15; }
 /* ขอบบน/ล่าง และซ้าย/ขวาเท่ากัน ให้ใบสมดุลบน A4 (เกินขอบที่เครื่องพิมพ์พิมพ์ไม่ได้ ~5mm); สูง 296mm กันล้นไปหน้า 2 */
 .ca-page { width: 210mm; height: 296mm; padding: 10mm 15mm; background: #fff; display: flex; flex-direction: column; overflow: hidden; }
-.ca-page + .ca-page { margin-top: 6mm; page-break-before: always; break-before: page; }
+/* ระยะห่างระหว่างใบมีแค่บนจอ: ตอนพิมพ์ 6mm + สูงใบ 296mm เกิน A4 จนล้นเป็นหน้าว่างคั่นทุกใบ */
+.ca-page + .ca-page { page-break-before: always; break-before: page; }
 /* margin-top:auto คู่กับ .ca-foot แบ่งที่ว่างเหลือบน/ล่างเท่ากัน เนื้อหาไม่กองอยู่ครึ่งบน */
 .ca-head { display: grid; grid-template-columns: 35mm 1fr auto; align-items: center; min-height: 20mm; margin-top: auto; }
 .ca-run { align-self: start; font-size: 16pt !important; font-weight: 700; }
@@ -70,7 +71,7 @@ export const CHEM_ANALYSIS_REPORT_CSS = `
 .ca-foot { margin-top: auto; padding-top: 1.5mm; text-align: left; font-size: 9pt !important; }
 .ca-fit-outer { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 100%; }
 .ca-fit-col { display: flex; flex-direction: column; }
-@media screen { .ca-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
+@media screen { .ca-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } .ca-page + .ca-page { margin-top: 6mm; } }
 @media print {
   .ca-box, .ca-lab, .ca-qc, .ca-tbl tr { break-inside: avoid; page-break-inside: avoid; }
 }

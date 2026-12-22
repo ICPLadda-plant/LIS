@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueries, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   Thermometer, Droplets, CheckCircle2, Clock, RotateCcw,
-  Radio, Printer, CalendarOff, History,
+  Radio, Printer, CalendarOff, History, ChevronDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -63,12 +63,13 @@ const EnvironmentCheckPage = () => {
   // Log การบันทึกรายเดือนของแต่ละห้อง
   const [logRoom, setLogRoom] = useState<string | null>(null);
   const [logMonth, setLogMonth] = useState(() => currentMonthStr());
+  const [showLog, setShowLog] = useState(false);
   const logRange = monthRange(logMonth);
   const logRoomSlug = logRoom ?? rooms[0]?.slug;
   const { data: logRecords = [], isLoading: logLoading } = useQuery({
     queryKey: ["env-checks", "log", logRoomSlug, logMonth],
     queryFn: () => api.getEnvChecks({ room: logRoomSlug!, from: logRange!.from, to: logRange!.to }),
-    enabled: !!logRoomSlug && !!logRange,
+    enabled: showLog && !!logRoomSlug && !!logRange,
   });
   // วันล่าสุดขึ้นก่อน แต่ในวันเดียวกันเรียงเช้าก่อนบ่าย
   const sortedLog = [...logRecords].sort((a, b) => b.date.localeCompare(a.date) || a.checkedAt.localeCompare(b.checkedAt));
@@ -531,10 +532,18 @@ const EnvironmentCheckPage = () => {
       <Card className="mt-6 shadow-sm">
         <CardHeader className="pb-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <CardTitle className="text-base font-semibold flex items-center gap-2">
-              <History className="w-4 h-4 text-primary" /> ประวัติการบันทึกรายเดือน
+            <CardTitle className="text-base font-semibold">
+              <button
+                type="button"
+                aria-expanded={showLog}
+                onClick={() => setShowLog((v) => !v)}
+                className="flex items-center gap-2 rounded-md hover:text-primary"
+              >
+                <History className="w-4 h-4 text-primary" /> ประวัติการบันทึกรายเดือน
+                <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${showLog ? "rotate-180" : ""}`} />
+              </button>
             </CardTitle>
-            <div className="flex flex-wrap items-center gap-2">
+            {showLog && <div className="flex flex-wrap items-center gap-2">
               {rooms.map((r) => (
                 <Button
                   key={r.slug}
@@ -553,10 +562,10 @@ const EnvironmentCheckPage = () => {
                 onChange={(e) => e.target.value && setLogMonth(e.target.value)}
                 className="h-9 w-40 text-sm"
               />
-            </div>
+            </div>}
           </div>
         </CardHeader>
-        <CardContent>
+        {showLog && <CardContent>
           <div className="overflow-x-auto rounded-lg border bg-card">
             <table className="w-full text-sm">
               <thead className="bg-muted text-muted-foreground">
@@ -602,7 +611,7 @@ const EnvironmentCheckPage = () => {
               </tbody>
             </table>
           </div>
-        </CardContent>
+        </CardContent>}
       </Card>
 
       {formRoom && (
