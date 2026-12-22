@@ -70,7 +70,7 @@ describe("buildCoaReportPages", () => {
     expect(pages[0].samples[0].batchLabel).toBe("171 ครอบคลุม\nแบช 172 และ 173");
   });
 
-  it("ใช้วันที่วิเคราะห์จากรายการแรกที่กรอกเมื่อรวมผลครอบคลุม", () => {
+  it("ใช้วันที่วิเคราะห์จาก LIS ของ Batch ต้นทางเมื่อรวมผลครอบคลุม", () => {
     const commonName = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
     const doc = {
       sourceType: "erpManual", selectedItemSeqs: [168, 171],
@@ -89,8 +89,8 @@ describe("buildCoaReportPages", () => {
     const pages = buildCoaReportPages(doc);
 
     expect(pages).toHaveLength(1);
-    expect(pages[0].samples[0].itemSeq).toBe(168);
-    expect(pages[0].samples[0].dateOfAnalysis).toBe("19/12/2026");
+    expect(pages[0].samples[0].itemSeq).toBe(171);
+    expect(pages[0].samples[0].dateOfAnalysis).toBe("21/12/2026");
     expect(pages[0].samples[0].batchLabel).toBe("171 ครอบคลุม\nแบช 168");
   });
   it("prints manually entered ERP results in product-specific templates", () => {

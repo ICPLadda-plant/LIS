@@ -208,7 +208,11 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
     };
   });
   const seenCoverage = new Set<string>();
-  const reportSamples = samples.filter((sample) => {
+  const orderedSamples = [...samples].sort((left, right) => (
+    Number(Boolean(coverageAnalysisBatch(right, doc.sampleSnapshots || []) && right.batchNo?.trim() === coverageAnalysisBatch(right, doc.sampleSnapshots || [])))
+    - Number(Boolean(coverageAnalysisBatch(left, doc.sampleSnapshots || []) && left.batchNo?.trim() === coverageAnalysisBatch(left, doc.sampleSnapshots || [])))
+  ));
+  const reportSamples = orderedSamples.filter((sample) => {
     const analysisBatchNo = coverageAnalysisBatch(sample, doc.sampleSnapshots || []);
     if (!analysisBatchNo) return true;
     const key = [
