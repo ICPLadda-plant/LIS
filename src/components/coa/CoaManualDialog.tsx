@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -157,11 +157,22 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     return { ...next, ...(inferred ? { productionDate: inferred } : {}) };
   }));
   const updateForm = (key: keyof ResultForm, value: string) => active && setForms((current) => ({ ...current, [active.itemSeq]: { ...(current[active.itemSeq] || emptyResultForm()), [key]: value } }));
+  const addBatch = () => {
+    const source = active || samples[0] || {};
+    const itemSeq = Math.max(0, ...samples.map((sample) => Number(sample.itemSeq) || 0)) + 1;
+    const sample: CoaSampleSnapshot = {
+      ...source, itemSeq, batchNo: "", lotNo: "", productionDate: "", analysisBatchNo: undefined,
+    };
+    setSamples((current) => [...current, sample]);
+    setForms((current) => ({ ...current, [itemSeq]: formFromRows([], sample.commonName) }));
+    setStep(samples.length);
+  };
 
   return <Dialog open={open} onOpenChange={(value) => { if (!save.isPending) onOpenChange(value); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
     <DialogHeader><DialogTitle>{editing ? "แก้ไข COA แบบกรอกเอง" : "สร้าง COA แบบกรอกเอง"}</DialogTitle><DialogDescription>ใบขาย {request.petitionNoSnapshot} · {request.customerSnapshot?.name} — แสดงข้อมูลครบทุก Batch ใน COA ใบเดียว</DialogDescription></DialogHeader>
     <div className="flex flex-wrap gap-2" aria-label="ขั้นตอนกรอกข้อมูล">
       {samples.map((sample, index) => <Button key={sample.itemSeq} type="button" size="sm" variant={step === index ? "default" : "outline"} onClick={() => setStep(index)}>{sample.batchNo || `Batch ${index + 1}`}</Button>)}
+      <Button type="button" size="sm" variant="outline" onClick={addBatch}><Plus className="h-4 w-4" />เพิ่ม Batch</Button>
       <Button type="button" size="sm" variant={review ? "default" : "outline"} onClick={() => setStep(samples.length)}>ตรวจสอบรวม</Button>
     </div>
     {!review && active && <div className="space-y-4">
