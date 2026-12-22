@@ -839,7 +839,7 @@ test('persisted ERP cache removes guessed Batches and keeps confirmed SO Batches
   assert.equal(doc.sampleSnapshots[2].productionDate, undefined);
 });
 
-test('ERP enrichment keeps each requested Batch production date', () => {
+test('ERP enrichment ignores requested Batches that exist only in LIS', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
     TradeName: 'ฟีโฟร์ 50', CommonName: 'PROFENOFOS 50% W/V EC', remark: 'COA',
@@ -859,13 +859,11 @@ test('ERP enrichment keeps each requested Batch production date', () => {
     }, [petition],
   );
 
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), ['017', '018']);
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
-    '2026-11-23', '2026-11-23',
-  ]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), [undefined]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [undefined]);
 });
 
-test('ERP enrichment keeps each production request Batch paired with its production date', () => {
+test('ERP enrichment ignores LIS production request Batches when ERP has no Lot Description', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     CompanySource: 'ICPL', SaleOrderNo: 'SO26040060', Line: 10000, ItemNo: 'FC-NATE-15',
     TradeName: 'นาเต้', CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR',
@@ -886,8 +884,7 @@ test('ERP enrichment keeps each production request Batch paired with its product
   }]);
 
   assert.deepEqual(enriched[0].sampleSnapshots.map((sample) => [sample.batchNo, sample.productionDate]), [
-    ['26S-ANF1.5+24D3.76-458', '2026-11-26'],
-    ['26S-ANF1.5+24D3.76-459', '2026-11-26'],
+    [undefined, undefined],
   ]);
 });
 
@@ -982,7 +979,7 @@ test('ERP enrichment keeps the exact MF formulation without taking another Item 
   assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
 });
 
-test('ERP enrichment keeps Batch and production date from LIS when Stock and MF are unavailable', () => {
+test('ERP enrichment leaves Batch and production date blank when they exist only in LIS', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-LIS-PERSISTED', Line: 10000, ItemNo: 'ITEM-A', TradeName: 'Trade A',
     CommonName: 'PRODUCT A', ShipmentDate: '2026-11-30', remark: 'COA',
@@ -994,8 +991,8 @@ test('ERP enrichment keeps Batch and production date from LIS when Stock and MF 
     items: [{ itemNo: 'ITEM-A', commonName: 'PRODUCT A', batchNo: 'BATCH-001', productionDate: '2026-11-29' }],
   }]);
 
-  assert.equal(enriched.sampleSnapshots[0].batchNo, 'BATCH-001');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-29');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
 });
 
 test('persisted ERP Batch rows stay stable when enrichment runs again', () => {
@@ -1074,7 +1071,20 @@ test('externalCoaRowsToDocuments does not inject a manual Batch or production da
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-17');
 });
 
-test('ERP enrichment uses the MF date when ERP has no Batch source', () => {
+test('ERP request metadata never takes Batch or production date from LIS petitions', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-ERP-ONLY', Line: 10000, ItemNo: 'ITEM-A',
+    TradeName: 'Trade A', CommonName: 'PRODUCT 10% SL', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], { stockRows: [], mfRows: [] }, [{
+    items: [{ itemNo: 'ITEM-A', commonName: 'PRODUCT 10% SL', batchNo: 'LIS-BATCH', productionDate: '2026-12-01' }],
+  }], [{ sampleSeq: 1, batchNo: 'LIS-BATCH' }]);
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
+});
+
+test('ERP enrichment keeps an explicit production date from the ERP COA row', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',
     ProductionDate: '2026-11-17', remark: 'COA',
@@ -1090,7 +1100,7 @@ test('ERP enrichment uses the MF date when ERP has no Batch source', () => {
   });
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
-  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-17');
 });
 
 test('externalCoaRowsToDocuments keeps separate requests when the outstanding quantity changes', () => {
@@ -2276,12 +2286,12 @@ test('ERP autofill leaves production date blank without Lot Description', async 
     const res = await invoke('/erp-autofill/:externalRequestId', 'get', { params: { externalRequestId: 'external-coa-request-SO-AUTO-1-10000' } });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.sample.batchNo, '095');
-    assert.equal(res.body.sample.lotNo, '26S-ACT50-095-171069');
+    assert.equal(res.body.sample.batchNo, '');
+    assert.equal(res.body.sample.lotNo, '');
     assert.equal(res.body.sample.productionDate, '');
     assert.equal(res.body.match, null);
     assert.equal(res.body.results.find((row) => row.testItem === '%AI content'), undefined);
-    assert.equal(res.body.results.find((row) => /Density/.test(row.testItem)).result, '1.158');
+    assert.equal(res.body.results.find((row) => /Density/.test(row.testItem)), undefined);
     assert.equal(res.body.results.find((row) => row.testItem === 'Appearance'), undefined);
   } finally {
     global.fetch = originals.fetch;
@@ -2488,8 +2498,8 @@ test('ERP autofill ignores LIS label date when Lot Description is absent', async
     });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.sample.batchNo, 'B-CUSTOMER');
-    assert.equal(res.body.sample.lotNo, 'FG260912-001');
+    assert.equal(res.body.sample.batchNo, '');
+    assert.equal(res.body.sample.lotNo, '');
     assert.equal(res.body.sample.productionDate, '');
   } finally {
     global.fetch = originals.fetch;
@@ -2608,8 +2618,8 @@ test('ERP autofill resolves the production batch but not a date without Lot Desc
     });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.sample.batchNo, '526');
-    assert.equal(res.body.sample.lotNo, 'FG260917-001');
+    assert.equal(res.body.sample.batchNo, '');
+    assert.equal(res.body.sample.lotNo, '');
     assert.equal(res.body.sample.productionDate, '');
     assert.equal(res.body.legacyMatch, null);
     assert.match(res.body.warnings.join(' '), /Density/);

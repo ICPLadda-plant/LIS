@@ -30,7 +30,6 @@ const {
   findBestLabItem,
   findLatestAiLabItems,
   findBestLegacyLabResult,
-  findBestRequestItem,
   formKindForCommonName,
   isAfterDryingLabItem,
   latestDensityProductionDate,
@@ -801,7 +800,7 @@ function navLotDescriptionSamples(sample, stockRows) {
     || left.batchNo.localeCompare(right.batchNo, undefined, { numeric: true }));
 }
 
-function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petitions = [], labRequests = []) {
+function enrichExternalCoaDocumentsWithErpLots(documents, references = {}) {
   const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
   const mfRows = Array.isArray(references.mfRows) ? references.mfRows : [];
 
@@ -833,10 +832,6 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
             sampleSnapshots: [{ ...sample, commonName: manualText(mfProduct.common_name || mfProduct.commonName) }],
           }
           : sampleSource;
-        const requestMatch = findBestRequestItem(petitions, requestSource, labRequests);
-        const requestBatches = (requestMatch?.items || [])
-          .filter((item) => item.batchNo && item.productionDate)
-          .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
         const batchStockRows = stockRows.filter((row) => {
           const lotDescription = manualText(
             row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
@@ -844,7 +839,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           const lotNo = manualText(row.lot_no || row.lotNo || row.LotNo || row['Lot No.']);
           return Boolean(lotDescription) || !/^FG/i.test(lotNo);
         });
-        const sourceData = sampleFromSources(requestSource, batchStockRows, mfRows, requestMatch?.item);
+        const sourceData = sampleFromSources(requestSource, batchStockRows, mfRows);
         const resolved = sourceData.sample;
         const explicitInventoryBatches = sourceData.stockCandidates
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productDate)
@@ -858,11 +853,8 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productionDate)
           .sort((left, right) => left.productionDate.localeCompare(right.productionDate)
             || left.batchNo.localeCompare(right.batchNo, undefined, { numeric: true }));
-        const batches = inventoryBatches.length
-          ? inventoryBatches
-          : requestBatches.length
-            ? requestBatches
-            : [resolved];
+        if (!inventoryBatches.length) return [{ ...sample, commonName: resolved.commonName || sample.commonName }];
+        const batches = inventoryBatches;
         const requestedItemNo = manualText(sample.sampleId).toUpperCase();
         const requestedInventoryDate = source.status === EXTERNAL_COA_STATUS
           && sourceData.stockCandidates.some((candidate) => (
@@ -1421,36 +1413,8 @@ router.get('/', async (req, res) => {
       erpReferencesPromise,
       shouldFetchExternal ? ExternalCoaRequestDismissal.find({}).select({ externalRequestId: 1 }).lean() : Promise.resolve([]),
     ]);
-    const productionPetitionMatchClauses = productionPetitionMatchClausesForExternalRows(externalRows);
-    const productionPetitions = productionPetitionMatchClauses.length
-      ? await Petition.find({
-        status: { $ne: 'rejected' },
-        $or: productionPetitionMatchClauses,
-      }).sort({ updatedAt: -1 }).lean()
-      : [];
     const dismissedExternalIds = new Set(dismissedExternalRows.map((row) => row.externalRequestId));
-    const externalItemNos = [...new Set(externalRows
-      .flatMap((row) => (row.sampleSnapshots || []).map((sample) => sample.sampleId))
-      .filter(Boolean))];
-    const productionLabRequests = productionPetitions.length
-      ? await labRequestsForPetitionIds(productionPetitions.map((petition) => petition._id))
-      : [];
-    const externalSaleOrderNos = [...new Set(externalRows
-      .map((row) => row.externalCoaRequest?.saleOrderNo)
-      .filter(Boolean))];
-    const externalHistoryClauses = [
-      externalItemNos.length ? { 'sampleSnapshots.sampleId': { $in: externalItemNos } } : null,
-      externalSaleOrderNos.length ? { 'externalCoaRequest.saleOrderNo': { $in: externalSaleOrderNos } } : null,
-    ].filter(Boolean);
-    const externalCoaHistory = externalHistoryClauses.length
-      ? await CoaDocument.find({
-        $or: externalHistoryClauses,
-        status: { $nin: ['cancelled', 'superseded', 'rejected'] },
-      }).sort({ updatedAt: -1 }).limit(500).lean()
-      : [];
-    const erpEnrichedExternalRows = enrichExternalCoaDocumentsWithErpLots(
-      externalRows, erpReferences, productionPetitions, productionLabRequests,
-    );
+    const erpEnrichedExternalRows = enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences);
     const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(
       dedupeExternalCoaSamples(erpEnrichedExternalRows),
     );
@@ -1599,28 +1563,7 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     if (sourceSample.commonName) {
       petitionMatchClauses.push({ 'items.commonName': commonNameRegex(sourceSample.commonName) });
     }
-    const coaHistoryMatchClauses = [];
-    if (source.externalCoaRequest?.saleOrderNo) {
-      coaHistoryMatchClauses.push({
-        'externalCoaRequest.saleOrderNo': exactTrimmedRegex(source.externalCoaRequest.saleOrderNo),
-      });
-    }
-    if (source.externalCoaRequest?.itemNo) {
-      coaHistoryMatchClauses.push({
-        'sampleSnapshots.sampleId': exactTrimmedRegex(source.externalCoaRequest.itemNo),
-      });
-    }
-    if (sourceSample.sampleName && sourceSample.commonName) {
-      coaHistoryMatchClauses.push({
-        sampleSnapshots: {
-          $elemMatch: {
-            sampleName: exactTrimmedRegex(sourceSample.sampleName),
-            commonName: commonNameRegex(sourceSample.commonName),
-          },
-        },
-      });
-    }
-    const [references, petitions, labRequests, coaHistory, legacyLabRows] = await Promise.all([
+    const [references, petitions, legacyLabRows] = await Promise.all([
       fetchErpReferences(),
       petitionMatchClauses.length
         ? Petition.find({
@@ -1629,40 +1572,34 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
         })
           .sort({ updatedAt: -1 }).limit(200).lean()
         : Promise.resolve([]),
-      LabRequest.find({ batchNo: { $exists: true, $nin: ['', null] } }).lean(),
-      coaHistoryMatchClauses.length
-        ? CoaDocument.find({
-          $or: coaHistoryMatchClauses,
-          status: { $nin: ['cancelled', 'superseded', 'rejected'] },
-        }).sort({ updatedAt: -1 }).limit(100).lean()
-        : Promise.resolve([]),
       LegacyLabResult.find({}).lean(),
     ]);
-    const requestMatch = findBestRequestItem(petitions, sampleSource, labRequests);
-    const coaHistoryMatch = findBestCoaHistorySample(coaHistory, sampleSource);
     const sourceData = sampleFromSources(
       sampleSource,
       references.stockRows,
       references.mfRows,
-      requestMatch?.item || coaHistoryMatch?.sample,
     );
-    const sample = sourceData.sample;
+    const hasLinkedErpLot = sourceData.stockCandidates.some((candidate) => candidate.lotDescription && candidate.batchNo);
+    const sample = hasLinkedErpLot ? sourceData.sample : {
+      ...sourceData.sample,
+      batchNo: sourceSample.batchNo || '',
+      lotNo: sourceSample.lotNo || '',
+      productionDate: sourceSample.productionDate || '',
+    };
     let authoritativeBatch = manualText(
       sourceSample.batchNo || sourceSample.lotNo
-      || requestMatch?.item?.batchNo || requestMatch?.item?.lotNo
-      || coaHistoryMatch?.sample?.batchNo || coaHistoryMatch?.sample?.lotNo
-      || (sourceData.erpLotDescription ? sample.batchNo : ''),
+      || (hasLinkedErpLot ? sample.batchNo : ''),
     );
     let legacyLookupSample = authoritativeBatch
       ? sample
       : { ...sample, batchNo: '', lotNo: '' };
-    let legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
-    let legacyAiMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
+    let legacyMatch = authoritativeBatch ? findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample) : null;
+    let legacyAiMatch = authoritativeBatch ? findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
       requireAi: true, allowPreviousBatch: true,
-    });
+    }) : null;
     const legacyHistoryMatch = authoritativeBatch
       ? findBestLegacyLabResult(legacyLabRows, sampleSource, { ...sample, batchNo: '', lotNo: '' })
-      : legacyMatch;
+      : null;
     let densityBatchMatch = null;
     let densityIdentityRows = [];
     if ((!authoritativeBatch || /^FG\d/i.test(authoritativeBatch)) && legacyHistoryMatch?.matchKind === 'productHistory') {
@@ -1701,20 +1638,16 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       }
     }
     if (legacyMatch) {
-      if (!authoritativeBatch) {
-        sample.batchNo = legacyMatch.batchNo;
-      } else {
-        if (!sample.batchNo) sample.batchNo = legacyMatch.batchNo;
-      }
-      if (!sample.manufacturer) sample.manufacturer = manualText(legacyMatch.row?.manufacturer);
+      if (!sample.batchNo) sample.batchNo = authoritativeBatch;
     }
-    const lab = findBestLabItem(petitions, sample);
+    const lab = authoritativeBatch ? findBestLabItem(petitions, sample) : { best: null, candidates: [] };
+    const emptyAiLabData = { best: null, resultData: resultRowsFromQc([], sample.commonName) };
     const [qcResults, aiLabData] = await Promise.all([
       lab.best
         ? QCTestResult.find({ petitionId: String(lab.best.petition._id), itemSeq: Number(lab.best.item.seq) })
           .sort({ updatedAt: -1 }).lean()
         : Promise.resolve([]),
-      latestAiLabData(petitions, sample),
+      authoritativeBatch ? latestAiLabData(petitions, sample) : Promise.resolve(emptyAiLabData),
     ]);
     const resultData = resultRowsFromQc(qcResults, sample.commonName, { includeAi: false });
     const legacyResultData = resultRowsFromLegacyLab(legacyMatch?.row, sample.commonName);
@@ -1768,6 +1701,11 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       else if (!densityRow) resultData.rows.push({
         testItem: 'Density at 30°C (g/cm³)', criteria: '-', result: density, unit: 'g/cm³', method: 'DMA 501',
       });
+    }
+    if (!authoritativeBatch) {
+      sample.batchNo = '';
+      sample.lotNo = '';
+      sample.productionDate = '';
     }
 
     const candidates = lab.candidates.slice(0, 10).map((candidate) => ({
@@ -1844,7 +1782,7 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
         stock: sourceData.stockCandidates.length > 0,
         mf: sourceData.mfCandidates.length > 0,
         lab: Boolean(lab.best || aiResultData.ai),
-        coaHistory: Boolean(coaHistoryMatch),
+        coaHistory: false,
         legacyLab: Boolean(legacyMatch),
         density: Boolean(density),
       },
