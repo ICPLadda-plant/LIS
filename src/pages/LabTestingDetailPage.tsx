@@ -1847,6 +1847,9 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Worklist tab strip */}
+        {(activeSlip || petition.petitionNo) && (
+          <p className="text-2xl font-bold text-foreground">{activeSlip || petition.petitionNo}</p>
+        )}
         {(switchablePetitions.length > 1 || multiSlip) && (
           <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
             <span className="text-xs text-muted-foreground shrink-0 mr-1">สลับไป:</span>
