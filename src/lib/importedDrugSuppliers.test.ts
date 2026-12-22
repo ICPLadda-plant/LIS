@@ -6,5 +6,6 @@ describe("suppliersFor", () => {
     expect(suppliersFor("abamectin 1.8 % w/v EC")).toEqual({ seller: ["Hebei Veyong Bio-chemical CO.,LTD."], manufacturer: ["Hebei Veyong Bio-chemical CO.,LTD."] });
     expect(suppliersFor("ACETAMIPRID 20% SP").manufacturer).toEqual(["Jiangsu Fengshan Group Co.,LTD."]);
     expect(suppliersFor("ไม่มีในไฟล์")).toEqual({ seller: [], manufacturer: [] });
+    expect(suppliersFor("Glufosinate-Ammonium 95% TC").seller).toEqual(["INTER MONGOLIA MIRACULOUS CROP SCIENCE CO.,LTD", "Yongong Biosciences CO:LTD"]);
   });
 });

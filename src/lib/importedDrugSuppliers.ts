@@ -1,12 +1,13 @@
 // ผู้ขาย/ผู้ผลิตยารับเข้าต่างประเทศ จากไฟล์ รายชื่อผู้ผลิต-รับเข้ายาต่างประเทศ.xlsx
 // ponytail: ข้อมูลฝังในโค้ด; ต้องให้ผู้ใช้แก้เองค่อยย้ายไป master data บน server
 // [รายการ, ผู้ขาย, ผู้ผลิต]
-// จับคู่ชื่อสามัญกับไฟล์ โดยไม่สนตัวพิมพ์ ช่องว่าง และเครื่องหมาย (W/V = w/v, "2,4-D" = "2,4 D")
-const drugKey = (name = "") => name.toUpperCase().replace(/[^\p{L}\p{N}%.]/gu, "");
+// จับคู่ชื่อสามัญกับไฟล์ โดยไม่สนตัวพิมพ์ ช่องว่าง และเครื่องหมาย (W/V = w/v, "2,4-D" = "2,4 D", Tech = TC)
+const drugKey = (name = "") => name.toUpperCase().replace(/\bTECH(NICAL)?\b/g, "TC").replace(/[^\p{L}\p{N}%.]/gu, "");
 const uniq = (values: string[]) => [...new Set(values.filter(Boolean))];
 export function suppliersFor(name?: string) {
   const key = drugKey(name);
   const hits = key ? IMPORTED_DRUG_SUPPLIERS.filter(([n]) => drugKey(n) === key) : [];
+  // ค่าแรกของแต่ละช่องมาจากแถวแรกในไฟล์ ใช้เป็นค่าเติมอัตโนมัติ
   return { seller: uniq(hits.map(([, s]) => s)), manufacturer: uniq(hits.map(([, , m]) => m)) };
 }
 

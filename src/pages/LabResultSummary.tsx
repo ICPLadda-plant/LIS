@@ -248,8 +248,8 @@ const DRAFTS_KEY = "lis:lab-summary-drafts";
 const uniqSorted = (values: (string | undefined)[]) =>
   [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
 const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
-// ค่าที่ตรงกับสารตัวอย่างขึ้นก่อน ตามด้วยตัวเลือกที่เหลือ
-const matchedFirst = (matched: string[], all: string[]) => [...matched, ...all.filter((v) => !matched.includes(v))];
+// สารที่มีในไฟล์: แสดงเฉพาะผู้ผลิต/ผู้ขายของสารนั้น (ยังพิมพ์ค่าอื่นเองได้); ไม่มีในไฟล์: แสดงทั้งหมด
+const matchedOr = (matched: string[], all: string[]) => (matched.length ? matched : all);
 const gapNote = (v: GapValues) => [v.note, v.manufacturer && `ผู้ผลิต ${v.manufacturer}`, v.seller && `ผู้ขาย ${v.seller}`].filter(Boolean).join(" / ");
 // ค่าที่แก้เองทับค่าจากระบบ (แถวว่าง = ทับแถวเปล่า); ช่องที่ลบจนว่าง server ไม่เก็บ = กลับไปใช้ค่าจากระบบ
 // ponytail: แถวว่างที่ภายหลังมีคำร้องจริงมาเติมเลขนั้น ค่าที่กรอกไว้จะยังทับอยู่; ถ้าเป็นปัญหาค่อยแยกเก็บตามประเภทแถว
@@ -390,7 +390,9 @@ export default function LabResultSummary() {
       const hit = suppliersFor(value);
       setDrafts((all) => {
         const cur = { ...gapValues?.get(row.sortKey), ...all[row.sortKey] };
-        const fill = (f: "manufacturer" | "seller") => (!cur[f] && hit[f].length === 1 ? { [f]: hit[f][0] } : {});
+        const prev = suppliersFor(cur.sampleName);
+        // เติมค่าแรกที่ตรงกับสารใหม่ ถ้าช่องว่างหรือยังเป็นค่าที่เติมจากสารเดิม (ไม่ทับค่าที่พิมพ์เอง)
+        const fill = (f: "manufacturer" | "seller") => (!cur[f] || prev[f].includes(cur[f]!) ? { [f]: hit[f][0] ?? "" } : {});
         return { ...all, [row.sortKey]: { ...all[row.sortKey], sampleName: value, ...fill("manufacturer"), ...fill("seller") } };
       });
     };
@@ -432,7 +434,7 @@ export default function LabResultSummary() {
       slipNo: text("slipNo", "เลขที่ใบนำส่ง"),
       analyzedDate: date("analyzedDate", "วันที่วิเคราะห์"),
       analyst: combo("analyst", "ผู้วิเคราะห์", gapOptions.analyst),
-      note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", matchedFirst(matched.manufacturer, gapOptions.manufacturer))}{combo("seller", "ผู้ขาย", matchedFirst(matched.seller, gapOptions.seller))}</div>,
+      note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", matchedOr(matched.manufacturer, gapOptions.manufacturer))}{combo("seller", "ผู้ขาย", matchedOr(matched.seller, gapOptions.seller))}</div>,
     };
   };
 
