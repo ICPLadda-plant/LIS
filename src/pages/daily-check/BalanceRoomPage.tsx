@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   CalendarIcon,
   CheckCircle2,
+  ChevronDown,
   Camera,
   FileSpreadsheet,
   Printer,
@@ -152,6 +153,7 @@ const BalanceRoomPage = () => {
   const [selectedScaleId, setSelectedScaleId] = useState(BALANCE_SCALES[0].id);
   const [month, setMonth] = useState(() => currentMonthStr());
   const [printOpen, setPrintOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [printedAt, setPrintedAt] = useState("");
   const [configWeight, setConfigWeight] = useState<number | null>(null);
   const [weightInfoOpen, setWeightInfoOpen] = useState(false);
@@ -902,14 +904,20 @@ const BalanceRoomPage = () => {
 
       {/* ตารางบันทึกรายวันของเดือน */}
       <section className="space-y-2">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h3 className="text-base font-semibold text-foreground">บันทึกรายวัน — {formatThaiMonth(month)}</h3>
-            <p className="text-sm text-muted-foreground">
-              ใช้ผลการบันทึกล่าสุดของแต่ละวัน (ค่าเฉลี่ยตุ้ม {historyPanel.weight} g) เทียบกับเส้น Control
-            </p>
-          </div>
-          <div className="flex flex-wrap gap-2" aria-label="เลือกน้ำหนักสำหรับบันทึกรายวัน">
+        <div>
+          <div className="flex flex-wrap items-center gap-3">
+            <h3 className="text-base font-semibold text-foreground">
+              <button
+                type="button"
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen((v) => !v)}
+                className="flex items-center gap-2 rounded-md hover:text-primary"
+              >
+                บันทึกรายวัน — {formatThaiMonth(month)}
+                <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", historyOpen && "rotate-180")} />
+              </button>
+            </h3>
+            {historyOpen && <div className="flex flex-wrap gap-2" aria-label="เลือกน้ำหนักสำหรับบันทึกรายวัน">
             {chartPanels.map((panel) => (
               <Button
                 key={panel.weight}
@@ -923,9 +931,13 @@ const BalanceRoomPage = () => {
                 ตุ้ม {panel.weight} g
               </Button>
             ))}
+            </div>}
           </div>
+          {historyOpen && <p className="text-sm text-muted-foreground">
+            ใช้ผลการบันทึกล่าสุดของแต่ละวัน (ค่าเฉลี่ยตุ้ม {historyPanel.weight} g) เทียบกับเส้น Control
+          </p>}
         </div>
-        <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
+        {historyOpen && <div className="overflow-x-auto rounded-lg border bg-card shadow-sm">
           <table className="w-full text-sm">
             <thead className="bg-muted text-muted-foreground">
               <tr>
@@ -985,7 +997,7 @@ const BalanceRoomPage = () => {
               )}
             </tbody>
           </table>
-        </div>
+        </div>}
       </section>
 
       {printOpen && (
