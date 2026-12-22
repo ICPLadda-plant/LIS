@@ -16,6 +16,7 @@ import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 import { labSlipLabel } from "@/lib/petitionQueueVisibility";
 import { labelManufacturerName } from "@/lib/petitionSampler";
+import { IMPORTED_DRUG_SUPPLIERS, suppliersFor } from "@/lib/importedDrugSuppliers";
 import { productionItemNote } from "@/lib/samplePart";
 import { usePetitionList } from "@/hooks/usePetition";
 import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
@@ -247,6 +248,8 @@ const DRAFTS_KEY = "lis:lab-summary-drafts";
 const uniqSorted = (values: (string | undefined)[]) =>
   [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
 const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
+// ค่าที่ตรงกับสารตัวอย่างขึ้นก่อน ตามด้วยตัวเลือกที่เหลือ
+const matchedFirst = (matched: string[], all: string[]) => [...matched, ...all.filter((v) => !matched.includes(v))];
 const gapNote = (v: GapValues) => [v.note, v.manufacturer && `ผู้ผลิต ${v.manufacturer}`, v.seller && `ผู้ขาย ${v.seller}`].filter(Boolean).join(" / ");
 // ค่าที่แก้เองทับค่าจากระบบ (แถวว่าง = ทับแถวเปล่า); ช่องที่ลบจนว่าง server ไม่เก็บ = กลับไปใช้ค่าจากระบบ
 // ponytail: แถวว่างที่ภายหลังมีคำร้องจริงมาเติมเลขนั้น ค่าที่กรอกไว้จะยังทับอยู่; ถ้าเป็นปัญหาค่อยแยกเก็บตามประเภทแถว
@@ -371,15 +374,25 @@ export default function LabResultSummary() {
     const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
     return {
       analyst: col("analyst"), sampleName: commonNames,
-      manufacturer: uniqSorted(items.map(({ p, item }) => labelManufacturerName(p, item))),
-      seller: uniqSorted(items.map(({ item }) => item.labelSeller)),
+      manufacturer: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, , m]) => m), ...items.map(({ p, item }) => labelManufacturerName(p, item))]),
+      seller: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, s]) => s), ...items.map(({ item }) => item.labelSeller)]),
     } satisfies Partial<Record<GapField, string[]>>;
   }, [rows, petitions, commonNames]);
 
   const gapEditors = (row: SummaryRow): Partial<Record<CellKey, ReactNode>> => {
     // แถวว่าง: แก้ค่าเข้า draft แล้วกดบันทึกท้ายแถว (เหมือนแถวจริง)
     const v: GapValues = { ...gapValues?.get(row.sortKey), ...drafts[row.sortKey] };
-    const saveGap = (_: number, field: GapField, value: string) => setDraft(row.sortKey, field, value);
+    const matched = suppliersFor(v.sampleName);
+    const saveGap = (_: number, field: GapField, value: string) => {
+      if (field !== "sampleName") return setDraft(row.sortKey, field, value);
+      // เลือกชื่อสามัญแล้วเติมผู้ผลิต/ผู้ขายจากไฟล์ให้เลย ถ้าช่องยังว่างและมีค่าเดียว
+      const hit = suppliersFor(value);
+      setDrafts((all) => {
+        const cur = { ...gapValues?.get(row.sortKey), ...all[row.sortKey] };
+        const fill = (f: "manufacturer" | "seller") => (!cur[f] && hit[f].length === 1 ? { [f]: hit[f][0] } : {});
+        return { ...all, [row.sortKey]: { ...all[row.sortKey], sampleName: value, ...fill("manufacturer"), ...fill("seller") } };
+      });
+    };
     const combo = (field: GapField, placeholder: string, options: string[]) =>
       <GapCombo value={v[field]} options={options} placeholder={placeholder} onChange={(val) => saveGap(row.sortKey, field, val)} />;
     const text = (field: GapField, placeholder: string, label = placeholder) =>
@@ -418,7 +431,7 @@ export default function LabResultSummary() {
       slipNo: text("slipNo", "เลขที่ใบนำส่ง"),
       analyzedDate: date("analyzedDate", "วันที่วิเคราะห์"),
       analyst: combo("analyst", "ผู้วิเคราะห์", gapOptions.analyst),
-      note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", gapOptions.manufacturer)}{combo("seller", "ผู้ขาย", gapOptions.seller)}</div>,
+      note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", matchedFirst(matched.manufacturer, gapOptions.manufacturer))}{combo("seller", "ผู้ขาย", matchedFirst(matched.seller, gapOptions.seller))}</div>,
     };
   };
 
