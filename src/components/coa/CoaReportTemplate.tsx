@@ -10,7 +10,9 @@ import { useId, type ReactNode } from "react";
 import { displayDrugName } from '@/lib/drugDisplayName';
 export const COA_REPORT_CSS = `
 .coa-root, .coa-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
-.coa-page { width: 210mm; min-height: 297mm; padding: 12mm; background: #fff; }
+.coa-page { position: relative; width: 210mm; min-height: 297mm; padding: 12mm; background: #fff; overflow: hidden; }
+.coa-letterhead { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.coa-page > :not(.coa-letterhead) { position: relative; z-index: 1; }
 .coa-page + .coa-page { margin-top: 6mm; page-break-before: always; break-before: page; }
 .coa-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .coa-table td, .coa-table th { border: 0.8pt solid #000; padding: 2.4mm; vertical-align: top; word-break: break-word; }
@@ -25,7 +27,7 @@ export const COA_REPORT_CSS = `
 .coa-sign { margin-top: 14mm; text-align: center; }
 .coa-line { display: inline-block; min-width: 62mm; border-bottom: 0.8pt dotted #000; }
 .coa-signature-image { display: block; max-width: 62mm; height: 18mm; margin: 0 auto -2mm; object-fit: contain; }
-.coa-special-page { padding: 24mm 22mm 18mm; }
+.coa-special-page { padding: 42mm 22mm 40mm; }
 .coa-special-title { margin-top: 0; text-align: center; font-size: 14pt; font-weight: 700; letter-spacing: 0; }
 .coa-special-meta { margin-top: 7mm; text-align: right; line-height: 1.7; }
 .coa-special-fields { margin-top: 7mm; line-height: 2.25; }
@@ -37,7 +39,7 @@ export const COA_REPORT_CSS = `
 .coa-liquid-page .coa-special-title { font-size: 20pt; }
 .coa-liquid-page .coa-special-label { font-weight: 400; }
 .coa-liquid-page .coa-special-table th { font-weight: 400 !important; }
-.coa-brom-page { padding: 24mm 22mm 18mm; }
+.coa-brom-page { padding: 42mm 22mm 40mm; }
 .coa-brom-title { margin-top: 0; text-align: center; font-size: 14pt; font-weight: 700; letter-spacing: 0; }
 .coa-brom-meta { margin-top: 7mm; text-align: right; line-height: 1.7; }
 .coa-brom-fields { margin-top: 7mm; line-height: 2.35; }
@@ -48,7 +50,7 @@ export const COA_REPORT_CSS = `
 .coa-brom-table th:nth-child(2), .coa-brom-table td:nth-child(2) { width: 34%; }
 .coa-brom-table th:nth-child(3), .coa-brom-table td:nth-child(3) { width: 24%; }
 .coa-brom-sign { margin-top: 30mm; margin-left: auto; width: 78mm; text-align: center; line-height: 1.55; }
-.coa-page:last-child { padding-top: 42mm; padding-bottom: 40mm; background: #fff url("${COA_FINAL_PAGE_TEMPLATE_URL}") center / 100% 100% no-repeat; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+.coa-page { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
 .coa-ltr-page, .coa-ltr-page:last-child { padding: 12mm 14mm 10mm; background: #fff; display: flex; flex-direction: column; }
 .coa-ltr-page .coa-table td, .coa-ltr-page .coa-table th { padding: 1.2mm 1.6mm; }
 .coa-ltr-logo { height: 14mm; }
@@ -98,6 +100,10 @@ function AiResultValue({ children }: { children: ReactNode }) {
   </>;
 }
 
+function CoaLetterhead() {
+  return <img className="coa-letterhead" src={COA_FINAL_PAGE_TEMPLATE_URL} alt="" aria-hidden="true" />;
+}
+
 function SelectedCoaRows({ sample, hideDensity = false }: { sample: CoaReportSample; hideDensity?: boolean }) {
   const rows = hideDensity
     ? sample.rows.filter((row) => !/\bdensity\b/i.test(row.testItem || ""))
@@ -134,6 +140,7 @@ function SpecialCoaPage({ page, index }: { page: CoaReportPage; index: number })
 
   return (
     <section className="coa-page coa-special-page" key={`${page.coaNo}-${index}`}>
+      <CoaLetterhead />
       <h1 className="coa-special-title">CERTIFICATE OF ANALYSIS</h1>
       <div className="coa-special-meta">
         <div>NO. {page.coaNo === "-" ? "" : page.coaNo}</div>
@@ -195,6 +202,7 @@ function LiquidCoaPage({ page, index }: { page: CoaReportPage; index: number }) 
 
   return (
     <section className="coa-page coa-special-page coa-liquid-page" key={`${page.coaNo}-${index}`}>
+      <CoaLetterhead />
       <h1 className="coa-special-title">CERTIFICATE OF ANALYSIS</h1>
       <div className="coa-special-meta">
         <div>NO. {page.coaNo === "-" ? "" : page.coaNo}</div>
@@ -264,6 +272,7 @@ function BromadioloneCoaPage({ page, index }: { page: CoaReportPage; index: numb
 
   return (
     <section className="coa-page coa-brom-page" key={page.coaNo + "-" + index}>
+      <CoaLetterhead />
       <h1 className="coa-brom-title">CERTIFICATE OF ANALYSIS</h1>
       <div className="coa-brom-meta">
         <div>NO. {page.coaNo === "-" ? "" : page.coaNo}</div>
