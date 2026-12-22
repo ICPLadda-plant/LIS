@@ -1868,7 +1868,7 @@ export default function LabTestingDetailPage() {
                       ? setActiveItemSeq(slipItem.seq)
                       : navigate(`/lab-testing/${p._id}`, { state: { petition: p, labLabel: slip || undefined } }))}
                     className={cn(
-                      'shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-1 text-sm border transition-colors md:min-h-0 md:px-3 md:text-xs',
+                      'shrink-0 inline-flex min-h-11 items-center gap-2 rounded-full px-4 py-1.5 text-base border transition-colors md:min-h-10 md:text-sm',
                       isActive
                         ? 'bg-primary text-primary-foreground border-primary cursor-default'
                         : 'bg-card text-card-foreground border-border hover:border-primary/40 hover:bg-accent',
