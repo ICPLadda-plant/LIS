@@ -1522,6 +1522,43 @@ router.post('/erp-manual', async (req, res) => {
   }
 });
 
+router.post('/manual-request', async (req, res) => {
+  try {
+    const actor = await actorFromRequest(req.body);
+    const saleOrderNo = manualText(req.body.saleOrderNo);
+    const sampleName = manualText(req.body.sampleName);
+    const commonName = manualText(req.body.commonName);
+    const batchNo = manualText(req.body.batchNo);
+    if (!saleOrderNo || !sampleName || !commonName || !batchNo) {
+      throw errorWithStatus('กรุณากรอกเลข SO ชื่อการค้า ชื่อสามัญ และ Batch ให้ครบ', 400);
+    }
+    const externalRequestId = `manual-coa-${saleOrderNo}-${Date.now()}`;
+    const doc = await withCoaTransaction(async (session) => {
+      const created = await createCoaDocument({
+        sourceType: 'erpManual',
+        externalRequestId,
+        externalCoaRequest: { saleOrderNo },
+        petitionNoSnapshot: saleOrderNo,
+        selectedItemSeqs: [1],
+        sampleSnapshots: [{ itemSeq: 1, sampleName, commonName, batchNo }],
+        resultSnapshots: [],
+        trendSnapshots: [{ itemSeq: 1, sampleName, commonName }],
+        remark: 'สร้างคำขอ COA จากข้อมูลที่กรอกเอง',
+        status: 'draft',
+        createdBy: actor,
+        updatedBy: actor,
+      }, session);
+      await writeCoaAuditEvent(created, 'created', actor, 'สร้างคำขอ COA จากข้อมูล SO ที่กรอกเอง', {
+        saleOrderNo, batchNo,
+      }, CoaAuditLog, session);
+      return created;
+    });
+    res.status(201).json(doc);
+  } catch (error) {
+    res.status(errorStatus(error)).json({ error: error.message });
+  }
+});
+
 router.get('/erp-autofill/:externalRequestId', async (req, res) => {
   try {
     const externalRequestId = decodeURIComponent(String(req.params.externalRequestId || ''));

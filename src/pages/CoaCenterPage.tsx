@@ -853,6 +853,15 @@ export default function CoaCenterPage() {
     setCreateRequest(null);
   }
 
+  function handleManualRequestCreated(doc: CoaDocument) {
+    syncCoaDocument(doc);
+    setActiveYear(documentYear(doc));
+    setActiveWorkflowStage("inProgress");
+    setSearch("");
+    setCreateRequest(doc);
+    setCreateOpen(true);
+  }
+
   function handleEdit(doc: CoaDocument) {
     if (doc.sourceType === "erpManual") {
       setCreateRequest(doc);
@@ -1698,7 +1707,7 @@ export default function CoaCenterPage() {
       {createRequest && (isExternalCoaRequestDocument(createRequest) || createRequest.sourceType === "erpManual")
         ? <CoaManualDialog open={createOpen} onOpenChange={setCreateOpen} onSaved={handleCreated} request={createRequest} />
         : <CoaCreateDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={handleCreated} request={createRequest} />}
-      <CoaManualRequestDialog open={manualRequestOpen} onOpenChange={setManualRequestOpen} onCreated={handleCreated} />
+      <CoaManualRequestDialog open={manualRequestOpen} onOpenChange={setManualRequestOpen} onCreated={handleManualRequestCreated} />
     </AppLayout>
   );
 }

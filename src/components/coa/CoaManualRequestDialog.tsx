@@ -53,6 +53,7 @@ export default function CoaManualRequestDialog({
   const [results, setResults] = useState<ManualResult[]>([]);
   const [customer, setCustomer] = useState<Customer>({ name: "", company: "", department: "", email: "", phone: "" });
   const [remark, setRemark] = useState("");
+  const [adHoc, setAdHoc] = useState({ saleOrderNo: "", sampleName: "", commonName: "", batchNo: "" });
   const { data, isFetching, error: loadError, refetch } = useQuery({
     queryKey: ["coa", "eligible-petitions", "manual"],
     queryFn: api.getEligibleCoaPetitions,
@@ -87,6 +88,13 @@ export default function CoaManualRequestDialog({
       onCreated(doc);
     },
   });
+  const createAdHoc = useMutation({
+    mutationFn: () => api.createAdHocCoaRequest({ ...adHoc, _user: actor }),
+    onSuccess: (doc) => {
+      onOpenChange(false);
+      onCreated(doc);
+    },
+  });
 
   const resetCreate = create.reset;
   useEffect(() => {
@@ -97,6 +105,7 @@ export default function CoaManualRequestDialog({
     setResults([]);
     setCustomer({ name: "", company: "", department: "", email: "", phone: "" });
     setRemark("");
+    setAdHoc({ saleOrderNo: "", sampleName: "", commonName: "", batchNo: "" });
     resetCreate();
   }, [open, resetCreate]);
 
@@ -140,8 +149,30 @@ export default function CoaManualRequestDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-5xl">
         <DialogHeader>
           <DialogTitle>คำขอ COA แบบกรอกข้อมูล</DialogTitle>
-          <DialogDescription>ใช้เมื่อข้อมูลที่ดึงจากระบบไม่ถูกต้อง ระบบจะเก็บข้อมูลที่กรอกเป็น snapshot ในร่าง COA โดยไม่ดึงผล QC มาทับ</DialogDescription>
+          <DialogDescription>ใช้เมื่อรายการขอ COA จากระบบมาไม่ครบ หลังสร้างร่าง ระบบจะค้นผลวิเคราะห์ตาม Batch ให้อัตโนมัติ</DialogDescription>
         </DialogHeader>
+        <section className="space-y-3 rounded-lg border bg-card p-4 text-card-foreground shadow-sm">
+          <div>
+            <h3 className="text-base font-semibold text-foreground">สร้างจากข้อมูล SO ที่กรอกเอง</h3>
+            <p className="text-sm text-muted-foreground">กรอกข้อมูลตั้งต้นก่อน แล้วตรวจผลที่ระบบค้นจาก Batch ในขั้นถัดไป</p>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {([
+              ["saleOrderNo", "เลข SO"], ["sampleName", "ชื่อการค้า"],
+              ["commonName", "ชื่อสามัญ"], ["batchNo", "Batch No."],
+            ] as const).map(([key, label]) => (
+              <div key={key} className="space-y-1">
+                <Label htmlFor={`manual-request-${key}`}>{label} *</Label>
+                <Input id={`manual-request-${key}`} value={adHoc[key]} disabled={createAdHoc.isPending} onChange={(event) => setAdHoc((current) => ({ ...current, [key]: event.target.value }))} />
+              </div>
+            ))}
+          </div>
+          <Button type="button" className="gap-2" disabled={createAdHoc.isPending || Object.values(adHoc).some((value) => !value.trim())} onClick={() => createAdHoc.mutate()}>
+            <FilePlus2 className="h-4 w-4" />{createAdHoc.isPending ? "กำลังสร้างร่าง..." : "สร้างร่างและค้นผลจาก Batch"}
+          </Button>
+          {createAdHoc.error && <p role="alert" className="text-sm text-destructive">{createAdHoc.error instanceof Error ? createAdHoc.error.message : "สร้างร่างไม่สำเร็จ"}</p>}
+        </section>
+        <div className="flex items-center gap-3 text-sm text-muted-foreground"><span className="h-px flex-1 bg-border" /><span>หรือเลือกจากคำร้องเดิม</span><span className="h-px flex-1 bg-border" /></div>
         {isFetching && <p role="status" className="text-sm text-muted-foreground">กำลังโหลดคำร้อง...</p>}
         {loadError && <div role="alert" className="text-sm text-destructive">โหลดคำร้องไม่สำเร็จ <Button type="button" variant="outline" onClick={() => refetch()}>ลองใหม่</Button></div>}
         {!isFetching && !loadError && petitions.length === 0 && <p className="text-sm text-muted-foreground">ยังไม่มีคำร้องที่อนุมัติผล Lab พร้อมสร้าง COA</p>}

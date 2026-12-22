@@ -218,6 +218,33 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
   }
 });
 
+test('manual-request creates a draft from SO and Batch without ERP source rows', async () => {
+  const originals = { create: CoaDocument.create, auditCreate: CoaAuditLog.create };
+  const restoreActor = stubActorLookup();
+  let written;
+  try {
+    CoaDocument.create = async (payload) => {
+      written = { _id: '507f1f77bcf86cd799439033', ...payload };
+      return written;
+    };
+    CoaAuditLog.create = async () => {};
+    const res = await invoke('/manual-request', 'post', { body: {
+      saleOrderNo: 'SO-100', sampleName: 'Trade A', commonName: 'PRODUCT 10% SL', batchNo: 'B-100',
+      _user: { email: 'qc@example.com' },
+    } });
+
+    assert.equal(res.statusCode, 201);
+    assert.equal(written.sourceType, 'erpManual');
+    assert.equal(written.petitionNoSnapshot, 'SO-100');
+    assert.deepEqual(written.sampleSnapshots, [{ itemSeq: 1, sampleName: 'Trade A', commonName: 'PRODUCT 10% SL', batchNo: 'B-100' }]);
+    assert.deepEqual(written.resultSnapshots, []);
+  } finally {
+    CoaDocument.create = originals.create;
+    CoaAuditLog.create = originals.auditCreate;
+    restoreActor();
+  }
+});
+
 test('DEV actor can finish an ERP COA while production actors still require QC Line', () => {
   const previousAllowDev = process.env.ALLOW_DEV_STATUS;
   const previousNodeEnv = process.env.NODE_ENV;
