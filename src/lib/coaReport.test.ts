@@ -69,6 +69,30 @@ describe("buildCoaReportPages", () => {
     expect(pages[0].samples[0].itemSeq).toBe(1);
     expect(pages[0].samples[0].batchLabel).toBe("171 ครอบคลุม\nแบช 172 และ 173");
   });
+
+  it("ใช้วันที่วิเคราะห์จากรายการแรกที่กรอกเมื่อรวมผลครอบคลุม", () => {
+    const commonName = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const doc = {
+      sourceType: "erpManual", selectedItemSeqs: [168, 171],
+      sampleSnapshots: [
+        { itemSeq: 168, sampleName: "โลนแก๊ป 6 จี", commonName, batchNo: "26S-CAH3+FNB3-168", analysisBatchNo: "26S-CAH3+FNB3-171", productionDate: "2026-12-21" },
+        { itemSeq: 171, sampleName: "โลนแก๊ป 6 จี", commonName, batchNo: "26S-CAH3+FNB3-171", productionDate: "2026-12-21" },
+      ],
+      resultSnapshots: [
+        { itemSeq: 168, testItem: "%AI content (W/W)", result: "3.04% + 3.12%", criteria: "3% ± 0.30" },
+        { itemSeq: 168, testItem: "Date of analysis", result: "2026-12-19", criteria: "-" },
+        { itemSeq: 171, testItem: "%AI content (W/W)", result: "3.04% + 3.12%", criteria: "3% ± 0.30" },
+        { itemSeq: 171, testItem: "Date of analysis", result: "2026-12-21", criteria: "-" },
+      ],
+    } as CoaDocument;
+
+    const pages = buildCoaReportPages(doc);
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples[0].itemSeq).toBe(168);
+    expect(pages[0].samples[0].dateOfAnalysis).toBe("19/12/2026");
+    expect(pages[0].samples[0].batchLabel).toBe("171 ครอบคลุม\nแบช 168");
+  });
   it("prints manually entered ERP results in product-specific templates", () => {
     const doc = {
       sourceType: "erpManual",
