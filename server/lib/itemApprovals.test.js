@@ -76,3 +76,12 @@ test('accepted out-of-spec items make the overall conclusion accepted-oos and th
   assert.match(overallConclusion(p).note, /รายการที่ 1 \(Lab\): ลูกค้ายอมรับ/);
   assert.strictEqual(batchResultSummary(p, 'B1'), 'กายภาพผ่าน · %AIไม่ผ่าน');
 });
+
+test('allItemsApproved: ชุดที่ส่งคืนผู้ส่งแล้วไม่ต้องรออนุมัติ', () => {
+  const p = petition({ status: 'inProgress', itemApprovals: [], finalResultSets: [] });
+  const [first, ...rest] = p.items;
+  for (const side of ['qc', 'lab']) if (itemRequiresSide(p, first, side)) upsertItemApproval(p, { seq: first.seq, side, status: 'approved' });
+  assert.strictEqual(allItemsApproved(p), rest.length === 0);
+  p.finalResultSets = [{ key: 'x', itemSeqs: rest.map((it) => it.seq), conclusion: 'returned-to-requester' }];
+  assert.strictEqual(allItemsApproved(p), true);
+});

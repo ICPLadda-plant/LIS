@@ -135,9 +135,10 @@ function slipProgress(petition, key, items) {
   const labItems = items.filter((item) => itemRequiresSide(petition, item, 'lab'));
   const approvedSeqs = new Set(labSlips.filter((s) => s.approvedAt).flatMap((s) => s.itemSeqs || []).map(Number));
   const labApproved = labItems.length > 0 && (petition?.labApprovedAt || labItems.every((item) => approvedSeqs.has(Number(item.seq))));
-  const final = petition?.status === 'approved' || (petition?.finalResultSets || []).some((s) => s.key === key);
+  const finalSet = (petition?.finalResultSets || []).find((s) => s.key === key);
+  const final = petition?.status === 'approved' || Boolean(finalSet);
   return {
-    slip_status: final ? 'final' : labApproved ? 'lab_approved' : 'analyzing',
+    slip_status: finalSet?.conclusion === 'returned-to-requester' ? 'returned' : final ? 'final' : labApproved ? 'lab_approved' : 'analyzing',
     lab_abnormal: labSlips.some((s) => s.approvedAt && s.abnormal) || Boolean(petition?.labApprovedAt && petition?.labApprovedAbnormal),
   };
 }
