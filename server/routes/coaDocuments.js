@@ -508,7 +508,8 @@ function externalAppearance(remark) {
 }
 
 function isExternalCoaRequest(row) {
-  return /\bcoa\b/i.test(externalCoaRemark(row));
+  return /\bcoa\b/i.test(externalCoaRemark(row))
+    || /^FPH-/i.test(firstExternalValue(row, ['ItemNo']));
 }
 
 function externalCoaRequestId(row) {

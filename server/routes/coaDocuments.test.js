@@ -602,6 +602,7 @@ test('externalCoaRowsToDocuments maps only ERP rows that ask for COA', () => {
     sampleName: 'Carval',
     commonName: 'SPIRODICLOFEN 24 % W/V SC',
     batchNo: 'B-CUSTOMER-001',
+    batchSource: 'so',
     lotNo: 'L-CUSTOMER-001',
     productionDate: '2026-04-01',
     sampleId: 'FC-CAVAL-1X16',
@@ -609,6 +610,18 @@ test('externalCoaRowsToDocuments maps only ERP rows that ask for COA', () => {
   });
   assert.equal(docs[0].externalCoaRequest.pendingStatus, 'pending shipment');
   assert.equal(docs[0].externalCoaRequest.appearance, 'เม็ดยาสีแดง');
+});
+
+test('externalCoaRowsToDocuments includes GMP finished products without a COA remark', () => {
+  const docs = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-GMP-NO-MARK', Line: 10000, ItemNo: 'FPH-BT10-1X12',
+    TradeName: 'ไบตรอน - อ.ย.', CommonName: 'BIFENTHRIN 10% EC (PUBLIC HEALTH)',
+    OutstandingQty: 20, remark: 'ส่งได้เลย',
+  }]);
+
+  assert.equal(docs.length, 1);
+  assert.equal(docs[0].petitionNoSnapshot, 'SO-GMP-NO-MARK');
+  assert.equal(docs[0].sampleSnapshots[0].sampleId, 'FPH-BT10-1X12');
 });
 
 test('external COA Batch follows the SO Lot Description before inventory history', () => {
