@@ -11,7 +11,8 @@ import { displayDrugName } from '@/lib/drugDisplayName';
 export const COA_REPORT_CSS = `
 .coa-root, .coa-root * { box-sizing: border-box; color: #000; font-family: ${A4_PRINT_FONT_FAMILY}; font-size: ${A4_PRINT_FONT_SIZE}; }
 .coa-page { width: 210mm; min-height: 297mm; padding: 12mm; background: #fff; }
-.coa-page + .coa-page { margin-top: 6mm; page-break-before: always; break-before: page; }
+/* ระยะห่างระหว่างใบมีแค่บนจอ: ตอนพิมพ์ 6mm + สูงใบ 296mm เกิน A4 จนล้นเป็นหน้าว่างคั่นทุกใบ */
+.coa-page + .coa-page { page-break-before: always; break-before: page; }
 .coa-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .coa-table td, .coa-table th { border: 0.8pt solid #000; padding: 2.4mm; vertical-align: top; word-break: break-word; }
 .coa-title { text-align: center; font-size: 15pt; font-weight: 700; }
@@ -72,7 +73,7 @@ export const COA_REPORT_CSS = `
 .coa-ltr-note { margin-top: 2mm; }
 .coa-ltr-note-indent { padding-left: 14mm; }
 .coa-ltr-footer { margin-top: auto; padding-top: 4mm; display: flex; gap: 40mm; font-size: 9pt; }
-@media screen { .coa-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
+@media screen { .coa-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } .coa-page + .coa-page { margin-top: 6mm; } }
 .coa-root h1, .coa-root th, .coa-title, .print-heading { font-weight: ${A4_PRINT_HEADING_FONT_WEIGHT} !important; }
 `;
 
