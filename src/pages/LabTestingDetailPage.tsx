@@ -1877,7 +1877,12 @@ export default function LabTestingDetailPage() {
                   >
                     <span className={cn('h-2 w-2 rounded-full', p.status === 'inProgress' ? 'bg-amber-400' : 'bg-blue-400')} />
                     <span className="font-semibold">
-                      {[sampleNo, slip || p.petitionNo].filter(Boolean).join(' ')}
+                      {sampleNo ? (
+                        <>
+                          {sampleNo}{' '}
+                          <span className={cn('font-medium', isActive ? 'text-primary-foreground/70' : 'text-muted-foreground')}>({slip || p.petitionNo})</span>
+                        </>
+                      ) : (slip || p.petitionNo)}
                       {p._id === petition._id && slip && savedSlips.has(slip) && !petition.labCompletedAt ? ' ✓' : ''}
                     </span>
                   </button>
