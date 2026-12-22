@@ -101,6 +101,13 @@ const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
       { batchNo: '26S-FPN0.3-217', productionDate: '2026-12-14' },
     ],
   }],
+  // Confirmed by the sales allocation table; ERP COA only exposes SO/item and otherwise reuses the latest product batches.
+  ['SO26120077\u000010000', {
+    batches: [
+      { batchNo: '265-FPN0.3-228', productionDate: '2026-12-19' },
+      { batchNo: '265-FPN0.3-229', productionDate: '2026-12-19' },
+    ],
+  }],
 ]);
 let legacyAutoApprovalRepairDone = false;
 

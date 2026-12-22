@@ -793,6 +793,18 @@ test('SO26120046 uses only the three latest confirmed batches', () => {
   }, request), true);
 });
 
+test('SO26120077 keeps its confirmed batches instead of reusing another SO batches', () => {
+  const [request] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120077', Line: 10000, ItemNo: 'F-FLACH-1X24',
+    TradeName: 'ฟลาเช่', CommonName: 'FIPRONIL 0.3% GR', OutstandingQty: 400, remark: 'COA',
+  }]);
+
+  assert.deepEqual(request.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '265-FPN0.3-228', productionDate: '2026-12-19' },
+    { batchNo: '265-FPN0.3-229', productionDate: '2026-12-19' },
+  ]);
+});
+
 test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26120137', Line: 10000, ItemNo: 'FPH-CY25-1X12',
