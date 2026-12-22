@@ -10,6 +10,7 @@ import AnalyticsSection from "@/components/dashboard/AnalyticsSection";
 import ActivityTimeline from "@/components/dashboard/ActivityTimeline";
 import ConfigCoveragePies from "@/components/dashboard/ConfigCoveragePies";
 import LabInventorySummaryCard from "@/components/dashboard/LabInventorySummary";
+import InstrumentUsageCard from "@/components/dashboard/InstrumentUsageCard";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/context/AuthContext";
 import { normalizeRoles } from "@/lib/roles";
@@ -371,6 +372,7 @@ export default function RoleDashboard() {
       <AppLayout>
         {myWorkSection}
         <ExecDashboard />
+        <InstrumentUsageCard />
       </AppLayout>
     );
   }
@@ -400,6 +402,7 @@ export default function RoleDashboard() {
         ) : undefined}
       />
       {inventorySummaryPlacement === "top" ? inventorySummarySection : null}
+      <InstrumentUsageCard />
       {myWorkSection}
       {isLabHead ? (
         <div className="mb-4">

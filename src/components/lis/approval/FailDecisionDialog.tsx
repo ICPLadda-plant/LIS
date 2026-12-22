@@ -28,7 +28,7 @@ export interface FailSection {
 export interface FailDecision {
   /** ฝั่งที่ไม่ผ่าน พร้อมรายการ (seq) และ label ของสิ่งที่ติ๊ก */
   sides: { side: ApprovalSide; seqs: number[]; labels: string[] }[];
-  /** ส่งคืนผู้ยื่นทั้งคำร้องแทนการส่งกลับทดสอบใหม่ */
+  /** ส่งคืนผู้ยื่นเฉพาะชุดใบนำส่งนี้แทนการส่งกลับทดสอบใหม่ */
   toRequester: boolean;
   note: string;
 }
@@ -160,14 +160,14 @@ export default function FailDecisionDialog({
           <label className="flex cursor-pointer items-start gap-2 rounded-lg border p-3 text-sm">
             <input
               type="checkbox"
-              aria-label="ส่งคืนผู้ยื่นทั้งคำร้อง"
+              aria-label="ส่งคืนผู้ยื่นเฉพาะชุดใบนำส่งนี้"
               checked={toRequester}
               onChange={(e) => setToRequester(e.target.checked)}
               disabled={submitting}
               className="mt-1"
             />
             <span>
-              <span className="block font-medium text-foreground">ส่งคืนผู้ยื่นทั้งคำร้อง</span>
+              <span className="block font-medium text-foreground">ส่งคืนผู้ยื่นเฉพาะชุดใบนำส่งนี้</span>
               <span className="block text-xs text-muted-foreground">ส่งกลับให้ {submitterName} แทนการส่งทดสอบใหม่</span>
             </span>
           </label>

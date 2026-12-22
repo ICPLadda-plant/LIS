@@ -21,4 +21,11 @@ describe('mergeSheets', () => {
     const [merged] = mergeSheets([sheet(), sheet()]);
     expect(merged.customer).toMatchObject({ sentDate: '', sentTime: '' });
   });
+
+  it('ชื่อผู้รับมีชื่อไทยให้ตัดชื่ออังกฤษทิ้ง', () => {
+    const [a, b] = [sheet(), sheet()];
+    a.customer.recipientName = 'Wannapa Narakaew';
+    b.customer.recipientName = 'น.ส.วรรณนภา นราแก้ว';
+    expect(mergeSheets([a, b])[0].customer.recipientName).toBe('น.ส.วรรณนภา นราแก้ว');
+  });
 });

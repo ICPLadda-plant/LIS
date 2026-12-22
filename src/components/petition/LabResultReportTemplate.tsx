@@ -33,7 +33,8 @@ export const LAB_REPORT_CSS = `
 .lr-results thead tr { height: 1px; }
 .lr-dates { border: 0.8pt solid #000; }
 .lr-tbl.lr-dates td { border: 0; padding-top: 1.2mm; padding-bottom: 1.2mm; }
-.lr-page + .lr-page { margin-top: 6mm; page-break-before: always; break-before: page; }
+/* ระยะห่างระหว่างใบมีแค่บนจอ: ตอนพิมพ์ 6mm + สูงใบ 296mm เกิน A4 จนล้นเป็นหน้าว่างคั่นทุกใบ */
+.lr-page + .lr-page { page-break-before: always; break-before: page; }
 .lr-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 1.6mm 2.4mm; vertical-align: top; word-break: break-word; line-height: 1.25; }
 .lr-nt { border-top: 0; }
@@ -61,7 +62,7 @@ export const LAB_REPORT_CSS = `
 .lr-note { margin-top: 5mm; font-size: 9.5pt; overflow-wrap: anywhere; }
 .lr-note-ind { margin-left: 12mm; }
 .lr-foot { display: flex; justify-content: space-between; max-width: 100%; margin-top: 4mm; font-size: 9.5pt; color: #444; }
-@media screen { .lr-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } }
+@media screen { .lr-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } .lr-page + .lr-page { margin-top: 6mm; } }
 /* ponytail: ย่อตัวอักษรให้ใบปกติจบใน 1 หน้า A4 — ถ้าวิธีทดสอบยาวมากจนยังล้น ค่อยทำ auto-fit ตามความสูงจริง */
 .lr-root, .lr-root * { font-size: 13pt !important; }
 .lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 11.5pt !important; }

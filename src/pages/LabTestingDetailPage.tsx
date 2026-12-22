@@ -1,6 +1,6 @@
 import { bangkokDayKey, labSlipLabel } from '@/lib/petitionQueueVisibility';
 import ChemReportTodayDialog from '@/components/petition/ChemReportTodayDialog';
-import { itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
+import { formatLabSampleNo, itemSampleLabelNumbers, itemSubmissionNoText, sampleLabelGroupKey } from '@/lib/petitionSampler';
 import { nameWithSamplePart, productionItemNote } from '@/lib/samplePart';
 import { useEffect, useRef, useState, useCallback, useMemo, type ReactNode } from 'react';
 import { useParams, useNavigate, useLocation } from 'react-router-dom';
@@ -1848,7 +1848,7 @@ export default function LabTestingDetailPage() {
 
         {/* Worklist tab strip */}
         {(switchablePetitions.length > 1 || multiSlip) && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             <span className="text-xs text-muted-foreground shrink-0 mr-1">สลับไป:</span>
             {switchablePetitions.flatMap((p) => {
               // แยกปุ่มตามใบนำส่ง (เลข L) — ใบเดียวกันในคำร้องเดียวกันไม่ต้องมีแถบเลือกใบนำส่งซ้ำอีก
@@ -1857,6 +1857,9 @@ export default function LabTestingDetailPage() {
                 const isActive = p._id === petition._id && (!slip || slip === activeSlip);
                 const slipItem = p._id === petition._id && slip ? visibleLabItems.find((it) => slipOf(it) === slip) : undefined;
                 if (p._id === petition._id && slip && !slipItem) return null;
+                // เลขที่ตัวอย่างของใบนำส่งนี้ แสดงต่อกับเลข L บนปุ่ม
+                const sampleItem = slipItem ?? (p.items ?? []).find((it) => shouldSendItemToLab(it) && (!slip || itemSubmissionNoText(p, it, 'lab') === slip));
+                const sampleNo = sampleItem?.sampleId?.trim() ? formatLabSampleNo(p, sampleItem.sampleId) : '';
                 return (
                   <button
                     key={`${p._id}:${slip}`}
@@ -1865,7 +1868,7 @@ export default function LabTestingDetailPage() {
                       ? setActiveItemSeq(slipItem.seq)
                       : navigate(`/lab-testing/${p._id}`, { state: { petition: p, labLabel: slip || undefined } }))}
                     className={cn(
-                      'shrink-0 inline-flex min-h-11 items-center gap-1.5 rounded-full px-4 py-1 text-sm border transition-colors md:min-h-0 md:px-3 md:text-xs',
+                      'shrink-0 inline-flex min-h-11 items-center gap-2 rounded-full px-4 py-1.5 text-base border transition-colors md:min-h-10 md:text-sm',
                       isActive
                         ? 'bg-primary text-primary-foreground border-primary cursor-default'
                         : 'bg-card text-card-foreground border-border hover:border-primary/40 hover:bg-accent',
@@ -1874,7 +1877,12 @@ export default function LabTestingDetailPage() {
                   >
                     <span className={cn('h-2 w-2 rounded-full', p.status === 'inProgress' ? 'bg-amber-400' : 'bg-blue-400')} />
                     <span className="font-semibold">
-                      {slip || p.petitionNo}
+                      {sampleNo ? (
+                        <>
+                          {sampleNo}{' '}
+                          <span className={cn('font-medium', isActive ? 'text-primary-foreground/70' : 'text-muted-foreground')}>({slip || p.petitionNo})</span>
+                        </>
+                      ) : (slip || p.petitionNo)}
                       {p._id === petition._id && slip && savedSlips.has(slip) && !petition.labCompletedAt ? ' ✓' : ''}
                     </span>
                   </button>
@@ -2197,7 +2205,9 @@ export default function LabTestingDetailPage() {
                                 const isQrValue = /^u_/i.test(saved);
                                 const current = isQrValue ? fromQr : saved;
                                 const fill = current || (options.length === 1 ? options[0] : '');
-                                if (fill !== saved && (fill || isQrValue) && !fieldDisabled) {
+                                const ownKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+                                const ownsSubstance = ownKeys === null || !aiSubstanceFromKey(unit.key) || ownKeys.has(aiSubstanceFromKey(unit.key));
+                                if (fill !== saved && (fill || isQrValue) && !fieldDisabled && ownsSubstance) {
                                   queueMicrotask(() => onUnitChange(unit.key, fill, { autoFilled: true }));
                                 }
                                 return (
@@ -2616,7 +2626,10 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                               ? [...new Set(fields.flatMap((field) => expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, true)
                                 .map((unit) => (pbzItem && isPbzAreaFieldLabel(field.label) ? field.label : unit.key))))]
                               : [];
-                            const dailyKeys = aiUnitKeys.filter((key) => DAILY_CALIBRATION_LABELS.includes(key.split('::', 1)[0]));
+                            // เติมค่า calibration อัตโนมัติเฉพาะสารที่ตัวเองรับผิดชอบ — กันสารของอีกคนถูกบันทึกก่อนเขารับงาน
+                            const ownDailyKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+                            const dailyKeys = aiUnitKeys.filter((key) => DAILY_CALIBRATION_LABELS.includes(key.split('::', 1)[0])
+                              && (ownDailyKeys === null || !key.includes('::') || ownDailyKeys.has(key.split('::')[1])));
                             const savedResult = dailyKeys.length ? savedResults.find((result) => result.itemSeq === item.seq && result.parameterId === param._id) : undefined;
                             const areaDerivedKeys = aiUnitKeys.flatMap((key) => {
                               const kind = calculatedAiFieldKind(key.split('::', 1)[0]);

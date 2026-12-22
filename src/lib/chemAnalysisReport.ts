@@ -224,7 +224,8 @@ export function buildChemAnalysisSheets(petition: Petition, labPages: LabReportP
     sheets.push({
       runNo: unique(chunk.map(({ item }) => clean(labRunNoForItem(petition, item)))).join(", "),
       customer: {
-        recipientName: clean(first.customer.name),
+        // ชื่อมักมาแบบ "English, ชื่อไทย" — ใบนี้แสดงเฉพาะชื่อไทย ถ้าไม่มีชื่อไทยใช้ชื่อเดิม
+        recipientName: clean(first.customer.name).split(",").map((part) => part.trim()).find((part) => /[\u0E00-\u0E7F]/.test(part)) || clean(first.customer.name),
         department: clean(first.customer.department),
         sampleName: unique(chunk.map(({ page }) => displayDrugName(page.sample.name))).join(", "),
         sampleCount: String(chunk.length),

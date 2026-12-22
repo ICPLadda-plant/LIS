@@ -3008,6 +3008,45 @@ router.patch('/:id', serializePetitionWrite(async (req, res) => {
       if (!note) return badRequest(res, 'กรุณาระบุข้อความที่ต้องการให้แก้ไข');
       const target = ['requester', 'lab', 'qc', 'both'].includes(req.body.target) ? req.body.target : 'requester';
 
+      // ส่งคืนผู้ส่งรายชุดใบนำส่ง: ปิดเฉพาะชุดนั้น ชุดอื่น (เช่นใบที่ Lab กำลังวิเคราะห์) ทำงานต่อ
+      const sets = approvalSlipSets(before);
+      if (target === 'requester' && sets.length > 1) {
+        const set = sets.find((entry) => entry.key === String(req.body.setKey ?? ''));
+        if (req.body.setKey == null || !set) return badRequest(res, 'กรุณาเลือกชุดใบนำส่งที่จะส่งคืน');
+        if ((before.finalResultSets || []).some((entry) => entry.key === set.key)) {
+          return res.status(409).json({ error: { message: `ชุดใบนำส่ง ${set.labels.join(', ')} ปิดแล้ว` } });
+        }
+        const now = new Date();
+        before.finalResultSets = [...(before.finalResultSets || []), {
+          key: set.key, labels: set.labels, itemSeqs: set.itemSeqs, at: now, by: actor || 'system', conclusion: 'returned-to-requester',
+        }];
+        before.markModified('finalResultSets');
+        const entry = ensureSlipEntry(before, set.key);
+        entry.conclusion = 'returned-to-requester';
+        entry.conclusionNote = note;
+        before.markModified('slipStates');
+        const setText = set.labels.join(', ');
+        before.reviewHistory.push({ action: 'reject', reviewedBy: actor || 'system', reviewedAt: now, note: `ใบนำส่ง ${setText}: ${note}` });
+        const open = sets.filter((s) => !before.finalResultSets.some((f) => f.key === s.key));
+        const allReturned = before.finalResultSets.every((f) => f.conclusion === 'returned-to-requester');
+        if (!open.length && allReturned) {
+          before.status = 'rejected';
+          before.rejectedAt = now;
+          before.conclusion = 'returned-to-requester';
+          before.conclusionNote = note;
+        }
+        const { finalizeIfComplete } = require('./approvals');
+        const finalPayload = open.length || allReturned ? null : await finalizeIfComplete(before, actor || 'system');
+        await before.save();
+        logAudit(before, {
+          event: before.status === prevStatus ? 'reviewed' : 'statusChanged', fromStatus: prevStatus, toStatus: before.status,
+          actor: actor || 'system', note: `ส่งคืนผู้ส่งแก้ product ใบนำส่ง ${setText}: ${note}`,
+          metadata: { returnTo: 'requester', conclusion: 'returned-to-requester', setKey: set.key, setLabels: set.labels, seqs: set.itemSeqs },
+        });
+        if (finalPayload) logAudit(before, finalPayload);
+        return res.json(before);
+      }
+
       if (target === 'requester') {
         before.status = 'rejected';
         before.rejectedAt = new Date();

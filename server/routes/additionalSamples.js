@@ -24,7 +24,8 @@ async function currentUser(req) {
   const email = String(req.get?.('X-LIS-User') || '').trim().toLowerCase();
   if (process.env.NODE_ENV !== 'production' && process.env.ALLOW_DEV_STATUS === 'true' && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.ip)) {
     const roles = syntheticDevRolesFromEmail(email);
-    if (roles.length) return { email, name: email, roles, status: 'active' };
+    // employeeId ตรงกับ src/config/dev.ts (DEV-<slug>) ให้กรองงานของฉันได้เหมือนผู้ใช้จริง
+    if (roles.length) return { email, name: email, employeeId: `DEV-${email.replace(/\.dev@icpladda\.com$/, '')}`, roles, status: 'active' };
   }
   const user = req.currentUser || (sessionId ? await User.findById(sessionId).lean() : email ? await User.findOne({ email: exactEmail(email) }).lean() : null);
   return user && user.status !== 'inactive' ? user : null;

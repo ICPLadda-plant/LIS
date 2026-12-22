@@ -28,6 +28,14 @@ test('ค่าที่ระบบเติม (auto) ไม่นับเป
   assert.equal(out[R], undefined);
 });
 
+test('ตัวอย่างเก่าที่ถูกแก้วันนี้ ไม่ทับค่าของตัวอย่างวันนี้', () => {
+  const out = pickDailyCalibration([
+    doc({ [R]: '0.99974' }, { [R]: { at: today(9) } }, { commonName: 'X 1%', enteredAt: today(9) }),
+    doc({ [R]: '0.99965' }, { [R]: { at: today(10) } }, { commonName: 'X 1%', enteredAt: yesterday }),
+  ], [], NOW);
+  assert.equal(out[R].bySubstance.x, '0.99974');
+});
+
 const X = { commonName: 'X 1%' };
 
 test('ใช้ค่าล่าสุดของวันนี้', () => {

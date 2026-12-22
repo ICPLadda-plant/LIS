@@ -57,4 +57,27 @@ describe("DailyCalibrationPrefill", () => {
     render(<DailyCalibrationPrefill keys={[k]} values={{}} onChange={onChange} commonName="2,4-D-BUTYL 60% EC" />);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith(k, "555", { autoFilled: true }));
   });
+  it("กรอก Control Sample ผิดช่องแล้วลบเอง: ก้อนอื่นไม่ได้ค่านั้น", async () => {
+    const k = "Control Sample::2,4-d-butyl";
+    const name = "2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR (RED)";
+    apiMock.getDailyCalibration.mockResolvedValue({});
+    const a = render(<DailyCalibrationPrefill keys={[k]} values={{}} onChange={vi.fn()} commonName={name} />);
+    await new Promise((r) => setTimeout(r, 0));
+    a.rerender(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "3.916323" }} onChange={vi.fn()} commonName={name} />);
+    a.rerender(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "" }} onChange={vi.fn()} commonName={name} />);
+    const next = vi.fn();
+    render(<DailyCalibrationPrefill keys={[k]} values={{}} onChange={next} commonName={name} />);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(next).not.toHaveBeenCalledWith(k, "3.916323", { autoFilled: true });
+    // ลบเอง = กรอกผิด → แจ้ง server ให้เครื่องอื่นไม่ดึงค่านี้
+    expect(apiMock.clearDailyCalibration).toHaveBeenCalledWith(expect.objectContaining({ entries: [{ key: k, value: "3.916323" }] }));
+  });
+  it("ลบค่าที่บันทึกไว้ทีละตัว: ล้างค่าที่บันทึกที่ server ด้วย", async () => {
+    const k = "Control Sample::2,4-d";
+    apiMock.clearDailyCalibration.mockClear();
+    const a = render(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "3.91" }} savedValues={{ [k]: "3.91" }} onChange={vi.fn()} commonName="ANILOFOS 27.84% + 2,4-D BE 66.55%" />);
+    a.rerender(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "3" }} savedValues={{ [k]: "3.91" }} onChange={vi.fn()} commonName="ANILOFOS 27.84% + 2,4-D BE 66.55%" />);
+    a.rerender(<DailyCalibrationPrefill keys={[k]} values={{ [k]: "" }} savedValues={{ [k]: "3.91" }} onChange={vi.fn()} commonName="ANILOFOS 27.84% + 2,4-D BE 66.55%" />);
+    expect(apiMock.clearDailyCalibration).toHaveBeenCalledWith(expect.objectContaining({ entries: [{ key: k, value: "3" }, { key: k, value: "3.91" }] }));
+  });
 });

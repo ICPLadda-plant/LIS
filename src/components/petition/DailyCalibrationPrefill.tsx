@@ -44,6 +44,25 @@ const groupOf = (storageKey: string) => storageKey.split(":", 1)[0];
 // ไม่งั้นก้อนอื่นยังถือค่าเก่าไว้ แล้วพอพิมพ์ช่องไหน (version เปลี่ยน) จะเติมค่าเดิมกลับมา
 const serverListeners = new Set<(update: (current: Daily | null) => Daily | null) => void>();
 const updateServer = (update: (current: Daily | null) => Daily | null) => serverListeners.forEach((fn) => fn(update));
+// ค่าที่ถูกล้าง/ลบเอง = กรอกผิด ใช้ไม่ได้อีก: บันทึกที่ server (ทุกเครื่อง/ผู้ใช้) และตัดออกจากค่าที่ทุกก้อนบนหน้าโหลดไว้
+function forgetOnServer(entries: { key: string; value: string }[], commonName: string, storageKey?: string) {
+  if (!entries.length) return;
+  const [petitionId, ...rest] = (storageKey ?? "").split(":");
+  void api.clearDailyCalibration({ entries, commonName, petitionId: petitionId || undefined, itemSeq: Number(rest[0]) || undefined })
+    .then(() => api.getDailyCalibration()).then((d) => updateServer(() => d ?? {})).catch(() => {});
+  updateServer((current) => {
+    if (!current) return current;
+    const next: Daily = { ...current };
+    entries.forEach(({ key, value }) => {
+      const slot = next[baseLabel(key)];
+      if (!slot) return;
+      const copy: Slot = { ...slot, bySubstance: Object.fromEntries(Object.entries(slot.bySubstance ?? {}).filter(([, v]) => v !== value)) };
+      if (copy.any === value) delete copy.any;
+      next[baseLabel(key)] = copy;
+    });
+    return next;
+  });
+}
 function remember(label: string, substance: string, value: string, isArea: boolean) {
   if (local.day !== todayKey()) { local.day = todayKey(); local.slots = {}; }
   const slot = (local.slots[label] ??= { bySubstance: {} });
@@ -105,18 +124,31 @@ export function DailyCalibrationPrefill({ keys, values, savedValues, onChange, c
   // จดค่าที่กรอกไว้แล้วของก้อนนี้ แล้วแจ้งก้อนอื่น
   useEffect(() => {
     let changed = false;
+    const removed: { key: string; value: string }[] = [];
     keys.forEach((key) => {
       const base = baseLabel(key);
       const value = String(values[key] ?? "").trim();
       if (seenRef.current[key] === value) return;
-      // ช่องที่เคยมีค่าแล้วถูกทำให้ว่าง (ปุ่มล้างค่าผล Lab / ลบเอง) = ผู้ใช้ตั้งใจล้าง → ห้ามเติมกลับ
-      if (!value && seenRef.current[key]) filledRef.current.add(key);
+      // ช่องที่เคยมีค่าแล้วถูกทำให้ว่าง (ปุ่มล้างค่าผล Lab / ลบเอง) = กรอกผิด → ห้ามเติมกลับ
+      // และห้ามดึงค่านั้นไปเติมก้อนอื่น ทั้งบนหน้านี้และเครื่องอื่น (เหมือนกดปุ่มล้างค่า)
+      const prev = seenRef.current[key];
+      if (!value && prev) {
+        filledRef.current.add(key);
+        // ลบทีละตัว (backspace) ค่าก่อนว่างเหลือตัวเดียว → ล้างค่าที่บันทึกในใบด้วย
+        const gone = [...new Set([prev, String(savedValues?.[key] ?? "").trim()].filter(Boolean))];
+        const slot = local.slots[base];
+        const sub = subOf(key, SUBSTANCE_ONLY_LABELS.includes(base));
+        if (sub && gone.includes(slot?.bySubstance?.[sub] ?? "")) delete slot!.bySubstance![sub];
+        if (gone.includes(slot?.any ?? "")) delete slot!.any;
+        if (CLEARABLE_LABELS.includes(base)) gone.forEach((v) => removed.push({ key, value: v }));
+      }
       seenRef.current[key] = value;
       if (!value || !DAILY_CALIBRATION_LABELS.includes(base)) return;
       if (value === String(savedValues?.[key] ?? "").trim() || value === autoRef.current[key]) return;
       const isArea = SUBSTANCE_ONLY_LABELS.includes(base);
       if (remember(base, subOf(key, isArea), value, isArea)) changed = true;
     });
+    forgetOnServer(removed, commonName, storageKey);
     if (changed) { local.version += 1; listeners.forEach((fn) => fn(local.version)); }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys, values, savedValues, name]);
@@ -177,24 +209,7 @@ export function DailyCalibrationPrefill({ keys, values, savedValues, onChange, c
     const keys = allKeys.filter((key) => CLEARABLE_LABELS.includes(baseLabel(key)));
     // ค่าที่ถูกล้าง = ใช้ครั้งนั้นพอ: บันทึกที่ server ให้ทุกเครื่อง/ผู้ใช้ไม่ได้ค่านี้มาเติมอีก
     const entries = keys.map((key) => ({ key, value: String(values[key] ?? "").trim() })).filter((e) => e.value);
-    const [petitionId, ...rest] = (storageKey ?? "").split(":");
-    if (entries.length) {
-      void api.clearDailyCalibration({ entries, commonName, petitionId: petitionId || undefined, itemSeq: Number(rest[0]) || undefined })
-        .then(() => api.getDailyCalibration()).then((d) => updateServer(() => d ?? {})).catch(() => {});
-    }
-    // ค่าเดียวกันที่โหลดไว้จาก server ห้ามเติมอีกระหว่างรอบันทึก (ทุกก้อนบนหน้า)
-    updateServer((current) => {
-      if (!current) return current;
-      const next: Daily = { ...current };
-      entries.forEach(({ key, value }) => {
-        const slot = next[baseLabel(key)];
-        if (!slot) return;
-        const copy: Slot = { ...slot, bySubstance: Object.fromEntries(Object.entries(slot.bySubstance ?? {}).filter(([, v]) => v !== value)) };
-        if (copy.any === value) delete copy.any;
-        next[baseLabel(key)] = copy;
-      });
-      return next;
-    });
+    forgetOnServer(entries, commonName, storageKey);
     keys.forEach((key) => { filledRef.current.add(key); onChange(key, ""); });
     if (storageKey) saveCleared(storageKey, keys);
     // ลืมค่าที่จำไว้บนหน้า (ไม่ให้ดึงค่าเก่ากลับ) แล้วแจ้งก้อนอื่นในคำขอเดียวกันให้ไม่เติมช่องเหล่านี้ซ้ำ

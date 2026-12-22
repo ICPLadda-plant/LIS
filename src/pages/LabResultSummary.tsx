@@ -215,13 +215,17 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
     const aiLabel = (row: { result: string }) => row.result.replace(/\s*%W\/[VW]\s*/, "").trim();
     const density = page?.rows.find((row) => /^Density\b/.test(row.testItem))?.result;
     const slip = petition.labCompletedSlips?.find((s) => s.itemSeqs?.map(Number).includes(Number(item.seq)));
+    // รับทีละป้าย L ใช้เวลาของป้าย; รับทั้งคำร้องแบบเดิมไม่มีบันทึกรายป้าย ใช้เวลารับระดับคำร้อง (เหมือนวันที่ในใบรายงาน)
+    const receivedAt = petition.labelReceipts?.some((r) => r.side === "lab" && r.receivedAt)
+      ? labReceiptForItem(petition, item)?.receivedAt
+      : petition.labReceivedAt || petition.receivedAt || petition.sampleSentAt;
     return [{
       key: `${petition._id}-${item.seq}`,
       petitionId: petition._id,
       sortKey: (petition.sampleLabelNumbers?.year ?? 0) * 1e6 + (Number(item.sampleId) || 0),
       sampleNo: formatLabSampleNo(petition, item.sampleId),
-      receivedDate: buddhistDate(labReceiptForItem(petition, item)?.receivedAt) || page?.sample.receivedDate || "-",
-      receivedTime: receiptTime(labReceiptForItem(petition, item)?.receivedAt),
+      receivedDate: buddhistDate(receivedAt ?? undefined) || page?.sample.receivedDate || "-",
+      receivedTime: receiptTime(receivedAt ?? undefined),
       sampleName: displayDrugName(item.sampleName || item.commonName || "-"),
       productionDate: buddhistDate(item.productionDate ?? undefined) || "-",
       batchNo: dash(item.batchNo),
@@ -239,6 +243,7 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
 // ค่าที่ Lab เติมเองในแถวเลขตัวอย่างที่ว่าง (เก็บที่ /lab-summary-gaps)
 type GapField = CellKey | "manufacturer" | "seller";
 type GapValues = Partial<Record<GapField, string>>;
+const DRAFTS_KEY = "lis:lab-summary-drafts";
 const uniqSorted = (values: (string | undefined)[]) =>
   [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
 const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
@@ -310,7 +315,12 @@ export default function LabResultSummary() {
     queryKey: ["lab-summary-gaps"],
     queryFn: async () => new Map(((await api.get<{ sortKey: number; values: GapValues }[]>("/lab-summary-gaps")).data.data ?? []).map((g) => [g.sortKey, g.values ?? {}])),
   });
-  const [drafts, setDrafts] = useState<Record<number, GapValues>>({});
+  // ค่าที่กำลังกรอก (ยังไม่กดบันทึก) เก็บใน localStorage กันรีเฟรชแล้วหาย
+  // ponytail: เก็บเฉพาะเครื่อง/เบราว์เซอร์นี้; ต้องการเห็นข้ามเครื่องค่อยบันทึก draft ขึ้น server
+  const [drafts, setDrafts] = useState<Record<number, GapValues>>(() => {
+    try { return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? "{}") ?? {}; } catch { return {}; }
+  });
+  useEffect(() => { localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); }, [drafts]);
   const putValues = async (sortKey: number, values: GapValues) => {
     const prev = gapValues;
     queryClient.setQueryData(["lab-summary-gaps"], new Map(prev).set(sortKey, values));
