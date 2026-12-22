@@ -1847,11 +1847,8 @@ export default function LabTestingDetailPage() {
         )}
 
         {/* Worklist tab strip */}
-        {activeLabItem?.sampleId?.trim() && (
-          <p className="text-2xl font-bold text-foreground">เลขที่ตัวอย่าง {formatLabSampleNo(petition, activeLabItem.sampleId)}</p>
-        )}
         {(switchablePetitions.length > 1 || multiSlip) && (
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
+          <div className="flex items-center gap-2 overflow-x-auto pb-1">
             <span className="text-xs text-muted-foreground shrink-0 mr-1">สลับไป:</span>
             {switchablePetitions.flatMap((p) => {
               // แยกปุ่มตามใบนำส่ง (เลข L) — ใบเดียวกันในคำร้องเดียวกันไม่ต้องมีแถบเลือกใบนำส่งซ้ำอีก
