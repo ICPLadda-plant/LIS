@@ -1848,7 +1848,7 @@ export default function LabTestingDetailPage() {
 
         {/* Worklist tab strip */}
         {activeLabItem?.sampleId?.trim() && (
-          <p className="text-2xl font-bold text-foreground">เลขที่ตัวอย่าง {[formatLabSampleNo(petition, activeLabItem.sampleId), itemSubmissionNoText(petition, activeLabItem, 'lab')].filter(Boolean).join(' ')}</p>
+          <p className="text-2xl font-bold text-foreground">เลขที่ตัวอย่าง {formatLabSampleNo(petition, activeLabItem.sampleId)}</p>
         )}
         {(switchablePetitions.length > 1 || multiSlip) && (
           <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
@@ -1860,6 +1860,9 @@ export default function LabTestingDetailPage() {
                 const isActive = p._id === petition._id && (!slip || slip === activeSlip);
                 const slipItem = p._id === petition._id && slip ? visibleLabItems.find((it) => slipOf(it) === slip) : undefined;
                 if (p._id === petition._id && slip && !slipItem) return null;
+                // เลขที่ตัวอย่างของใบนำส่งนี้ แสดงต่อกับเลข L บนปุ่ม
+                const sampleItem = slipItem ?? (p.items ?? []).find((it) => shouldSendItemToLab(it) && (!slip || itemSubmissionNoText(p, it, 'lab') === slip));
+                const sampleNo = sampleItem?.sampleId?.trim() ? formatLabSampleNo(p, sampleItem.sampleId) : '';
                 return (
                   <button
                     key={`${p._id}:${slip}`}
@@ -1877,7 +1880,7 @@ export default function LabTestingDetailPage() {
                   >
                     <span className={cn('h-2 w-2 rounded-full', p.status === 'inProgress' ? 'bg-amber-400' : 'bg-blue-400')} />
                     <span className="font-semibold">
-                      {slip || p.petitionNo}
+                      {[sampleNo, slip || p.petitionNo].filter(Boolean).join(' ')}
                       {p._id === petition._id && slip && savedSlips.has(slip) && !petition.labCompletedAt ? ' ✓' : ''}
                     </span>
                   </button>
