@@ -264,7 +264,6 @@ const withValues = (row: SummaryRow, v: GapValues = {}): SummaryRow => ({
 function GapCombo({ value = "", options, placeholder, onChange }: { value?: string; options: string[]; placeholder: string; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const typed = query.trim();
   const pick = (v: string) => { setOpen(false); setQuery(""); if (v !== value) onChange(v); };
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -275,12 +274,12 @@ function GapCombo({ value = "", options, placeholder, onChange }: { value?: stri
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[20rem] p-0" align="start">
-        <Command>
+        {/* ค้นหาแบบมีคำที่พิมพ์อยู่ในชื่อ ไม่แนะนำชื่อที่สะกดใกล้เคียง */}
+        <Command filter={(item, search) => (item.toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)}>
           <CommandInput placeholder={`ค้นหา${placeholder}…`} value={query} onValueChange={setQuery} />
           <CommandList>
             <CommandEmpty>ไม่พบข้อมูล</CommandEmpty>
             <CommandGroup>
-              {typed && !options.includes(typed) && <CommandItem value={`__custom__ ${typed}`} onSelect={() => pick(typed)}>ใช้ “{typed}”</CommandItem>}
               {value && <CommandItem value="__clear__" onSelect={() => pick("")} className="text-muted-foreground">ล้างค่า</CommandItem>}
               {options.map((name) => (
                 <CommandItem key={name} value={name} onSelect={() => pick(name)}>
