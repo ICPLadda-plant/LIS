@@ -683,6 +683,30 @@ test('externalCoaRowsToDocuments keeps duplicate SO lines when shipment dates di
   assert.equal(new Set(docs.map((doc) => doc._id)).size, 2);
 });
 
+test('externalCoaRowsToDocuments keeps every GMP and 200-liter Batch on the same SO line', () => {
+  const docs = router.externalCoaRowsToDocuments([
+    {
+      SaleOrderNo: 'SO-GMP', Line: 10000, ItemNo: 'FPH-RIFEN-200',
+      TradeName: 'Rifen GMP', BatchNo: '26S-FPN5-GMP-041',
+      registiondate: '2026-12-18', ShipmentDate: '2026-12-21', remark: 'COA',
+    },
+    {
+      SaleOrderNo: 'SO-GMP', Line: 10000, ItemNo: 'FPH-RIFEN-200',
+      TradeName: 'Rifen GMP', BatchNo: '26S-FPN5-GMP-042',
+      registiondate: '2026-12-19', ShipmentDate: '2026-12-21', remark: 'COA',
+    },
+  ]);
+
+  assert.equal(docs.length, 2);
+  assert.deepEqual(docs.map((doc) => doc.sampleSnapshots[0].batchNo), [
+    '26S-FPN5-GMP-041', '26S-FPN5-GMP-042',
+  ]);
+  assert.deepEqual(docs.map((doc) => doc.sampleSnapshots[0].productionDate), [
+    '2026-12-18', '2026-12-19',
+  ]);
+  assert.equal(new Set(docs.map((doc) => doc._id)).size, 2);
+});
+
 test('externalCoaRowsToDocuments keeps the production date supplied by ERP', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110076', Line: 10000, ItemNo: 'FC-HODEN-250X24',
@@ -1249,6 +1273,29 @@ test('production petition lookup finds mixed formulas when active ingredients ar
   assert.equal(clauses.length, 3);
   assert.match(String(clauses[1]['items.commonName']), /PROPANIL.*ANILOFOS/);
   assert.match(String(clauses[2]['items.commonName']), /ANILOFOS.*PROPANIL/);
+});
+
+test('Lab lookup finds legacy product names that omit the salt suffix', () => {
+  const regex = router.legacyProductSearchRegex('BISPYRIBAC-SODIUM 20% WP');
+  assert.match('Bispyribac 20% WP', regex);
+  assert.doesNotMatch('Glyphosate 48% SL', regex);
+});
+
+test('ERP corrections keep active sale orders and fix only their exact line', () => {
+  const [temer] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SOI26110024', Line: 10000, ItemNo: 'FC-TEMER-500X12',
+    OutstandingQty: 5, ShipmentDate: '2026-12-21', remark: 'COA',
+  }]);
+  const [bispyribac] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26100120', Line: 10000, ItemNo: 'F-BPR-20',
+    OutstandingQty: 26, remark: 'COA',
+  }]);
+
+  assert.equal(temer.sampleSnapshots[0].batchNo, '26S-ANF30-028');
+  assert.equal(temer.sampleSnapshots[0].productionDate, '2026-12-09');
+  assert.equal(temer.externalCoaRequest.outstandingQty, 5);
+  assert.equal(bispyribac.sampleSnapshots[0].batchNo, '20260912');
+  assert.equal(bispyribac.externalCoaRequest.outstandingQty, 26);
 });
 
 test('externalCoaRowsToDocuments reads the production date from ERP Lot No.', () => {

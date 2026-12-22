@@ -67,6 +67,15 @@ const EXTERNAL_COA_STATUS = 'requested';
 let externalCoaDocumentsCache = null;
 const EXTERNAL_COA_CACHE_KEY = 'erp-coa-requests';
 const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
+  ['SO26100120\u000010000', {
+    batchNo: '20260912',
+    productionDate: '2026-12-19',
+  }],
+  ['SOI26110024\u000010000', {
+    batchNo: '26S-ANF30-028',
+    lotNo: '26S-ANF30-028',
+    productionDate: '2026-12-09',
+  }],
   // ERP COA/MF expose the exact item and production date, but not the finished-product Batch No.
   ['SO26110167\u000010000', {
     batches: [
@@ -298,6 +307,11 @@ function commonNameRegexes(value) {
     .filter((regex, index, rows) => rows.findIndex((row) => String(row) === String(regex)) === index);
 }
 
+function legacyProductSearchRegex(value) {
+  const activeIngredient = String(value || '').match(/[A-Za-z]{4,}/)?.[0] || String(value || '');
+  return new RegExp(escapeRegex(activeIngredient), 'i');
+}
+
 function aiResultUpdatedTime(results, commonName) {
   return Math.max(0, ...(results || [])
     .filter((result) => resultRowsFromQc([result], commonName).ai)
@@ -505,11 +519,21 @@ function externalCoaDate(row) {
 
 function externalCoaProductionDate(row) {
   return firstExternalValue(row, [
+    'registering_date', 'registeringDate',
+    'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
     'ProductionDate', 'Production Date', 'production_date', 'productionDate',
     'MfgDate', 'MFGDate', 'Mfg Date', 'MFG Date',
     'ManufactureDate', 'ManufacturingDate', 'manufacture_date',
     'ProdDate', 'Prod Date',
   ]);
+}
+
+function externalCoaBatchIdentity(row) {
+  return firstExternalValue(row, [
+    'BatchNo', 'Batch No.', 'Batch No', 'batch_no', 'Batch',
+    'Lot Description', 'LotDescription', 'lot_description', 'lotDescription',
+    'LotNo', 'Lot No.', 'lot_no', 'Lot',
+  ]).toUpperCase();
 }
 
 function externalCoaLotDescription(row) {
@@ -600,7 +624,11 @@ function externalCoaRowToDocument(row) {
 function externalCoaRowsToDocuments(payload) {
   const latestById = new Map();
   normalizeExternalPayload(payload).forEach((row, index) => {
-    const id = `${externalCoaRequestId(row)}\u0000${normalizeIsoDate(firstExternalValue(row, ['ShipmentDate']))}`;
+    const id = [
+      externalCoaRequestId(row),
+      normalizeIsoDate(firstExternalValue(row, ['ShipmentDate'])),
+      externalCoaBatchIdentity(row),
+    ].join('\u0000');
     const timestamp = Date.parse(externalCoaDate(row) || '');
     const current = latestById.get(id);
     if (!current || (Number.isFinite(timestamp) ? timestamp : index) >= current.sortValue) {
@@ -614,10 +642,12 @@ function externalCoaRowsToDocuments(payload) {
   const duplicateIds = new Set(documents
     .filter((doc, index, rows) => rows.findIndex((row) => row._id === doc._id) !== index)
     .map((doc) => doc._id));
-  documents = documents.map((doc) => {
+  documents = documents.map((doc, index) => {
     if (!duplicateIds.has(doc._id)) return doc;
     const date = normalizeIsoDate(doc.externalCoaRequest?.shipmentDate) || 'no-date';
-    const id = `${doc._id}-shipment-${date}`;
+    const batch = manualText(doc.sampleSnapshots?.[0]?.batchNo || doc.sampleSnapshots?.[0]?.lotNo)
+      .replace(/[^A-Za-z0-9_-]+/g, '-') || `row-${index + 1}`;
+    const id = `${doc._id}-shipment-${date}-batch-${batch}`;
     return { ...doc, _id: id, petitionId: id };
   });
   const groups = new Map();
@@ -708,7 +738,10 @@ function inventoryProductionDateForSample(sample, stockRows) {
       || lotNo.toUpperCase() === batchNo;
   });
   if (!row) return '';
-  return normalizeIsoDate(row.registering_date || row.registeringDate) || lotSnapshot(
+  return normalizeIsoDate(
+    row.registiondate || row.registion_date || row.registionDate || row.RegistionDate
+    || row.registering_date || row.registeringDate,
+  ) || lotSnapshot(
     row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
   ).productionDate;
 }
@@ -740,6 +773,7 @@ function navLotDescriptionSamples(sample, stockRows) {
       || row.lot_no || row.lotNo || row.LotNo || row['Lot No.'],
     );
     const productionDate = normalizeIsoDate(firstExternalValue(row, [
+      'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
       'registering_date', 'registeringDate',
       'Product Date', 'ProductDate', 'product_date', 'productDate', 'Prod. Date', 'Prod Date',
     ])) || lotSnapshot(lotNo).productionDate;
@@ -1780,15 +1814,21 @@ router.get('/lab-ai-lookup', async (req, res) => {
       throw errorWithStatus('กรุณาระบุ Batch No. และชื่อสามัญเพื่อค้นหาผล %AI', 400);
     }
 
+    const productSearch = legacyProductSearchRegex(commonName);
     const [petitions, legacyRows] = await Promise.all([
       Petition.find({
-        'items.commonName': commonNameRegex(commonName),
+        $or: [
+          { 'items.commonName': commonNameRegex(commonName) },
+          { 'items.commonName': productSearch },
+          { 'items.sampleName': productSearch },
+        ],
         status: { $ne: 'rejected' },
       }).sort({ updatedAt: -1 }).limit(200).lean(),
       LegacyLabResult.find({
         $or: [
           { batch_no: exactTrimmedRegex(batchNo) },
           { sample_name: commonNameRegex(commonName) },
+          { sample_name: productSearch },
         ],
       }).lean(),
     ]);
@@ -2308,6 +2348,7 @@ module.exports.attachDensityToExternalCoaDocuments = attachDensityToExternalCoaD
 module.exports.enrichExternalCoaDocumentsWithHistory = enrichExternalCoaDocumentsWithHistory;
 module.exports.enrichExternalCoaDocumentsWithHistoricalBatches = enrichExternalCoaDocumentsWithHistoricalBatches;
 module.exports.productionPetitionMatchClausesForExternalRows = productionPetitionMatchClausesForExternalRows;
+module.exports.legacyProductSearchRegex = legacyProductSearchRegex;
 module.exports.requestedCoaRowsFromPetition = requestedCoaRowsFromPetition;
 module.exports.sortCoaRows = sortCoaRows;
 module.exports.fetchExternalCoaDocuments = fetchExternalCoaDocuments;

@@ -21,6 +21,7 @@ const LEGACY_IGNORED_TOKENS = new Set([
 const PHYSICAL_ENGLISH = {
   'ของเหลวใส': 'Clear liquid', 'ของเหลวขุ่น': 'Cloudy liquid', 'ของเหลวหนืด': 'Viscous liquid',
   'เม็ดทรงกระบอก': 'Cylindrical granules', 'เกล็ด': 'Flakes', 'ผงละเอียด': 'Fine powder',
+  'ผงละเอียดสีเหลือง': 'Fine yellow powder',
   'ผงละเลียด': 'Fine powder', 'เม็ดทราย': 'Sand granules', 'เม็ดหยาบ': 'Coarse granules',
   'เม็ด': 'Granules', 'ก้อนเล็ก': 'Small blocks', 'ก้อนใหญ่': 'Large blocks',
   'ใส': 'Clear', 'ไม่มีสี': 'Colorless', 'ใสไม่มีสี': 'Colorless', 'ขาว': 'White',
@@ -164,12 +165,15 @@ function explicitProductionDateFromRow(row) {
 }
 
 function productionDateFromRow(row, fallback = '') {
+  const registeringDate = pick(row, [
+    'registering_date', 'registeringDate',
+    'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
+  ]);
   const actualProductionDate = explicitProductionDateFromRow(row);
   const batchProductionDate = positionalDateAfterBatch(row);
   const createdDate = pick(row, ['create_date', 'createDate']);
-  const registeringDate = pick(row, ['registering_date', 'registeringDate']);
-  let productionDate = normalizeIsoDate(actualProductionDate || batchProductionDate || createdDate || registeringDate || positionalDateFromRow(row) || fallback);
-  if (row?.__mfClosed && !actualProductionDate && !batchProductionDate && !batchFromRow(row) && createdDate && productionDate) {
+  let productionDate = normalizeIsoDate(registeringDate || actualProductionDate || batchProductionDate || createdDate || positionalDateFromRow(row) || fallback);
+  if (row?.__mfClosed && !registeringDate && !actualProductionDate && !batchProductionDate && !batchFromRow(row) && createdDate && productionDate) {
     productionDate = new Date(Date.parse(`${productionDate}T00:00:00.000Z`) - 24 * 60 * 60 * 1000)
       .toISOString().slice(0, 10);
   }
@@ -250,7 +254,10 @@ function lotFromRow(row) {
 
 function inventoryLotSnapshot(row) {
   const snapshot = lotSnapshot(lotFromRow(row), productionDateFromRow(row));
-  const registeringDate = normalizeIsoDate(pick(row, ['registering_date', 'registeringDate']));
+  const registeringDate = normalizeIsoDate(pick(row, [
+    'registiondate', 'registion_date', 'registionDate', 'RegistionDate',
+    'registering_date', 'registeringDate',
+  ]));
   return { ...snapshot, productionDate: registeringDate || explicitProductionDateFromRow(row) || snapshot.productionDate };
 }
 
@@ -1180,7 +1187,9 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
     : '';
   const lotDescriptionCandidates = stockCandidates.map((row) => {
     const description = lotDescriptionFromRow(row);
-    return description ? lotSnapshot(description) : null;
+    if (!description) return null;
+    const snapshot = lotSnapshot(description);
+    return { ...snapshot, productionDate: productionDateFromRow(row) || snapshot.productionDate };
   }).filter(Boolean);
   const lotDescriptionErpLot = lotDescriptionCandidates.find((snapshot) => (
     requestedBatch && lotDescriptionMatchesBatch(snapshot.lotNo, requestedBatch)
