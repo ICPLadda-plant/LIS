@@ -13,7 +13,22 @@ describe("buildCoaReportPages", () => {
     const pages = buildCoaReportPages(doc);
 
     expect(pages).toHaveLength(4);
-    expect(pages[0].samples[0].batchLabel).toBe("151 ครอบคลุม\nแบช 152, 153, 154, 155");
+    expect(pages[0].samples[0].batchLabel).toBe("151 ครอบคลุม\nแบช 152, 153, 154 และ 155");
+  });
+
+  it("ตัดชื่อยาออกจากเลข Batch ที่ใช้ผลครอบคลุม", () => {
+    const doc = {
+      _id: "coverage-full-batch", sourceType: "erpManual", revision: 0, status: "draft", petitionId: "", petitionNoSnapshot: "SO-COVER", selectedItemSeqs: [1, 2],
+      sampleSnapshots: [228, 229].map((batchNo, index) => ({
+        itemSeq: index + 1, sampleName: "Product", commonName: "FIPRONIL 0.3% GR",
+        batchNo: `265-FPN0.3-${batchNo}`, analysisBatchNo: "26S-FPN0.3-226", productionDate: "2026-12-19",
+      })),
+      resultSnapshots: [1, 2].map((itemSeq) => ({ itemSeq, testItem: "%AI content (W/W)", result: "0.31%", criteria: "0.3% ± 0.075" })),
+    } as CoaDocument;
+
+    const pages = buildCoaReportPages(doc);
+
+    expect(pages[0].samples[0].batchLabel).toBe("226 ครอบคลุม\nแบช 228 และ 229");
   });
   it("prints manually entered ERP results in product-specific templates", () => {
     const doc = {

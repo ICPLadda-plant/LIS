@@ -93,6 +93,16 @@ function displayBatchCode(value?: string): string {
   return value?.trim().replace(/^\d{2}S-/i, "").replace(/-\d{6}$/, "") || "";
 }
 
+function coverageBatchCode(value?: string): string {
+  const batch = value?.trim() || "";
+  return batch.match(/(\d+)$/)?.[1] || batch;
+}
+
+function thaiList(values: string[]): string {
+  if (values.length < 2) return values[0] || "";
+  return `${values.slice(0, -1).join(", ")} และ ${values.at(-1)}`;
+}
+
 function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): string {
   if (isBromadiolone0005CommonName(sample.commonName)) {
     const batchNo = sample.batchNo?.trim();
@@ -105,7 +115,8 @@ function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): st
       .filter((item) => item.analysisBatchNo?.trim() === analysisBatchNo && normalizeCommonName(item.commonName) === normalizeCommonName(sample.commonName))
       .map((item) => item.batchNo?.trim())
       .filter(Boolean))];
-    return analysisBatchNo + " ครอบคลุม\nแบช " + covered.join(", ");
+    return coverageBatchCode(analysisBatchNo) + " ครอบคลุม\nแบช "
+      + thaiList(covered.map(coverageBatchCode));
   }
   return [...new Set([displayBatchCode(sample.lotNo), displayBatchCode(sample.batchNo)].filter(Boolean))].join(" / ") || "-";
 }
