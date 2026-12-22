@@ -463,9 +463,7 @@ function previousBatchDistance(requested, candidate) {
   };
   const left = parse(requested);
   const right = parse(candidate);
-  if (!left || !right
-    || (left.prefix && right.prefix && left.prefix !== right.prefix)
-    || right.number >= left.number) return null;
+  if (!left || !right || right.number >= left.number) return null;
   return left.number - right.number;
 }
 
@@ -640,18 +638,21 @@ function findLatestAiLabItems(petitions, sample) {
         ? items.filter((item) => lisBatchMatches(batchNo, item.batchNo || item.lotNo))
         : [];
       const exactItem = exactItems[0] || null;
-      const previousDistance = Math.min(...items
-        .map((item) => previousBatchDistance(batchNo, item.batchNo || item.lotNo))
-        .filter((distance) => distance !== null));
-      const previousItems = Number.isFinite(previousDistance)
-        ? items.filter((item) => previousBatchDistance(batchNo, item.batchNo || item.lotNo) === previousDistance)
-        : [];
+      const previousGroups = new Map();
+      for (const item of items) {
+        const distance = previousBatchDistance(batchNo, item.batchNo || item.lotNo);
+        if (distance === null) continue;
+        if (!previousGroups.has(distance)) previousGroups.set(distance, []);
+        previousGroups.get(distance).push(item);
+      }
       const sameSample = Boolean(sampleName && items.some((item) => normalizeText(item.sampleName) === sampleName));
       const referenceAt = petition?.approvedAt || petition?.labApprovedAt || petition?.updatedAt || petition?.createdAt;
       const candidateGroups = [
         exactItems.length && { items: exactItems, matchKind: 'exact', distance: null },
-        previousItems.length && { items: previousItems, matchKind: 'previous', distance: previousDistance },
-        !exactItems.length && !previousItems.length && { items, matchKind: sameSample ? 'sample' : 'commonName', distance: null },
+        ...[...previousGroups.entries()].map(([distance, previousItems]) => ({
+          items: previousItems, matchKind: 'previous', distance,
+        })),
+        !exactItems.length && !previousGroups.size && { items, matchKind: sameSample ? 'sample' : 'commonName', distance: null },
       ].filter(Boolean);
       for (const group of candidateGroups) {
         const item = group.items[0];

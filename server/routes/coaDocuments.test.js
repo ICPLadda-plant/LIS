@@ -2845,6 +2845,38 @@ test('real-time Lab AI lookup uses the nearest previous batch for a non-GMP prod
   }
 });
 
+test('real-time Lab AI lookup skips previous batches without results and accepts a mistyped prefix', async () => {
+  const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [{
+      _id: 'petition-fipronil-history', petitionNo: 'P-FIPRONIL-HISTORY', labApprovedAt: '2026-12-17T00:00:00.000Z',
+      items: [
+        { seq: 1, sampleName: 'FIPRONIL 0.3% GR', commonName: 'FIPRONIL 0.3% GR', batchNo: '26S-FPN0.3-226' },
+        { seq: 2, sampleName: 'FIPRONIL 0.3% GR', commonName: 'FIPRONIL 0.3% GR', batchNo: '26S-FPN0.3-227' },
+        { seq: 3, sampleName: 'FIPRONIL 0.3% GR', commonName: 'FIPRONIL 0.3% GR', batchNo: '26S-FPN0.3-228' },
+      ],
+    }] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [{
+      petitionId: 'petition-fipronil-history', itemSeq: 1, parameterName: '%AI',
+      values: { '%AI::fipronil': '0.31' }, updatedAt: '2026-12-17T00:00:00.000Z',
+    }] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '265-FPN0.3-228', commonName: 'FIPRONIL 0.3% GR', sampleName: 'ฟลาเซ่' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai.result, '0.31%');
+    assert.equal(res.body.match.batchNo, '26S-FPN0.3-226');
+    assert.equal(res.body.match.matchKind, 'previous');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
 test('real-time Lab AI lookup never covers a GMP batch with a previous batch', async () => {
   const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
   try {
