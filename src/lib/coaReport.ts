@@ -198,13 +198,25 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
       dateOfAnalysis: dateOfAnalysis(rows),
     };
   });
-  const allBromadiolone = samples.length > 0 && samples.every((sample) => isBromadiolone0005CommonName(sample.commonName));
-  const sameProductionDate = new Set(samples.map((sample) => sample.productionDate?.slice(0, 10) || "")).size <= 1;
+  const seenCoverage = new Set<string>();
+  const reportSamples = samples.filter((sample) => {
+    const analysisBatchNo = sample.analysisBatchNo?.trim();
+    if (!analysisBatchNo || analysisBatchNo === sample.batchNo?.trim()) return true;
+    const key = [
+      normalizeCommonName(sample.sampleName), normalizeCommonName(sample.commonName),
+      analysisBatchNo.toUpperCase(), sample.productionDate?.slice(0, 10) || "", sample.manufacturer?.trim() || "",
+    ].join("|");
+    if (seenCoverage.has(key)) return false;
+    seenCoverage.add(key);
+    return true;
+  });
+  const allBromadiolone = reportSamples.length > 0 && reportSamples.every((sample) => isBromadiolone0005CommonName(sample.commonName));
+  const sameProductionDate = new Set(reportSamples.map((sample) => sample.productionDate?.slice(0, 10) || "")).size <= 1;
   const sampleGroups = allBromadiolone && sameProductionDate
-    ? [samples]
-    : samples.some((sample) => templateKindFor([sample]) !== "standard")
-      ? samples.map((sample) => [sample])
-      : [samples];
+    ? [reportSamples]
+    : reportSamples.some((sample) => templateKindFor([sample]) !== "standard")
+      ? reportSamples.map((sample) => [sample])
+      : [reportSamples];
   return sampleGroups.map((group) => {
     const template = templateKindFor(group);
     const issueDate = doc.approval?.approvedAt || doc.createdAt;

@@ -12,7 +12,8 @@ describe("buildCoaReportPages", () => {
 
     const pages = buildCoaReportPages(doc);
 
-    expect(pages).toHaveLength(4);
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples).toHaveLength(1);
     expect(pages[0].samples[0].batchLabel).toBe("151 ครอบคลุม\nแบช 152, 153, 154 และ 155");
   });
 
@@ -28,7 +29,22 @@ describe("buildCoaReportPages", () => {
 
     const pages = buildCoaReportPages(doc);
 
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples).toHaveLength(1);
     expect(pages[0].samples[0].batchLabel).toBe("226 ครอบคลุม\nแบช 228 และ 229");
+  });
+
+  it("ยังแยกใบเมื่อวันที่ผลิตของ Batch ที่ครอบคลุมต่างกัน", () => {
+    const doc = {
+      sourceType: "erpManual", selectedItemSeqs: [1, 2],
+      sampleSnapshots: [
+        { itemSeq: 1, sampleName: "Product", commonName: "FIPRONIL 0.3% GR", batchNo: "228", analysisBatchNo: "226", productionDate: "2026-12-19" },
+        { itemSeq: 2, sampleName: "Product", commonName: "FIPRONIL 0.3% GR", batchNo: "229", analysisBatchNo: "226", productionDate: "2026-12-20" },
+      ],
+      resultSnapshots: [1, 2].map((itemSeq) => ({ itemSeq, testItem: "%AI content (W/W)", result: "0.31%" })),
+    } as CoaDocument;
+
+    expect(buildCoaReportPages(doc)).toHaveLength(2);
   });
   it("prints manually entered ERP results in product-specific templates", () => {
     const doc = {
