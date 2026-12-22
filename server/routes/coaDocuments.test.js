@@ -164,8 +164,9 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
       autoAssignNumber: true, _user: { email: 'qc@example.com' } };
     const missing = await invoke('/erp-manual', 'post', { body: { ...body, externalRequestId: 'missing' } });
     assert.equal(missing.statusCode, 404);
-    const invalid = await invoke('/erp-manual', 'post', { body: { ...body, results: [] } });
-    assert.equal(invalid.statusCode, 400);
+    const incompleteDraft = await invoke('/erp-manual', 'post', { body: { ...body, results: [] } });
+    assert.equal(incompleteDraft.statusCode, 201);
+    document = undefined; createCount = 0; auditCount = 0;
     const created = await invoke('/erp-manual', 'post', { body });
     assert.equal(created.statusCode, 201);
     assert.equal(document.customerSnapshot.name, 'ERP Customer');

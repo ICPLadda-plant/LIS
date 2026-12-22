@@ -14,7 +14,7 @@ const User = require('../models/User');
 const Role = require('../models/Role');
 const { nextCoaNumber } = require('../lib/coaNumber');
 const { withHiddenPetitionsExcluded } = require('../lib/petitionResultVisibility');
-const { manualCoaSnapshots, validateManualCoa } = require('../lib/coaManual');
+const { manualCoaDraftSnapshots, validateManualCoa } = require('../lib/coaManual');
 const {
   aiToleranceCriteriaForCommonName,
   isAiContentTestItem,
@@ -1475,7 +1475,7 @@ router.post('/erp-manual', async (req, res) => {
     const requests = await fetchExternalCoaDocuments();
     const source = requests.find((row) => row._id === baseExternalRequestId(externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
-    const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
+    const snapshots = manualCoaDraftSnapshots(req.body, source.selectedItemSeqs[0]);
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
         sourceType: 'erpManual', externalRequestId,
@@ -2075,7 +2075,7 @@ router.patch('/:id', async (req, res) => {
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
     assertCanTransition(doc.status, 'update', actor);
     if (doc.sourceType === 'erpManual' && (req.body.sample || req.body.samples)) {
-      doc.set(manualCoaSnapshots(req.body, doc.selectedItemSeqs[0]));
+      doc.set(manualCoaDraftSnapshots(req.body, doc.selectedItemSeqs[0]));
     }
     if (req.body.selectedItemSeqs && doc.sourceType !== 'erpManual') {
       const petition = await assertLabApprovedPetition(doc.petitionId);

@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { manualCoaSnapshots, validateManualCoa } = require('./coaManual');
+const { manualCoaSnapshots, manualCoaDraftSnapshots, validateManualCoa } = require('./coaManual');
 const CoaDocument = require('../models/CoaDocument');
 
 const input = () => ({
@@ -74,6 +74,18 @@ test('manual snapshots reject missing fields, invalid dates and empty results', 
     const data = input(); mutate(data);
     assert.throws(() => manualCoaSnapshots(data, 1), /กรุณาระบุ/);
   }
+});
+
+test('manual draft snapshots preserve incomplete Batch data for later editing', () => {
+  const data = input();
+  data.sample.productionDate = '';
+  data.results[0].result = '';
+
+  const snapshots = manualCoaDraftSnapshots(data, 1);
+
+  assert.equal(snapshots.sampleSnapshots[0].productionDate, '');
+  assert.equal(snapshots.resultSnapshots[0].result, '');
+  assert.throws(() => validateManualCoa({ ...snapshots, selectedItemSeqs: [1] }), /กรุณาระบุ/);
 });
 
 test('ERP manual documents validate without a petition while lab documents require one', () => {
