@@ -103,16 +103,25 @@ function thaiList(values: string[]): string {
   return `${values.slice(0, -1).join(", ")} และ ${values.at(-1)}`;
 }
 
+function coverageAnalysisBatch(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): string {
+  const explicit = sample.analysisBatchNo?.trim();
+  if (explicit && explicit !== sample.batchNo?.trim()) return explicit;
+  const ownBatch = sample.batchNo?.trim();
+  return ownBatch && samples.some((item) => item.analysisBatchNo?.trim() === ownBatch) ? ownBatch : "";
+}
+
 function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): string {
   if (isBromadiolone0005CommonName(sample.commonName)) {
     const batchNo = sample.batchNo?.trim();
     if (!batchNo) return "-";
     return batchNo.match(/(\d+)$/)?.[1] || batchNo;
   }
-  const analysisBatchNo = sample.analysisBatchNo?.trim();
-  if (analysisBatchNo && analysisBatchNo !== sample.batchNo?.trim()) {
+  const analysisBatchNo = coverageAnalysisBatch(sample, samples);
+  if (analysisBatchNo) {
     const covered = [...new Set(samples
-      .filter((item) => item.analysisBatchNo?.trim() === analysisBatchNo && normalizeCommonName(item.commonName) === normalizeCommonName(sample.commonName))
+      .filter((item) => item.analysisBatchNo?.trim() === analysisBatchNo
+        && item.batchNo?.trim() !== analysisBatchNo
+        && normalizeCommonName(item.commonName) === normalizeCommonName(sample.commonName))
       .map((item) => item.batchNo?.trim())
       .filter(Boolean))];
     return coverageBatchCode(analysisBatchNo) + " ครอบคลุม\nแบช "
@@ -199,9 +208,13 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
     };
   });
   const seenCoverage = new Set<string>();
-  const reportSamples = samples.filter((sample) => {
-    const analysisBatchNo = sample.analysisBatchNo?.trim();
-    if (!analysisBatchNo || analysisBatchNo === sample.batchNo?.trim()) return true;
+  const orderedSamples = [...samples].sort((left, right) => (
+    Number(Boolean(coverageAnalysisBatch(right, doc.sampleSnapshots || []) && right.batchNo?.trim() === coverageAnalysisBatch(right, doc.sampleSnapshots || [])))
+    - Number(Boolean(coverageAnalysisBatch(left, doc.sampleSnapshots || []) && left.batchNo?.trim() === coverageAnalysisBatch(left, doc.sampleSnapshots || [])))
+  ));
+  const reportSamples = orderedSamples.filter((sample) => {
+    const analysisBatchNo = coverageAnalysisBatch(sample, doc.sampleSnapshots || []);
+    if (!analysisBatchNo) return true;
     const key = [
       normalizeCommonName(sample.sampleName), normalizeCommonName(sample.commonName),
       analysisBatchNo.toUpperCase(), sample.productionDate?.slice(0, 10) || "", sample.manufacturer?.trim() || "",
