@@ -1848,7 +1848,7 @@ export default function LabTestingDetailPage() {
 
         {/* Worklist tab strip */}
         {activeLabItem?.sampleId?.trim() && (
-          <p className="text-2xl font-bold text-foreground">เลขที่ตัวอย่าง {formatLabSampleNo(petition, activeLabItem.sampleId)}</p>
+          <p className="text-2xl font-bold text-foreground">เลขที่ตัวอย่าง {[formatLabSampleNo(petition, activeLabItem.sampleId), itemSubmissionNoText(petition, activeLabItem, 'lab')].filter(Boolean).join(' ')}</p>
         )}
         {(switchablePetitions.length > 1 || multiSlip) && (
           <div className="flex items-center gap-2 overflow-x-auto pb-1 -mt-2">
