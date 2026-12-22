@@ -1044,10 +1044,11 @@ export const api = {
     actor: string,
     revisionNote: string,
     target: "requester" | "lab" | "qc" | "both" = "requester",
+    setKey?: string,
   ) =>
     request<import("@/types/petition.types").Petition>(`/petitions/${petitionId}`, {
       method: "PATCH",
-      body: JSON.stringify({ status: "rejected", actor, revisionNote, target }),
+      body: JSON.stringify({ status: "rejected", actor, revisionNote, target, setKey }),
     }),
   // อนุมัติ/ไม่อนุมัติรายรายการ (ต่อ batch × common name) จากหน้า /qc-approval
   // ครบทุกรายการทุกฝั่ง → server ออก Final Result ให้เอง; batch ที่อนุมัติครบแจ้ง Production ทันที

@@ -41,7 +41,11 @@ function isItemFullyApproved(petition, item) {
 
 function allItemsApproved(petition) {
   const items = petition?.items || [];
-  return items.length > 0 && items.every((item) => isItemFullyApproved(petition, item));
+  // ชุดที่ส่งคืนผู้ส่งแล้ว (finalResultSets.conclusion = returned-to-requester) ถือว่าจบ ไม่ต้องรออนุมัติ
+  const returned = new Set((petition?.finalResultSets || [])
+    .filter((set) => set.conclusion === 'returned-to-requester')
+    .flatMap((set) => set.itemSeqs || []).map(Number));
+  return items.length > 0 && items.every((item) => returned.has(Number(item.seq)) || isItemFullyApproved(petition, item));
 }
 
 function batchKey(item) {

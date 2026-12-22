@@ -264,7 +264,7 @@ export default function QCApprovalReviewPage() {
     setSubmitting(true);
     try {
       if (decision.toRequester) {
-        await api.rejectPetition(petition._id, user?.name ?? "system", decision.note, "requester");
+        await api.rejectPetition(petition._id, user?.name ?? "system", decision.note, "requester", setKeyBody.setKey);
         toast.success("ส่งคืนผู้ยื่นเรียบร้อย", { description: `ส่งให้ ${petition.submittedBy?.name ?? "ผู้ยื่น"}` });
       } else {
         for (const entry of decision.sides) {
