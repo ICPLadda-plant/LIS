@@ -764,7 +764,7 @@ export default function LabTestingPage() {
         {startTarget && (
           <LabStartWorkDialog
             petition={startTarget}
-            saving={acceptingId === startTarget._id}
+            saving={acceptingId === startTarget._id} user={user}
             onConfirm={(machines) => { void acceptPetition(startTarget, machines); }}
             onClose={() => setStartTarget(null)}
           />
@@ -774,7 +774,7 @@ export default function LabTestingPage() {
           <LabStartWorkDialog
             petition={changeTarget}
             mode="change"
-            saving={acceptingId === changeTarget._id}
+            saving={acceptingId === changeTarget._id} user={user}
             onConfirm={(machines) => { void changeMachines(changeTarget, machines); }}
             onClose={() => setChangeTarget(null)}
           />

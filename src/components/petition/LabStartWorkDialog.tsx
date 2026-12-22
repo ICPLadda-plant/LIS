@@ -15,10 +15,12 @@ import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { useLabMethodSlots } from '@/hooks/useLabMethodSlots';
+import { isAssignedTo, type AssigneeRef } from '@/lib/assignment';
 import { api, type MachineItem } from '@/lib/api';
 import { getMachineSuggestions, type MachineSuggestion } from '@/lib/aiApi';
 import { groupMachineMethods } from '@/lib/assignMachineGrouping';
 import {
+  assignmentsForGroup,
   buildSubstanceGroups,
   groupHasUnassignable,
   groupKeyOf,
@@ -52,6 +54,8 @@ interface Props {
   saving: boolean;
   /** change = เปลี่ยนเครื่องระหว่างวิเคราะห์ (เริ่มงานไปแล้ว) */
   mode?: 'start' | 'change';
+  /** ผู้ใช้ปัจจุบัน: ใช้กรองเฉพาะสารที่ตัวเองรับ */
+  user?: AssigneeRef | null;
   onConfirm: (machines: PetitionAssignedMachine[]) => void;
   onClose: () => void;
 }
@@ -60,7 +64,7 @@ interface Props {
  * Dialog ตอนเจ้าหน้าที่กด "เริ่มงาน": เลือกเครื่องที่จะใช้ของแต่ละสาร
  * (สารในกลุ่มที่ใช้ method ประเภทเดียวกันใช้เครื่องร่วมกัน 1 เครื่อง)
  */
-export default function LabStartWorkDialog({ petition, saving, mode = 'start', onConfirm, onClose }: Props) {
+export default function LabStartWorkDialog({ petition, saving, mode = 'start', user, onConfirm, onClose }: Props) {
   const isChange = mode === 'change';
   const actionLabel = isChange ? 'บันทึกเครื่อง' : 'เริ่มงาน';
   const {
@@ -81,10 +85,16 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
     () => new Map(machines.map((machine) => [machine._id || machine.code, machine])),
     [machines],
   );
-  const groups = useMemo(
+  const allGroups = useMemo(
     () => (petition ? buildSubstanceGroups(petition, commonNameToSlots, { labOnly: true }) : []),
     [petition, commonNameToSlots],
   );
+  // มอบหมายแยกรายสาร (Cartap คนหนึ่ง Feno อีกคน): แสดงเฉพาะสารของผู้ใช้; ไม่มีสารของตัวเอง (เช่น หัวหน้า) เห็นทั้งหมด
+  const groups = useMemo(() => {
+    const list = petition?.substanceAssignments ?? [];
+    const mine = allGroups.filter((g) => assignmentsForGroup(list, g.groupKey).some((e) => isAssignedTo(e, user)));
+    return mine.length ? mine : allGroups;
+  }, [allGroups, petition, user]);
 
   // selection[groupKey][methodCode] = machineId; undefined group = ยังไม่แตะ ใช้ค่าที่บันทึกไว้
   const [selection, setSelection] = useState<Record<string, Record<string, string>>>({});
@@ -163,6 +173,11 @@ export default function LabStartWorkDialog({ petition, saving, mode = 'start', o
     if (disabledReason) return;
     const payload: PetitionAssignedMachine[] = [];
     const seen = new Set<string>();
+    // server แทนที่ทั้งรายการ: แสดงแค่สารของตัวเอง ต้องเก็บเครื่องของคนอื่นไว้ (สารผสมใช้ groupKey ฐานเดียวกัน จึงแยกด้วยเครื่องเดิมของเรา)
+    if (groups !== allGroups) {
+      const mineSaved = new Set(groups.flatMap((g) => Object.values(baselineForGroup(g))));
+      (petition?.assignedMachines ?? []).forEach((m) => { if (!mineSaved.has(m.machineId)) payload.push(m); });
+    }
     groups.forEach((group) => {
       Object.values(selectedFor(group)).forEach((id) => {
         const dedupeKey = `${group.groupKey}::${id}`;
