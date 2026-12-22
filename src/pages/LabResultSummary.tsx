@@ -17,6 +17,7 @@ import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT 
 import { labSlipLabel } from "@/lib/petitionQueueVisibility";
 import { labelManufacturerName } from "@/lib/petitionSampler";
 import { IMPORTED_DRUG_SUPPLIERS, suppliersFor } from "@/lib/importedDrugSuppliers";
+import { normalizeKey, splitMasterCommonName } from "@/lib/commonNameOverride";
 import { productionItemNote } from "@/lib/samplePart";
 import { usePetitionList } from "@/hooks/usePetition";
 import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
@@ -309,9 +310,12 @@ export default function LabResultSummary() {
     queryKey: ["master-item-common-names"],
     queryFn: async () => {
       const res = await api.get<unknown>("/master-items");
-      const names = buildPetitionMasterItemOptions(normalizeMasterItemPayload(res.data.data))
-        .map((o) => o.commonName.trim()).filter(Boolean);
-      return [...new Set(names)].sort((a, b) => a.localeCompare(b, "th"));
+      // รายชื่อเดียวกับแท็บ "ชื่อสามัญ" หน้า Master Items (แยกสูตรผสม, ไม่ซ้ำแบบไม่สนตัวพิมพ์/ช่องว่าง)
+      const byKey = new Map<string, string>();
+      buildPetitionMasterItemOptions(normalizeMasterItemPayload(res.data.data))
+        .flatMap((o) => splitMasterCommonName(o.commonName))
+        .forEach((n) => { if (!byKey.has(normalizeKey(n))) byKey.set(normalizeKey(n), n); });
+      return [...byKey.values()].sort((a, b) => a.localeCompare(b, "th"));
     },
   });
   const { data: gapValues } = useQuery({
@@ -373,8 +377,7 @@ export default function LabResultSummary() {
     const col = (f: Exclude<CellKey, "note" | "sampleNo" | "sampleName" | "density" | "receivedTime">) => uniqSorted(real.flatMap((r) => r[f]));
     const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
     return {
-      // รวมรายการจากไฟล์ผู้ผลิต/ผู้ขาย เพื่อให้เลือกสารที่จับคู่ได้แม้ master items ไม่มีหรือโหลดไม่ขึ้น
-      analyst: col("analyst"), sampleName: uniqSorted([...commonNames, ...IMPORTED_DRUG_SUPPLIERS.map(([n]) => n)]),
+      analyst: col("analyst"), sampleName: commonNames,
       manufacturer: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, , m]) => m), ...items.map(({ p, item }) => labelManufacturerName(p, item))]),
       seller: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, s]) => s), ...items.map(({ item }) => item.labelSeller)]),
     } satisfies Partial<Record<GapField, string[]>>;

@@ -78,7 +78,7 @@ import { cn } from "@/lib/utils";
 import { rankSearchResults } from "@/lib/searchRanking";
 import { parseSubstances } from "@/lib/substances";
 import { readSlotMethods, type MethodDoc } from "@/lib/methodRegistry";
-import { buildOverrideMap, normalizeCommonName, normalizeKey } from "@/lib/commonNameOverride";
+import { buildOverrideMap, normalizeCommonName, normalizeKey, splitMasterCommonName } from "@/lib/commonNameOverride";
 import type { CommonNameOverrideRow } from "@/lib/commonNameOverride";
 import {
   getClassification,
@@ -726,42 +726,6 @@ export function buildSimpleMethodRows(
   return Array.from(groups.values()).sort((a, b) =>
     a.commonName.localeCompare(b.commonName, ["th", "en"]),
   );
-}
-
-function splitMasterCommonName(value: string): string[] {
-  const parts: string[] = [];
-  let currentPart = "";
-  let parenthesisDepth = 0;
-  let hasTopLevelPlus = false;
-
-  for (const character of String(value || "")) {
-    if (character === "(") {
-      parenthesisDepth += 1;
-      currentPart += character;
-      continue;
-    }
-    if (character === ")") {
-      parenthesisDepth = Math.max(0, parenthesisDepth - 1);
-      currentPart += character;
-      continue;
-    }
-    if (character === "+" && parenthesisDepth === 0) {
-      hasTopLevelPlus = true;
-      parts.push(currentPart);
-      currentPart = "";
-      continue;
-    }
-    currentPart += character;
-  }
-
-  parts.push(currentPart);
-
-  const rawCommonName = String(value || "").trim().replace(/\s+/g, " ");
-  const splitParts = parts
-    .map((part) => part.trim().replace(/\s+/g, " "))
-    .filter((part) => part && !/^\d+(?:[.,]\d+)?\s*%/.test(part));
-
-  return Array.from(new Set(hasTopLevelPlus && rawCommonName ? [...splitParts, rawCommonName] : splitParts));
 }
 
 export function buildMasterCommonNameRows(entries: Array<{ item: MasterItem; originalItemNo: string; rawCommonName: string }>): MasterCommonNameRow[] {
