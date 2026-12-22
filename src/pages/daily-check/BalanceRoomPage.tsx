@@ -904,17 +904,26 @@ const BalanceRoomPage = () => {
 
       {/* ตารางบันทึกรายวันของเดือน */}
       <section className="space-y-2">
-        <div>
-          <div className="flex flex-wrap items-center gap-3">
-            <h3 className="text-base font-semibold text-foreground">
+        <div className="space-y-2">
+          <div className={cn(
+            "flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 shadow-sm transition-colors",
+            !historyOpen && "hover:bg-primary/10",
+          )}>
+            <h3 className={cn("text-base font-semibold text-foreground", !historyOpen && "flex-1")}>
               <button
                 type="button"
                 aria-expanded={historyOpen}
-                onClick={() => setHistoryOpen((v) => !v)}
-                className="flex items-center gap-2 rounded-md hover:text-primary"
+                onClick={() => {
+                  if (!historyOpen) setHistoryWeight(10);
+                  setHistoryOpen((v) => !v);
+                }}
+                className="flex w-full items-center gap-2 rounded-md text-left hover:text-primary"
               >
                 บันทึกรายวัน — {formatThaiMonth(month)}
-                <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", historyOpen && "rotate-180")} />
+                <span className="ml-auto flex items-center gap-1 rounded-full bg-primary/10 px-2.5 py-0.5 text-xs font-medium text-primary">
+                  {historyOpen ? "ซ่อน" : "กดเพื่อดูบันทึก"}
+                  <ChevronDown className={cn("h-4 w-4 transition-transform", historyOpen && "rotate-180")} />
+                </span>
               </button>
             </h3>
             {historyOpen && <div className="flex flex-wrap gap-2" aria-label="เลือกน้ำหนักสำหรับบันทึกรายวัน">
