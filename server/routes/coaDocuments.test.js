@@ -1063,10 +1063,10 @@ test('externalCoaRowsToDocuments keeps separate requests when the outstanding qu
   assert.deepEqual(removed, []);
 
   const [latest] = router.externalCoaRowsToDocuments([
-    { ...base, UpdateDate: '2026-10-01T08:00:00.000Z', TradeName: 'Old name', remark: 'COA' },
-    { ...base, UpdateDate: '2026-10-03T08:00:00.000Z', TradeName: 'Updated name', remark: 'COA' },
+    { ...base, UpdateDate: '2026-10-01T08:00:00.000Z', TradeName: 'Current name', remark: 'COA' },
+    { ...base, UpdateDate: '2026-10-03T08:00:00.000Z', TradeName: 'Current name', remark: 'COA' },
   ]);
-  assert.equal(latest.sampleSnapshots[0].sampleName, 'Updated name');
+  assert.equal(latest.sampleSnapshots[0].sampleName, 'Current name');
   assert.equal(latest.updatedAt, '2026-10-03T08:00:00.000Z');
 
   const repeated = router.externalCoaRowsToDocuments([
@@ -1101,6 +1101,18 @@ test('externalCoaRowsToDocuments separates trade names and groups only the same 
     docs.map((doc) => doc.sampleSnapshots.map((sample) => sample.itemSeq)),
     [[10000, 20000], [30000], [40000]],
   );
+});
+
+test('externalCoaRowsToDocuments keeps different trade names on the same SO line, date, and Batch', () => {
+  const docs = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-TRADE-DUP', Line: 10000, TradeName: 'Trade A', BatchNo: 'BATCH-1', ShipmentDate: '2026-12-15', OutstandingQty: 10, remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE-DUP', Line: 10000, TradeName: 'Trade B', BatchNo: 'BATCH-1', ShipmentDate: '2026-12-15', OutstandingQty: 10, remark: 'COA' },
+  ]);
+
+  assert.equal(docs.length, 2);
+  assert.deepEqual(docs.map((doc) => doc.sampleSnapshots[0].sampleName), ['Trade A', 'Trade B']);
+  assert.equal(new Set(docs.map((doc) => doc._id)).size, 2);
+  assert.equal(router.externalRequestMatchesDocument(docs[0], docs[1]), false);
 });
 
 test('ERP COA groups many Batches on one production date and splits one Batch across dates', () => {

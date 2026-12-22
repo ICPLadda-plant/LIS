@@ -243,6 +243,8 @@ function externalCoaKey(link) {
 
 function externalRequestMatchesDocument(doc, request) {
   if (externalCoaKey(doc.externalCoaRequest) !== externalCoaKey(request.externalCoaRequest)) return false;
+  if (normalizeCoaMatchValue(doc.sampleSnapshots?.[0]?.sampleName)
+    !== normalizeCoaMatchValue(request.sampleSnapshots?.[0]?.sampleName)) return false;
   if (normalizeIsoDate(doc.externalCoaRequest?.shipmentDate)
     !== normalizeIsoDate(request.externalCoaRequest?.shipmentDate)) return false;
   if (doc.externalCoaRequest?.outstandingQty != null
@@ -626,6 +628,7 @@ function externalCoaRowsToDocuments(payload) {
   normalizeExternalPayload(payload).forEach((row, index) => {
     const id = [
       externalCoaRequestId(row),
+      firstExternalValue(row, ['TradeName']).toLowerCase(),
       normalizeIsoDate(firstExternalValue(row, ['ShipmentDate'])),
       externalCoaBatchIdentity(row),
     ].join('\u0000');
@@ -647,7 +650,9 @@ function externalCoaRowsToDocuments(payload) {
     const date = normalizeIsoDate(doc.externalCoaRequest?.shipmentDate) || 'no-date';
     const batch = manualText(doc.sampleSnapshots?.[0]?.batchNo || doc.sampleSnapshots?.[0]?.lotNo)
       .replace(/[^A-Za-z0-9_-]+/g, '-') || `row-${index + 1}`;
-    const id = `${doc._id}-shipment-${date}-batch-${batch}`;
+    const tradeName = manualText(doc.sampleSnapshots?.[0]?.sampleName)
+      .replace(/[^A-Za-z0-9ก-๙_-]+/g, '-') || 'no-trade';
+    const id = `${doc._id}-trade-${tradeName}-shipment-${date}-batch-${batch}`;
     return { ...doc, _id: id, petitionId: id };
   });
   const groups = new Map();
