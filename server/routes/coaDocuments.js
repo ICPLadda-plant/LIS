@@ -758,19 +758,13 @@ function inventoryProductionDateForSample(sample, stockRows) {
   ).productionDate;
 }
 
-function refreshPersistedBatchDate(sample, petitions, stockRows) {
+function refreshPersistedBatchDate(sample, stockRows) {
   const batchNo = manualText(sample.batchNo || sample.lotNo);
   if (!batchNo) return sample;
-  const itemNo = manualText(sample.sampleId).toUpperCase();
   const encodedDate = (/^NEW-26S(?:-|$)/i.test(batchNo) ? lotSnapshot(batchNo).productionDate : '')
     || lotSnapshot(sample.lotNo || batchNo).productionDate;
-  const petitionItem = (petitions || []).flatMap((petition) => petition.items || []).find((item) => (
-    manualText(item.batchNo || item.lotNo).toUpperCase() === batchNo.toUpperCase()
-    && (!itemNo || manualText(item.itemNo).toUpperCase() === itemNo)
-  ));
   const productionDate = inventoryProductionDateForSample(sample, stockRows)
     || encodedDate
-    || normalizeIsoDate(petitionItem?.productionDate)
     || sample.productionDate;
   return productionDate === sample.productionDate ? sample : { ...sample, productionDate };
 }
@@ -811,7 +805,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}) {
     return {
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
-        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
+        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, stockRows)];
         if (source.status === EXTERNAL_COA_STATUS && !sample.batchNo && !sample.lotNo) {
           const navLots = navLotDescriptionSamples(sample, stockRows);
           if (navLots.length) return navLots.map((lot, index) => ({
