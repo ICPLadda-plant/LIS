@@ -337,8 +337,7 @@ async function latestAiLabData(petitions, sample) {
   const commonName = manualText(sample?.commonName);
   const selection = findLatestAiLabItems(petitions, sample);
   const hasBatch = Boolean(manualText(sample?.batchNo || sample?.lotNo));
-  const allowPreviousBatch = ['grWpSp', 'liquid'].includes(formKindForCommonName(commonName));
-  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous'));
+  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact');
   const candidates = (hasBatch ? batchCandidates : selection.candidates).slice(0, 100);
   if (candidates.length) {
     const petitionIds = [...new Set(candidates.map((candidate) => String(candidate.petition._id)))];
@@ -1816,7 +1815,11 @@ router.get('/lab-ai-lookup', async (req, res) => {
     ]);
     const sample = { batchNo, commonName, sampleName };
     const lab = await latestAiLabData(petitions, sample);
-    const fullLab = findBestLabItem(petitions, sample);
+    const fullLabSelection = findBestLabItem(petitions, sample);
+    const fullLab = {
+      ...fullLabSelection,
+      best: fullLabSelection.candidates.find((candidate) => candidate.matchKind === 'exact') || null,
+    };
     const fullQcResults = lab.qcResults?.length
       ? lab.qcResults
       : fullLab.best
@@ -1830,7 +1833,7 @@ router.get('/lab-ai-lookup', async (req, res) => {
       externalCoaRequest: {},
     };
     const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName }, {
-      requireAi: true, allowPreviousBatch: true,
+      requireAi: true, allowPreviousBatch: false,
     });
     const legacyAggregate = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
     const legacySingle = resultRowsFromLegacyLab(legacyMatch?.row, commonName);
