@@ -2197,7 +2197,9 @@ export default function LabTestingDetailPage() {
                                 const isQrValue = /^u_/i.test(saved);
                                 const current = isQrValue ? fromQr : saved;
                                 const fill = current || (options.length === 1 ? options[0] : '');
-                                if (fill !== saved && (fill || isQrValue) && !fieldDisabled) {
+                                const ownKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+                                const ownsSubstance = ownKeys === null || !aiSubstanceFromKey(unit.key) || ownKeys.has(aiSubstanceFromKey(unit.key));
+                                if (fill !== saved && (fill || isQrValue) && !fieldDisabled && ownsSubstance) {
                                   queueMicrotask(() => onUnitChange(unit.key, fill, { autoFilled: true }));
                                 }
                                 return (
@@ -2616,7 +2618,10 @@ headerMeta={ccsFieldKind === 'result' ? <span className="whitespace-nowrap text-
                               ? [...new Set(fields.flatMap((field) => expandAiAwareFieldForItem(field, item.commonName, { category: petitionCategory }, true)
                                 .map((unit) => (pbzItem && isPbzAreaFieldLabel(field.label) ? field.label : unit.key))))]
                               : [];
-                            const dailyKeys = aiUnitKeys.filter((key) => DAILY_CALIBRATION_LABELS.includes(key.split('::', 1)[0]));
+                            // เติมค่า calibration อัตโนมัติเฉพาะสารที่ตัวเองรับผิดชอบ — กันสารของอีกคนถูกบันทึกก่อนเขารับงาน
+                            const ownDailyKeys = isFullAccess ? null : itemSubstanceKeysForAssignee(petition, item, user);
+                            const dailyKeys = aiUnitKeys.filter((key) => DAILY_CALIBRATION_LABELS.includes(key.split('::', 1)[0])
+                              && (ownDailyKeys === null || !key.includes('::') || ownDailyKeys.has(key.split('::')[1])));
                             const savedResult = dailyKeys.length ? savedResults.find((result) => result.itemSeq === item.seq && result.parameterId === param._id) : undefined;
                             const areaDerivedKeys = aiUnitKeys.flatMap((key) => {
                               const kind = calculatedAiFieldKind(key.split('::', 1)[0]);
