@@ -239,6 +239,7 @@ function summaryRows(raw: Petition, parameters: ParameterItem[], results: QCTest
 // ค่าที่ Lab เติมเองในแถวเลขตัวอย่างที่ว่าง (เก็บที่ /lab-summary-gaps)
 type GapField = CellKey | "manufacturer" | "seller";
 type GapValues = Partial<Record<GapField, string>>;
+const DRAFTS_KEY = "lis:lab-summary-drafts";
 const uniqSorted = (values: (string | undefined)[]) =>
   [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
 const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
@@ -310,7 +311,12 @@ export default function LabResultSummary() {
     queryKey: ["lab-summary-gaps"],
     queryFn: async () => new Map(((await api.get<{ sortKey: number; values: GapValues }[]>("/lab-summary-gaps")).data.data ?? []).map((g) => [g.sortKey, g.values ?? {}])),
   });
-  const [drafts, setDrafts] = useState<Record<number, GapValues>>({});
+  // ค่าที่กำลังกรอก (ยังไม่กดบันทึก) เก็บใน localStorage กันรีเฟรชแล้วหาย
+  // ponytail: เก็บเฉพาะเครื่อง/เบราว์เซอร์นี้; ต้องการเห็นข้ามเครื่องค่อยบันทึก draft ขึ้น server
+  const [drafts, setDrafts] = useState<Record<number, GapValues>>(() => {
+    try { return JSON.parse(localStorage.getItem(DRAFTS_KEY) ?? "{}") ?? {}; } catch { return {}; }
+  });
+  useEffect(() => { localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts)); }, [drafts]);
   const putValues = async (sortKey: number, values: GapValues) => {
     const prev = gapValues;
     queryClient.setQueryData(["lab-summary-gaps"], new Map(prev).set(sortKey, values));
