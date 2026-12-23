@@ -16,6 +16,8 @@ import { ICP_LADDA_LOGO_URL } from "@/lib/branding";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
 import { labSlipLabel } from "@/lib/petitionQueueVisibility";
 import { labelManufacturerName } from "@/lib/petitionSampler";
+import { IMPORTED_DRUG_SUPPLIERS, suppliersFor } from "@/lib/importedDrugSuppliers";
+import { normalizeKey, splitMasterCommonName } from "@/lib/commonNameOverride";
 import { productionItemNote } from "@/lib/samplePart";
 import { usePetitionList } from "@/hooks/usePetition";
 import { useItemGroupMembership } from "@/hooks/useItemGroupMembership";
@@ -247,6 +249,8 @@ const DRAFTS_KEY = "lis:lab-summary-drafts";
 const uniqSorted = (values: (string | undefined)[]) =>
   [...new Set(values.map((v) => v?.trim() ?? "").filter((v) => v && v !== "-"))].sort((a, b) => a.localeCompare(b, "th", { numeric: true }));
 const gapSampleNo = (sortKey: number) => `${sortKey % 1e6}/${String(Math.floor(sortKey / 1e6)).slice(-2)}`;
+// สารที่มีในไฟล์: แสดงเฉพาะผู้ผลิต/ผู้ขายของสารนั้น (ยังพิมพ์ค่าอื่นเองได้); ไม่มีในไฟล์: แสดงทั้งหมด
+const matchedOr = (matched: string[], all: string[]) => (matched.length ? matched : all);
 const gapNote = (v: GapValues) => [v.note, v.manufacturer && `ผู้ผลิต ${v.manufacturer}`, v.seller && `ผู้ขาย ${v.seller}`].filter(Boolean).join(" / ");
 // ค่าที่แก้เองทับค่าจากระบบ (แถวว่าง = ทับแถวเปล่า); ช่องที่ลบจนว่าง server ไม่เก็บ = กลับไปใช้ค่าจากระบบ
 // ponytail: แถวว่างที่ภายหลังมีคำร้องจริงมาเติมเลขนั้น ค่าที่กรอกไว้จะยังทับอยู่; ถ้าเป็นปัญหาค่อยแยกเก็บตามประเภทแถว
@@ -260,7 +264,6 @@ const withValues = (row: SummaryRow, v: GapValues = {}): SummaryRow => ({
 function GapCombo({ value = "", options, placeholder, onChange }: { value?: string; options: string[]; placeholder: string; onChange: (v: string) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
-  const typed = query.trim();
   const pick = (v: string) => { setOpen(false); setQuery(""); if (v !== value) onChange(v); };
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -271,12 +274,12 @@ function GapCombo({ value = "", options, placeholder, onChange }: { value?: stri
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[20rem] p-0" align="start">
-        <Command>
+        {/* ค้นหาแบบมีคำที่พิมพ์อยู่ในชื่อ ไม่แนะนำชื่อที่สะกดใกล้เคียง */}
+        <Command filter={(item, search) => (item.toLowerCase().includes(search.trim().toLowerCase()) ? 1 : 0)}>
           <CommandInput placeholder={`ค้นหา${placeholder}…`} value={query} onValueChange={setQuery} />
           <CommandList>
             <CommandEmpty>ไม่พบข้อมูล</CommandEmpty>
             <CommandGroup>
-              {typed && !options.includes(typed) && <CommandItem value={`__custom__ ${typed}`} onSelect={() => pick(typed)}>ใช้ “{typed}”</CommandItem>}
               {value && <CommandItem value="__clear__" onSelect={() => pick("")} className="text-muted-foreground">ล้างค่า</CommandItem>}
               {options.map((name) => (
                 <CommandItem key={name} value={name} onSelect={() => pick(name)}>
@@ -306,9 +309,12 @@ export default function LabResultSummary() {
     queryKey: ["master-item-common-names"],
     queryFn: async () => {
       const res = await api.get<unknown>("/master-items");
-      const names = buildPetitionMasterItemOptions(normalizeMasterItemPayload(res.data.data))
-        .map((o) => o.commonName.trim()).filter(Boolean);
-      return [...new Set(names)].sort((a, b) => a.localeCompare(b, "th"));
+      // รายชื่อเดียวกับแท็บ "ชื่อสามัญ" หน้า Master Items (แยกสูตรผสม, ไม่ซ้ำแบบไม่สนตัวพิมพ์/ช่องว่าง)
+      const byKey = new Map<string, string>();
+      buildPetitionMasterItemOptions(normalizeMasterItemPayload(res.data.data))
+        .flatMap((o) => splitMasterCommonName(o.commonName))
+        .forEach((n) => { if (!byKey.has(normalizeKey(n))) byKey.set(normalizeKey(n), n); });
+      return [...byKey.values()].sort((a, b) => a.localeCompare(b, "th"));
     },
   });
   const { data: gapValues } = useQuery({
@@ -371,15 +377,27 @@ export default function LabResultSummary() {
     const items = petitions.flatMap((p) => (p.items ?? []).map((item) => ({ p, item })));
     return {
       analyst: col("analyst"), sampleName: commonNames,
-      manufacturer: uniqSorted(items.map(({ p, item }) => labelManufacturerName(p, item))),
-      seller: uniqSorted(items.map(({ item }) => item.labelSeller)),
+      manufacturer: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, , m]) => m), ...items.map(({ p, item }) => labelManufacturerName(p, item))]),
+      seller: uniqSorted([...IMPORTED_DRUG_SUPPLIERS.map(([, s]) => s), ...items.map(({ item }) => item.labelSeller)]),
     } satisfies Partial<Record<GapField, string[]>>;
   }, [rows, petitions, commonNames]);
 
   const gapEditors = (row: SummaryRow): Partial<Record<CellKey, ReactNode>> => {
     // แถวว่าง: แก้ค่าเข้า draft แล้วกดบันทึกท้ายแถว (เหมือนแถวจริง)
     const v: GapValues = { ...gapValues?.get(row.sortKey), ...drafts[row.sortKey] };
-    const saveGap = (_: number, field: GapField, value: string) => setDraft(row.sortKey, field, value);
+    const matched = suppliersFor(v.sampleName);
+    const saveGap = (_: number, field: GapField, value: string) => {
+      if (field !== "sampleName") return setDraft(row.sortKey, field, value);
+      // เลือกชื่อสามัญแล้วเติมผู้ผลิต/ผู้ขายจากไฟล์ให้เลย ถ้าช่องยังว่างและมีค่าเดียว
+      const hit = suppliersFor(value);
+      setDrafts((all) => {
+        const cur = { ...gapValues?.get(row.sortKey), ...all[row.sortKey] };
+        const prev = suppliersFor(cur.sampleName);
+        // เติมค่าแรกที่ตรงกับสารใหม่ ถ้าช่องว่างหรือยังเป็นค่าที่เติมจากสารเดิม (ไม่ทับค่าที่พิมพ์เอง)
+        const fill = (f: "manufacturer" | "seller") => (!cur[f] || prev[f].includes(cur[f]!) ? { [f]: hit[f][0] ?? "" } : {});
+        return { ...all, [row.sortKey]: { ...all[row.sortKey], sampleName: value, ...fill("manufacturer"), ...fill("seller") } };
+      });
+    };
     const combo = (field: GapField, placeholder: string, options: string[]) =>
       <GapCombo value={v[field]} options={options} placeholder={placeholder} onChange={(val) => saveGap(row.sortKey, field, val)} />;
     const text = (field: GapField, placeholder: string, label = placeholder) =>
@@ -418,7 +436,7 @@ export default function LabResultSummary() {
       slipNo: text("slipNo", "เลขที่ใบนำส่ง"),
       analyzedDate: date("analyzedDate", "วันที่วิเคราะห์"),
       analyst: combo("analyst", "ผู้วิเคราะห์", gapOptions.analyst),
-      note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", gapOptions.manufacturer)}{combo("seller", "ผู้ขาย", gapOptions.seller)}</div>,
+      note: <div className="space-y-1">{text("note", "หมายเหตุ")}{combo("manufacturer", "ผู้ผลิต", matchedOr(matched.manufacturer, gapOptions.manufacturer))}{combo("seller", "ผู้ขาย", matchedOr(matched.seller, gapOptions.seller))}</div>,
     };
   };
 
