@@ -93,19 +93,39 @@ function displayBatchCode(value?: string): string {
   return value?.trim().replace(/^\d{2}S-/i, "").replace(/-\d{6}$/, "") || "";
 }
 
+function coverageBatchCode(value?: string): string {
+  const batch = value?.trim() || "";
+  return batch.match(/(\d+)$/)?.[1] || batch;
+}
+
+function thaiList(values: string[]): string {
+  if (values.length < 2) return values[0] || "";
+  return `${values.slice(0, -1).join(", ")} และ ${values.at(-1)}`;
+}
+
+function coverageAnalysisBatch(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): string {
+  const explicit = sample.analysisBatchNo?.trim();
+  if (explicit && explicit !== sample.batchNo?.trim()) return explicit;
+  const ownBatch = sample.batchNo?.trim();
+  return ownBatch && samples.some((item) => item.analysisBatchNo?.trim() === ownBatch) ? ownBatch : "";
+}
+
 function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): string {
   if (isBromadiolone0005CommonName(sample.commonName)) {
     const batchNo = sample.batchNo?.trim();
     if (!batchNo) return "-";
     return batchNo.match(/(\d+)$/)?.[1] || batchNo;
   }
-  const analysisBatchNo = sample.analysisBatchNo?.trim();
-  if (analysisBatchNo && analysisBatchNo !== sample.batchNo?.trim()) {
+  const analysisBatchNo = coverageAnalysisBatch(sample, samples);
+  if (analysisBatchNo) {
     const covered = [...new Set(samples
-      .filter((item) => item.analysisBatchNo?.trim() === analysisBatchNo && normalizeCommonName(item.commonName) === normalizeCommonName(sample.commonName))
+      .filter((item) => item.analysisBatchNo?.trim() === analysisBatchNo
+        && item.batchNo?.trim() !== analysisBatchNo
+        && normalizeCommonName(item.commonName) === normalizeCommonName(sample.commonName))
       .map((item) => item.batchNo?.trim())
       .filter(Boolean))];
-    return analysisBatchNo + " ครอบคลุม\nแบช " + covered.join(", ");
+    return coverageBatchCode(analysisBatchNo) + " ครอบคลุม\nแบช "
+      + thaiList(covered.map(coverageBatchCode));
   }
   return [...new Set([displayBatchCode(sample.lotNo), displayBatchCode(sample.batchNo)].filter(Boolean))].join(" / ") || "-";
 }
@@ -187,13 +207,29 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
       dateOfAnalysis: dateOfAnalysis(rows),
     };
   });
-  const allBromadiolone = samples.length > 0 && samples.every((sample) => isBromadiolone0005CommonName(sample.commonName));
-  const sameProductionDate = new Set(samples.map((sample) => sample.productionDate?.slice(0, 10) || "")).size <= 1;
+  const seenCoverage = new Set<string>();
+  const orderedSamples = [...samples].sort((left, right) => (
+    Number(Boolean(coverageAnalysisBatch(right, doc.sampleSnapshots || []) && right.batchNo?.trim() === coverageAnalysisBatch(right, doc.sampleSnapshots || [])))
+    - Number(Boolean(coverageAnalysisBatch(left, doc.sampleSnapshots || []) && left.batchNo?.trim() === coverageAnalysisBatch(left, doc.sampleSnapshots || [])))
+  ));
+  const reportSamples = orderedSamples.filter((sample) => {
+    const analysisBatchNo = coverageAnalysisBatch(sample, doc.sampleSnapshots || []);
+    if (!analysisBatchNo) return true;
+    const key = [
+      normalizeCommonName(sample.sampleName), normalizeCommonName(sample.commonName),
+      analysisBatchNo.toUpperCase(), sample.productionDate?.slice(0, 10) || "", sample.manufacturer?.trim() || "",
+    ].join("|");
+    if (seenCoverage.has(key)) return false;
+    seenCoverage.add(key);
+    return true;
+  });
+  const allBromadiolone = reportSamples.length > 0 && reportSamples.every((sample) => isBromadiolone0005CommonName(sample.commonName));
+  const sameProductionDate = new Set(reportSamples.map((sample) => sample.productionDate?.slice(0, 10) || "")).size <= 1;
   const sampleGroups = allBromadiolone && sameProductionDate
-    ? [samples]
-    : samples.some((sample) => templateKindFor([sample]) !== "standard")
-      ? samples.map((sample) => [sample])
-      : [samples];
+    ? [reportSamples]
+    : reportSamples.some((sample) => templateKindFor([sample]) !== "standard")
+      ? reportSamples.map((sample) => [sample])
+      : [reportSamples];
   return sampleGroups.map((group) => {
     const template = templateKindFor(group);
     const issueDate = doc.approval?.approvedAt || doc.createdAt;

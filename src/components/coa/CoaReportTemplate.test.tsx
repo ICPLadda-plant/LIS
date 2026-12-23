@@ -4,9 +4,13 @@ import CoaReportTemplate, { COA_REPORT_CSS } from "./CoaReportTemplate";
 import { buildCoaReportPages, type CoaReportPage, type CoaReportSample } from "@/lib/coaReport";
 
 describe("CoaReportTemplate", () => {
-  it("uses the ICP letterhead template only on the final COA page", () => {
-    expect(COA_REPORT_CSS).toContain(".coa-page:last-child");
-    expect(COA_REPORT_CSS).toContain("coa-final-page-template.png");
+  it("renders the ICP letterhead as a full-page image so preview and print keep the header and footer", () => {
+    expect(COA_REPORT_CSS).toContain(".coa-letterhead");
+    render(<CoaReportTemplate pages={buildCoaReportPages({
+      sourceType: "erpManual", sampleSnapshots: [{ itemSeq: 1, sampleName: "Product", commonName: "PRODUCT 3% GR", batchNo: "171", productionDate: "2026-12-21" }],
+      resultSnapshots: [{ itemSeq: 1, testItem: "%AI content (W/W)", result: "3.04%", criteria: "3% ± 0.30" }],
+    })} />);
+    expect(document.querySelector("img.coa-letterhead")).toHaveAttribute("src", expect.stringContaining("coa-final-page-template.png"));
   });
 
   it.each(["GLYPHOSATE 48% SL", "EMAMECTIN BENZOATE 2% W/V ME", "Product 2% GR", "Other product"])(

@@ -12,8 +12,86 @@ describe("buildCoaReportPages", () => {
 
     const pages = buildCoaReportPages(doc);
 
-    expect(pages).toHaveLength(4);
-    expect(pages[0].samples[0].batchLabel).toBe("151 ครอบคลุม\nแบช 152, 153, 154, 155");
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples).toHaveLength(1);
+    expect(pages[0].samples[0].batchLabel).toBe("151 ครอบคลุม\nแบช 152, 153, 154 และ 155");
+  });
+
+  it("ตัดชื่อยาออกจากเลข Batch ที่ใช้ผลครอบคลุม", () => {
+    const doc = {
+      _id: "coverage-full-batch", sourceType: "erpManual", revision: 0, status: "draft", petitionId: "", petitionNoSnapshot: "SO-COVER", selectedItemSeqs: [1, 2],
+      sampleSnapshots: [228, 229].map((batchNo, index) => ({
+        itemSeq: index + 1, sampleName: "Product", commonName: "FIPRONIL 0.3% GR",
+        batchNo: `265-FPN0.3-${batchNo}`, analysisBatchNo: "26S-FPN0.3-226", productionDate: "2026-12-19",
+      })),
+      resultSnapshots: [1, 2].map((itemSeq) => ({ itemSeq, testItem: "%AI content (W/W)", result: "0.31%", criteria: "0.3% ± 0.075" })),
+    } as CoaDocument;
+
+    const pages = buildCoaReportPages(doc);
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples).toHaveLength(1);
+    expect(pages[0].samples[0].batchLabel).toBe("226 ครอบคลุม\nแบช 228 และ 229");
+  });
+
+  it("ยังแยกใบเมื่อวันที่ผลิตของ Batch ที่ครอบคลุมต่างกัน", () => {
+    const doc = {
+      sourceType: "erpManual", selectedItemSeqs: [1, 2],
+      sampleSnapshots: [
+        { itemSeq: 1, sampleName: "Product", commonName: "FIPRONIL 0.3% GR", batchNo: "228", analysisBatchNo: "226", productionDate: "2026-12-19" },
+        { itemSeq: 2, sampleName: "Product", commonName: "FIPRONIL 0.3% GR", batchNo: "229", analysisBatchNo: "226", productionDate: "2026-12-20" },
+      ],
+      resultSnapshots: [1, 2].map((itemSeq) => ({ itemSeq, testItem: "%AI content (W/W)", result: "0.31%" })),
+    } as CoaDocument;
+
+    expect(buildCoaReportPages(doc)).toHaveLength(2);
+  });
+
+  it("รวม Batch ต้นทางที่มีผลกับ Batch ที่ผลนั้นครอบคลุมในใบเดียว", () => {
+    const commonName = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const doc = {
+      sourceType: "erpManual", selectedItemSeqs: [1, 2, 3],
+      sampleSnapshots: [
+        { itemSeq: 1, sampleName: "โลนแก๊ป 6 จี", commonName, batchNo: "26S-CAH3+FNB3-171", productionDate: "2026-12-21" },
+        { itemSeq: 2, sampleName: "โลนแก๊ป 6 จี", commonName, batchNo: "26S-CAH3+FNB3-172", analysisBatchNo: "26S-CAH3+FNB3-171", productionDate: "2026-12-21" },
+        { itemSeq: 3, sampleName: "โลนแก๊ป 6 จี", commonName, batchNo: "26S-CAH3+FNB3-173", analysisBatchNo: "26S-CAH3+FNB3-171", productionDate: "2026-12-21" },
+      ],
+      resultSnapshots: [1, 2, 3].flatMap((itemSeq) => [
+        { itemSeq, testItem: "%AI content (W/W)", result: "3.04% + 3.12%", criteria: "3% ± 0.30" },
+        { itemSeq, testItem: "Date of analysis", result: "2026-12-21", criteria: "-" },
+      ]),
+    } as CoaDocument;
+
+    const pages = buildCoaReportPages(doc);
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples).toHaveLength(1);
+    expect(pages[0].samples[0].itemSeq).toBe(1);
+    expect(pages[0].samples[0].batchLabel).toBe("171 ครอบคลุม\nแบช 172 และ 173");
+  });
+
+  it("ใช้วันที่วิเคราะห์จาก LIS ของ Batch ต้นทางเมื่อรวมผลครอบคลุม", () => {
+    const commonName = "CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR";
+    const doc = {
+      sourceType: "erpManual", selectedItemSeqs: [168, 171],
+      sampleSnapshots: [
+        { itemSeq: 168, sampleName: "โลนแก๊ป 6 จี", commonName, batchNo: "26S-CAH3+FNB3-168", analysisBatchNo: "26S-CAH3+FNB3-171", productionDate: "2026-12-21" },
+        { itemSeq: 171, sampleName: "โลนแก๊ป 6 จี", commonName, batchNo: "26S-CAH3+FNB3-171", productionDate: "2026-12-21" },
+      ],
+      resultSnapshots: [
+        { itemSeq: 168, testItem: "%AI content (W/W)", result: "3.04% + 3.12%", criteria: "3% ± 0.30" },
+        { itemSeq: 168, testItem: "Date of analysis", result: "2026-12-19", criteria: "-" },
+        { itemSeq: 171, testItem: "%AI content (W/W)", result: "3.04% + 3.12%", criteria: "3% ± 0.30" },
+        { itemSeq: 171, testItem: "Date of analysis", result: "2026-12-21", criteria: "-" },
+      ],
+    } as CoaDocument;
+
+    const pages = buildCoaReportPages(doc);
+
+    expect(pages).toHaveLength(1);
+    expect(pages[0].samples[0].itemSeq).toBe(171);
+    expect(pages[0].samples[0].dateOfAnalysis).toBe("21/12/2026");
+    expect(pages[0].samples[0].batchLabel).toBe("171 ครอบคลุม\nแบช 168");
   });
   it("prints manually entered ERP results in product-specific templates", () => {
     const doc = {

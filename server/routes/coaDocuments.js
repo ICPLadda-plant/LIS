@@ -14,7 +14,7 @@ const User = require('../models/User');
 const Role = require('../models/Role');
 const { nextCoaNumber } = require('../lib/coaNumber');
 const { withHiddenPetitionsExcluded } = require('../lib/petitionResultVisibility');
-const { manualCoaSnapshots, validateManualCoa } = require('../lib/coaManual');
+const { manualCoaDraftSnapshots, validateManualCoa } = require('../lib/coaManual');
 const {
   aiToleranceCriteriaForCommonName,
   isAiContentTestItem,
@@ -30,7 +30,6 @@ const {
   findBestLabItem,
   findLatestAiLabItems,
   findBestLegacyLabResult,
-  findBestRequestItem,
   formKindForCommonName,
   isAfterDryingLabItem,
   latestDensityProductionDate,
@@ -99,6 +98,13 @@ const EXTERNAL_COA_SOURCE_CORRECTIONS = new Map([
       { batchNo: '26S-FPN0.3-225', productionDate: '2026-12-16' },
       { batchNo: '26S-FPN0.3-226', productionDate: '2026-12-17' },
       { batchNo: '26S-FPN0.3-217', productionDate: '2026-12-14' },
+    ],
+  }],
+  // Confirmed by the sales allocation table; ERP COA only exposes SO/item and otherwise reuses the latest product batches.
+  ['SO26120077\u000010000', {
+    batches: [
+      { batchNo: '265-FPN0.3-228', productionDate: '2026-12-19' },
+      { batchNo: '265-FPN0.3-229', productionDate: '2026-12-19' },
     ],
   }],
 ]);
@@ -243,6 +249,8 @@ function externalCoaKey(link) {
 
 function externalRequestMatchesDocument(doc, request) {
   if (externalCoaKey(doc.externalCoaRequest) !== externalCoaKey(request.externalCoaRequest)) return false;
+  if (normalizeCoaMatchValue(doc.sampleSnapshots?.[0]?.sampleName)
+    !== normalizeCoaMatchValue(request.sampleSnapshots?.[0]?.sampleName)) return false;
   if (normalizeIsoDate(doc.externalCoaRequest?.shipmentDate)
     !== normalizeIsoDate(request.externalCoaRequest?.shipmentDate)) return false;
   if (doc.externalCoaRequest?.outstandingQty != null
@@ -329,8 +337,10 @@ async function latestAiLabData(petitions, sample) {
   const commonName = manualText(sample?.commonName);
   const selection = findLatestAiLabItems(petitions, sample);
   const hasBatch = Boolean(manualText(sample?.batchNo || sample?.lotNo));
-  const allowPreviousBatch = ['grWpSp', 'liquid'].includes(formKindForCommonName(commonName));
-  const batchCandidates = selection.candidates.filter((candidate) => candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous'));
+  const allowPreviousBatch = !isGmpCoaSample(sample);
+  const batchCandidates = selection.candidates.filter((candidate) => (
+    candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous')
+  ));
   const candidates = (hasBatch ? batchCandidates : selection.candidates).slice(0, 100);
   if (candidates.length) {
     const petitionIds = [...new Set(candidates.map((candidate) => String(candidate.petition._id)))];
@@ -356,6 +366,8 @@ async function latestAiLabData(petitions, sample) {
     }).filter(Boolean);
     matches.sort((left, right) => (
       aiCandidateMatchRank(right.candidate) - aiCandidateMatchRank(left.candidate)
+      || (left.candidate.previousDistance ?? Number.POSITIVE_INFINITY)
+        - (right.candidate.previousDistance ?? Number.POSITIVE_INFINITY)
       || right.resultTime - left.resultTime
       || right.candidate.approvedTime - left.candidate.approvedTime
     ));
@@ -425,6 +437,11 @@ async function latestAiLabData(petitions, sample) {
       batchNo: first.batchNo || '',
     },
   };
+}
+
+function isGmpCoaSample(sample = {}) {
+  return /(?:^|[-\s])GMP(?:[-\s]|$)/i.test(manualText(sample.batchNo || sample.lotNo))
+    || /\(\s*PUBLIC\s+HEALTH\s*\)/i.test(manualText(sample.commonName));
 }
 
 function activeCoaSummary(coa, sample) {
@@ -500,7 +517,8 @@ function externalAppearance(remark) {
 }
 
 function isExternalCoaRequest(row) {
-  return /\bcoa\b/i.test(externalCoaRemark(row));
+  return /\bcoa\b/i.test(externalCoaRemark(row))
+    || /^FPH-/i.test(firstExternalValue(row, ['ItemNo']));
 }
 
 function externalCoaRequestId(row) {
@@ -626,6 +644,7 @@ function externalCoaRowsToDocuments(payload) {
   normalizeExternalPayload(payload).forEach((row, index) => {
     const id = [
       externalCoaRequestId(row),
+      firstExternalValue(row, ['TradeName']).toLowerCase(),
       normalizeIsoDate(firstExternalValue(row, ['ShipmentDate'])),
       externalCoaBatchIdentity(row),
     ].join('\u0000');
@@ -647,7 +666,9 @@ function externalCoaRowsToDocuments(payload) {
     const date = normalizeIsoDate(doc.externalCoaRequest?.shipmentDate) || 'no-date';
     const batch = manualText(doc.sampleSnapshots?.[0]?.batchNo || doc.sampleSnapshots?.[0]?.lotNo)
       .replace(/[^A-Za-z0-9_-]+/g, '-') || `row-${index + 1}`;
-    const id = `${doc._id}-shipment-${date}-batch-${batch}`;
+    const tradeName = manualText(doc.sampleSnapshots?.[0]?.sampleName)
+      .replace(/[^A-Za-z0-9ก-๙_-]+/g, '-') || 'no-trade';
+    const id = `${doc._id}-trade-${tradeName}-shipment-${date}-batch-${batch}`;
     return { ...doc, _id: id, petitionId: id };
   });
   const groups = new Map();
@@ -746,19 +767,13 @@ function inventoryProductionDateForSample(sample, stockRows) {
   ).productionDate;
 }
 
-function refreshPersistedBatchDate(sample, petitions, stockRows) {
+function refreshPersistedBatchDate(sample, stockRows) {
   const batchNo = manualText(sample.batchNo || sample.lotNo);
   if (!batchNo) return sample;
-  const itemNo = manualText(sample.sampleId).toUpperCase();
   const encodedDate = (/^NEW-26S(?:-|$)/i.test(batchNo) ? lotSnapshot(batchNo).productionDate : '')
     || lotSnapshot(sample.lotNo || batchNo).productionDate;
-  const petitionItem = (petitions || []).flatMap((petition) => petition.items || []).find((item) => (
-    manualText(item.batchNo || item.lotNo).toUpperCase() === batchNo.toUpperCase()
-    && (!itemNo || manualText(item.itemNo).toUpperCase() === itemNo)
-  ));
   const productionDate = inventoryProductionDateForSample(sample, stockRows)
     || encodedDate
-    || normalizeIsoDate(petitionItem?.productionDate)
     || sample.productionDate;
   return productionDate === sample.productionDate ? sample : { ...sample, productionDate };
 }
@@ -789,7 +804,7 @@ function navLotDescriptionSamples(sample, stockRows) {
     || left.batchNo.localeCompare(right.batchNo, undefined, { numeric: true }));
 }
 
-function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petitions = [], labRequests = []) {
+function enrichExternalCoaDocumentsWithErpLots(documents, references = {}) {
   const stockRows = Array.isArray(references.stockRows) ? references.stockRows : [];
   const mfRows = Array.isArray(references.mfRows) ? references.mfRows : [];
 
@@ -799,7 +814,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
     return {
       ...source,
       sampleSnapshots: samples.flatMap((sample) => {
-        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, petitions, stockRows)];
+        if (sample.batchNo && sample.productionDate) return [refreshPersistedBatchDate(sample, stockRows)];
         if (source.status === EXTERNAL_COA_STATUS && !sample.batchNo && !sample.lotNo) {
           const navLots = navLotDescriptionSamples(sample, stockRows);
           if (navLots.length) return navLots.map((lot, index) => ({
@@ -821,10 +836,6 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
             sampleSnapshots: [{ ...sample, commonName: manualText(mfProduct.common_name || mfProduct.commonName) }],
           }
           : sampleSource;
-        const requestMatch = findBestRequestItem(petitions, requestSource, labRequests);
-        const requestBatches = (requestMatch?.items || [])
-          .filter((item) => item.batchNo && item.productionDate)
-          .sort((left, right) => String(left.batchNo).localeCompare(String(right.batchNo), undefined, { numeric: true }));
         const batchStockRows = stockRows.filter((row) => {
           const lotDescription = manualText(
             row['Lot Description'] || row.LotDescription || row.lot_description || row.lotDescription,
@@ -832,7 +843,7 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           const lotNo = manualText(row.lot_no || row.lotNo || row.LotNo || row['Lot No.']);
           return Boolean(lotDescription) || !/^FG/i.test(lotNo);
         });
-        const sourceData = sampleFromSources(requestSource, batchStockRows, mfRows, requestMatch?.item);
+        const sourceData = sampleFromSources(requestSource, batchStockRows, mfRows);
         const resolved = sourceData.sample;
         const explicitInventoryBatches = sourceData.stockCandidates
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productDate)
@@ -846,11 +857,8 @@ function enrichExternalCoaDocumentsWithErpLots(documents, references = {}, petit
           .filter((candidate) => candidate.lotDescription && candidate.batchNo && candidate.productionDate)
           .sort((left, right) => left.productionDate.localeCompare(right.productionDate)
             || left.batchNo.localeCompare(right.batchNo, undefined, { numeric: true }));
-        const batches = inventoryBatches.length
-          ? inventoryBatches
-          : requestBatches.length
-            ? requestBatches
-            : [resolved];
+        if (!inventoryBatches.length) return [{ ...sample, commonName: resolved.commonName || sample.commonName }];
+        const batches = inventoryBatches;
         const requestedItemNo = manualText(sample.sampleId).toUpperCase();
         const requestedInventoryDate = source.status === EXTERNAL_COA_STATUS
           && sourceData.stockCandidates.some((candidate) => (
@@ -1409,36 +1417,8 @@ router.get('/', async (req, res) => {
       erpReferencesPromise,
       shouldFetchExternal ? ExternalCoaRequestDismissal.find({}).select({ externalRequestId: 1 }).lean() : Promise.resolve([]),
     ]);
-    const productionPetitionMatchClauses = productionPetitionMatchClausesForExternalRows(externalRows);
-    const productionPetitions = productionPetitionMatchClauses.length
-      ? await Petition.find({
-        status: { $ne: 'rejected' },
-        $or: productionPetitionMatchClauses,
-      }).sort({ updatedAt: -1 }).lean()
-      : [];
     const dismissedExternalIds = new Set(dismissedExternalRows.map((row) => row.externalRequestId));
-    const externalItemNos = [...new Set(externalRows
-      .flatMap((row) => (row.sampleSnapshots || []).map((sample) => sample.sampleId))
-      .filter(Boolean))];
-    const productionLabRequests = productionPetitions.length
-      ? await labRequestsForPetitionIds(productionPetitions.map((petition) => petition._id))
-      : [];
-    const externalSaleOrderNos = [...new Set(externalRows
-      .map((row) => row.externalCoaRequest?.saleOrderNo)
-      .filter(Boolean))];
-    const externalHistoryClauses = [
-      externalItemNos.length ? { 'sampleSnapshots.sampleId': { $in: externalItemNos } } : null,
-      externalSaleOrderNos.length ? { 'externalCoaRequest.saleOrderNo': { $in: externalSaleOrderNos } } : null,
-    ].filter(Boolean);
-    const externalCoaHistory = externalHistoryClauses.length
-      ? await CoaDocument.find({
-        $or: externalHistoryClauses,
-        status: { $nin: ['cancelled', 'superseded', 'rejected'] },
-      }).sort({ updatedAt: -1 }).limit(500).lean()
-      : [];
-    const erpEnrichedExternalRows = enrichExternalCoaDocumentsWithErpLots(
-      externalRows, erpReferences, productionPetitions, productionLabRequests,
-    );
+    const erpEnrichedExternalRows = enrichExternalCoaDocumentsWithErpLots(externalRows, erpReferences);
     const externalRowsWithCurrentBatch = groupExternalCoaDocumentsByProductionDate(
       dedupeExternalCoaSamples(erpEnrichedExternalRows),
     );
@@ -1495,7 +1475,7 @@ router.post('/erp-manual', async (req, res) => {
     const requests = await fetchExternalCoaDocuments();
     const source = requests.find((row) => row._id === baseExternalRequestId(externalRequestId));
     if (!source) throw errorWithStatus('ไม่พบคำขอ COA จาก ERP กรุณาโหลดรายการใหม่', 404);
-    const snapshots = manualCoaSnapshots(req.body, source.selectedItemSeqs[0]);
+    const snapshots = manualCoaDraftSnapshots(req.body, source.selectedItemSeqs[0]);
     const doc = await withCoaTransaction(async (session) => {
       const created = await createCoaDocument({
         sourceType: 'erpManual', externalRequestId,
@@ -1508,6 +1488,43 @@ router.post('/erp-manual', async (req, res) => {
       }, session);
       await writeCoaAuditEvent(created, 'created', actor, 'สร้างร่าง COA จาก ERP โดยกรอกผลเอง', {
         externalRequestId: source._id,
+      }, CoaAuditLog, session);
+      return created;
+    });
+    res.status(201).json(doc);
+  } catch (error) {
+    res.status(errorStatus(error)).json({ error: error.message });
+  }
+});
+
+router.post('/manual-request', async (req, res) => {
+  try {
+    const actor = await actorFromRequest(req.body);
+    const saleOrderNo = manualText(req.body.saleOrderNo);
+    const sampleName = manualText(req.body.sampleName);
+    const commonName = manualText(req.body.commonName);
+    const batchNo = manualText(req.body.batchNo);
+    if (!saleOrderNo || !sampleName || !commonName || !batchNo) {
+      throw errorWithStatus('กรุณากรอกเลข SO ชื่อการค้า ชื่อสามัญ และ Batch ให้ครบ', 400);
+    }
+    const externalRequestId = `manual-coa-${saleOrderNo}-${Date.now()}`;
+    const doc = await withCoaTransaction(async (session) => {
+      const created = await createCoaDocument({
+        sourceType: 'erpManual',
+        externalRequestId,
+        externalCoaRequest: { saleOrderNo },
+        petitionNoSnapshot: saleOrderNo,
+        selectedItemSeqs: [1],
+        sampleSnapshots: [{ itemSeq: 1, sampleName, commonName, batchNo }],
+        resultSnapshots: [],
+        trendSnapshots: [{ itemSeq: 1, sampleName, commonName }],
+        remark: 'สร้างคำขอ COA จากข้อมูลที่กรอกเอง',
+        status: 'draft',
+        createdBy: actor,
+        updatedBy: actor,
+      }, session);
+      await writeCoaAuditEvent(created, 'created', actor, 'สร้างคำขอ COA จากข้อมูล SO ที่กรอกเอง', {
+        saleOrderNo, batchNo,
       }, CoaAuditLog, session);
       return created;
     });
@@ -1550,28 +1567,7 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
     if (sourceSample.commonName) {
       petitionMatchClauses.push({ 'items.commonName': commonNameRegex(sourceSample.commonName) });
     }
-    const coaHistoryMatchClauses = [];
-    if (source.externalCoaRequest?.saleOrderNo) {
-      coaHistoryMatchClauses.push({
-        'externalCoaRequest.saleOrderNo': exactTrimmedRegex(source.externalCoaRequest.saleOrderNo),
-      });
-    }
-    if (source.externalCoaRequest?.itemNo) {
-      coaHistoryMatchClauses.push({
-        'sampleSnapshots.sampleId': exactTrimmedRegex(source.externalCoaRequest.itemNo),
-      });
-    }
-    if (sourceSample.sampleName && sourceSample.commonName) {
-      coaHistoryMatchClauses.push({
-        sampleSnapshots: {
-          $elemMatch: {
-            sampleName: exactTrimmedRegex(sourceSample.sampleName),
-            commonName: commonNameRegex(sourceSample.commonName),
-          },
-        },
-      });
-    }
-    const [references, petitions, labRequests, coaHistory, legacyLabRows] = await Promise.all([
+    const [references, petitions, legacyLabRows] = await Promise.all([
       fetchErpReferences(),
       petitionMatchClauses.length
         ? Petition.find({
@@ -1580,40 +1576,34 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
         })
           .sort({ updatedAt: -1 }).limit(200).lean()
         : Promise.resolve([]),
-      LabRequest.find({ batchNo: { $exists: true, $nin: ['', null] } }).lean(),
-      coaHistoryMatchClauses.length
-        ? CoaDocument.find({
-          $or: coaHistoryMatchClauses,
-          status: { $nin: ['cancelled', 'superseded', 'rejected'] },
-        }).sort({ updatedAt: -1 }).limit(100).lean()
-        : Promise.resolve([]),
       LegacyLabResult.find({}).lean(),
     ]);
-    const requestMatch = findBestRequestItem(petitions, sampleSource, labRequests);
-    const coaHistoryMatch = findBestCoaHistorySample(coaHistory, sampleSource);
     const sourceData = sampleFromSources(
       sampleSource,
       references.stockRows,
       references.mfRows,
-      requestMatch?.item || coaHistoryMatch?.sample,
     );
-    const sample = sourceData.sample;
+    const hasLinkedErpLot = sourceData.stockCandidates.some((candidate) => candidate.lotDescription && candidate.batchNo);
+    const sample = hasLinkedErpLot ? sourceData.sample : {
+      ...sourceData.sample,
+      batchNo: sourceSample.batchNo || '',
+      lotNo: sourceSample.lotNo || '',
+      productionDate: sourceSample.productionDate || '',
+    };
     let authoritativeBatch = manualText(
       sourceSample.batchNo || sourceSample.lotNo
-      || requestMatch?.item?.batchNo || requestMatch?.item?.lotNo
-      || coaHistoryMatch?.sample?.batchNo || coaHistoryMatch?.sample?.lotNo
-      || (sourceData.erpLotDescription ? sample.batchNo : ''),
+      || (hasLinkedErpLot ? sample.batchNo : ''),
     );
     let legacyLookupSample = authoritativeBatch
       ? sample
       : { ...sample, batchNo: '', lotNo: '' };
-    let legacyMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample);
-    let legacyAiMatch = findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
+    let legacyMatch = authoritativeBatch ? findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample) : null;
+    let legacyAiMatch = authoritativeBatch ? findBestLegacyLabResult(legacyLabRows, sampleSource, legacyLookupSample, {
       requireAi: true, allowPreviousBatch: true,
-    });
+    }) : null;
     const legacyHistoryMatch = authoritativeBatch
       ? findBestLegacyLabResult(legacyLabRows, sampleSource, { ...sample, batchNo: '', lotNo: '' })
-      : legacyMatch;
+      : null;
     let densityBatchMatch = null;
     let densityIdentityRows = [];
     if ((!authoritativeBatch || /^FG\d/i.test(authoritativeBatch)) && legacyHistoryMatch?.matchKind === 'productHistory') {
@@ -1652,20 +1642,16 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       }
     }
     if (legacyMatch) {
-      if (!authoritativeBatch) {
-        sample.batchNo = legacyMatch.batchNo;
-      } else {
-        if (!sample.batchNo) sample.batchNo = legacyMatch.batchNo;
-      }
-      if (!sample.manufacturer) sample.manufacturer = manualText(legacyMatch.row?.manufacturer);
+      if (!sample.batchNo) sample.batchNo = authoritativeBatch;
     }
-    const lab = findBestLabItem(petitions, sample);
+    const lab = authoritativeBatch ? findBestLabItem(petitions, sample) : { best: null, candidates: [] };
+    const emptyAiLabData = { best: null, resultData: resultRowsFromQc([], sample.commonName) };
     const [qcResults, aiLabData] = await Promise.all([
       lab.best
         ? QCTestResult.find({ petitionId: String(lab.best.petition._id), itemSeq: Number(lab.best.item.seq) })
           .sort({ updatedAt: -1 }).lean()
         : Promise.resolve([]),
-      latestAiLabData(petitions, sample),
+      authoritativeBatch ? latestAiLabData(petitions, sample) : Promise.resolve(emptyAiLabData),
     ]);
     const resultData = resultRowsFromQc(qcResults, sample.commonName, { includeAi: false });
     const legacyResultData = resultRowsFromLegacyLab(legacyMatch?.row, sample.commonName);
@@ -1719,6 +1705,11 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
       else if (!densityRow) resultData.rows.push({
         testItem: 'Density at 30°C (g/cm³)', criteria: '-', result: density, unit: 'g/cm³', method: 'DMA 501',
       });
+    }
+    if (!authoritativeBatch) {
+      sample.batchNo = '';
+      sample.lotNo = '';
+      sample.productionDate = '';
     }
 
     const candidates = lab.candidates.slice(0, 10).map((candidate) => ({
@@ -1795,7 +1786,7 @@ router.get('/erp-autofill/:externalRequestId', async (req, res) => {
         stock: sourceData.stockCandidates.length > 0,
         mf: sourceData.mfCandidates.length > 0,
         lab: Boolean(lab.best || aiResultData.ai),
-        coaHistory: Boolean(coaHistoryMatch),
+        coaHistory: false,
         legacyLab: Boolean(legacyMatch),
         density: Boolean(density),
       },
@@ -1834,7 +1825,14 @@ router.get('/lab-ai-lookup', async (req, res) => {
     ]);
     const sample = { batchNo, commonName, sampleName };
     const lab = await latestAiLabData(petitions, sample);
-    const fullLab = findBestLabItem(petitions, sample);
+    const fullLabSelection = findBestLabItem(petitions, sample);
+    const allowPreviousBatch = !isGmpCoaSample(sample);
+    const fullLab = {
+      ...fullLabSelection,
+      best: fullLabSelection.candidates.find((candidate) => (
+        candidate.matchKind === 'exact' || (allowPreviousBatch && candidate.matchKind === 'previous')
+      )) || null,
+    };
     const fullQcResults = lab.qcResults?.length
       ? lab.qcResults
       : fullLab.best
@@ -1848,7 +1846,7 @@ router.get('/lab-ai-lookup', async (req, res) => {
       externalCoaRequest: {},
     };
     const legacyMatch = findBestLegacyLabResult(legacyRows, legacySource, { batchNo, commonName, sampleName }, {
-      requireAi: true, allowPreviousBatch: true,
+      requireAi: true, allowPreviousBatch,
     });
     const legacyAggregate = resultRowsFromLegacyLabs(legacyMatch?.matchingRows, commonName);
     const legacySingle = resultRowsFromLegacyLab(legacyMatch?.row, commonName);
@@ -2077,7 +2075,7 @@ router.patch('/:id', async (req, res) => {
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
     assertCanTransition(doc.status, 'update', actor);
     if (doc.sourceType === 'erpManual' && (req.body.sample || req.body.samples)) {
-      doc.set(manualCoaSnapshots(req.body, doc.selectedItemSeqs[0]));
+      doc.set(manualCoaDraftSnapshots(req.body, doc.selectedItemSeqs[0]));
     }
     if (req.body.selectedItemSeqs && doc.sourceType !== 'erpManual') {
       const petition = await assertLabApprovedPetition(doc.petitionId);

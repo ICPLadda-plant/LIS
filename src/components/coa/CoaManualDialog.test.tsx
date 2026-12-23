@@ -48,6 +48,29 @@ describe("CoaManualDialog", () => {
     vi.clearAllMocks();
   });
 
+  it("เพิ่มช่อง Batch ได้เมื่อคำขอมีหลาย Batch แต่ ERP ส่งมาไม่ครบ", async () => {
+    const request = {
+      _id: "request-add-batch", sourceType: "erp", externalRequestId: "request-add-batch", revision: 0, status: "requested",
+      petitionId: "", petitionNoSnapshot: "SO-ADD-BATCH", selectedItemSeqs: [1],
+      sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade A", commonName: "PRODUCT 10% GR" }], resultSnapshots: [],
+    } as CoaDocument;
+    vi.mocked(api.getErpCoaAutofill).mockResolvedValue({
+      externalRequestId: request._id, source: {}, sample: request.sampleSnapshots[0], results: [], match: null,
+      candidates: [], stockCandidates: [], mfCandidates: [], form: { template: "grWpSp", aiCriteria: "10% ± 0.50", needsDensity: false },
+      warnings: [], dataSources: { erp: true, stock: false, mf: false, lab: false, density: false },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(<QueryClientProvider client={client}><CoaManualDialog open onOpenChange={vi.fn()} request={request} onSaved={vi.fn()} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole("button", { name: "เพิ่ม Batch" }));
+
+    expect(screen.getByText("Batch 2 จาก 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Batch 2" })).toBeInTheDocument();
+    expect(screen.getByLabelText("ชื่อการค้า *")).toHaveValue("Trade A");
+    expect(screen.getByLabelText("ชื่อสามัญ *")).toHaveValue("PRODUCT 10% GR");
+    expect(screen.getByLabelText("Batch No. *")).toHaveValue("");
+  });
+
   it("ดึงผล Lab แยกตาม itemSeq ให้ครบทุกใบในคำขอเดียว", async () => {
     vi.mocked(api.getErpCoaAutofill).mockImplementation(async (_id, itemSeq) => ({
       externalRequestId: "request-multi", source: {},

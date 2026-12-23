@@ -38,8 +38,24 @@ function normalizeText(value) {
   return text(value).toLowerCase().replace(/\s*%\s*/g, '%').replace(/\s+/g, ' ');
 }
 
+function normalizeProductIdentity(value) {
+  return normalizeText(value)
+    .replace(/\s*\((?:public health|live stock)\)\s*/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function normalizeBatch(value) {
   return text(value).toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function lisBatchMatches(left, right) {
+  const source = normalizeBatch(left);
+  const candidate = normalizeBatch(right);
+  if (!source || !candidate) return false;
+  return source === candidate
+    || (source.length >= 3 && candidate.endsWith(source))
+    || (candidate.length >= 3 && source.endsWith(candidate));
 }
 
 function isExcludedResultSubmitter(value) {
@@ -447,7 +463,7 @@ function previousBatchDistance(requested, candidate) {
   };
   const left = parse(requested);
   const right = parse(candidate);
-  if (!left || !right || left.prefix !== right.prefix || right.number >= left.number) return null;
+  if (!left || !right || right.number >= left.number) return null;
   return left.number - right.number;
 }
 
@@ -561,17 +577,17 @@ function waxBlockWeightFromQc(results) {
 }
 
 function findBestLabItem(petitions, sample) {
-  const commonName = normalizeText(sample?.commonName);
+  const commonName = normalizeProductIdentity(sample?.commonName);
   const batchNo = text(sample?.batchNo || sample?.lotNo);
   const tradeName = normalizeText(sample?.sampleName);
   const candidates = [];
   for (const petition of petitions || []) {
     if (isExcludedResultSubmitter(petition?.submittedBy?.name)) continue;
     for (const item of petition.items || []) {
-      const itemCommonName = normalizeText(item.commonName);
+      const itemCommonName = normalizeProductIdentity(item.commonName);
       if (!commonName || itemCommonName !== commonName) continue;
       const candidateBatch = item.batchNo || item.lotNo;
-      const batchScore = batchSimilarity(batchNo, candidateBatch);
+      const batchScore = lisBatchMatches(batchNo, candidateBatch) ? 1 : batchSimilarity(batchNo, candidateBatch);
       const previousDistance = previousBatchDistance(batchNo, candidateBatch);
       const tradeScore = tradeName && normalizeText(item.sampleName) === tradeName ? 0.15 : 0;
       const approvedScore = petition.labApprovedAt ? 0.1 : 0;
@@ -599,7 +615,7 @@ function isAfterDryingLabItem(item) {
 }
 
 function findLatestAiLabItems(petitions, sample) {
-  const commonName = normalizeText(sample?.commonName);
+  const commonName = normalizeProductIdentity(sample?.commonName);
   const batchNo = text(sample?.batchNo || sample?.lotNo);
   const sampleName = normalizeText(sample?.sampleName);
   if (!commonName) return { best: null, candidates: [] };
@@ -607,7 +623,7 @@ function findLatestAiLabItems(petitions, sample) {
   for (const petition of petitions || []) {
     if (petition?.status === 'rejected' || (!petition?.labApprovedAt && !petition?.approvedAt) || isExcludedResultSubmitter(petition?.submittedBy?.name)) continue;
     const eligibleItems = (petition.items || []).filter((item) => (
-      normalizeText(item.commonName) === commonName
+      normalizeProductIdentity(item.commonName) === commonName
       && !isAfterDryingLabItem(item)
     ));
     const itemGroups = new Map();
@@ -619,21 +635,24 @@ function findLatestAiLabItems(petitions, sample) {
     }
     for (const items of itemGroups.values()) {
       const exactItems = batchNo
-        ? items.filter((item) => batchSimilarity(batchNo, item.batchNo || item.lotNo) === 1)
+        ? items.filter((item) => lisBatchMatches(batchNo, item.batchNo || item.lotNo))
         : [];
       const exactItem = exactItems[0] || null;
-      const previousDistance = Math.min(...items
-        .map((item) => previousBatchDistance(batchNo, item.batchNo || item.lotNo))
-        .filter((distance) => distance !== null));
-      const previousItems = Number.isFinite(previousDistance)
-        ? items.filter((item) => previousBatchDistance(batchNo, item.batchNo || item.lotNo) === previousDistance)
-        : [];
+      const previousGroups = new Map();
+      for (const item of items) {
+        const distance = previousBatchDistance(batchNo, item.batchNo || item.lotNo);
+        if (distance === null) continue;
+        if (!previousGroups.has(distance)) previousGroups.set(distance, []);
+        previousGroups.get(distance).push(item);
+      }
       const sameSample = Boolean(sampleName && items.some((item) => normalizeText(item.sampleName) === sampleName));
       const referenceAt = petition?.approvedAt || petition?.labApprovedAt || petition?.updatedAt || petition?.createdAt;
       const candidateGroups = [
         exactItems.length && { items: exactItems, matchKind: 'exact', distance: null },
-        previousItems.length && { items: previousItems, matchKind: 'previous', distance: previousDistance },
-        !exactItems.length && !previousItems.length && { items, matchKind: sameSample ? 'sample' : 'commonName', distance: null },
+        ...[...previousGroups.entries()].map(([distance, previousItems]) => ({
+          items: previousItems, matchKind: 'previous', distance,
+        })),
+        !exactItems.length && !previousGroups.size && { items, matchKind: sameSample ? 'sample' : 'commonName', distance: null },
       ].filter(Boolean);
       for (const group of candidateGroups) {
         const item = group.items[0];

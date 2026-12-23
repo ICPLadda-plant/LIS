@@ -164,8 +164,9 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
       autoAssignNumber: true, _user: { email: 'qc@example.com' } };
     const missing = await invoke('/erp-manual', 'post', { body: { ...body, externalRequestId: 'missing' } });
     assert.equal(missing.statusCode, 404);
-    const invalid = await invoke('/erp-manual', 'post', { body: { ...body, results: [] } });
-    assert.equal(invalid.statusCode, 400);
+    const incompleteDraft = await invoke('/erp-manual', 'post', { body: { ...body, results: [] } });
+    assert.equal(incompleteDraft.statusCode, 201);
+    document = undefined; createCount = 0; auditCount = 0;
     const created = await invoke('/erp-manual', 'post', { body });
     assert.equal(created.statusCode, 201);
     assert.equal(document.customerSnapshot.name, 'ERP Customer');
@@ -215,6 +216,33 @@ test('ERP manual creation, editing, submit, approval and revision preserve enter
     CoaDocument.findOne = originals.findOne;
     CoaDocument.findById = originals.findById; CoaAuditLog.create = originals.auditCreate;
     Petition.findById = originals.petitionFindById; restoreActor();
+  }
+});
+
+test('manual-request creates a draft from SO and Batch without ERP source rows', async () => {
+  const originals = { create: CoaDocument.create, auditCreate: CoaAuditLog.create };
+  const restoreActor = stubActorLookup();
+  let written;
+  try {
+    CoaDocument.create = async (payload) => {
+      written = { _id: '507f1f77bcf86cd799439033', ...payload };
+      return written;
+    };
+    CoaAuditLog.create = async () => {};
+    const res = await invoke('/manual-request', 'post', { body: {
+      saleOrderNo: 'SO-100', sampleName: 'Trade A', commonName: 'PRODUCT 10% SL', batchNo: 'B-100',
+      _user: { email: 'qc@example.com' },
+    } });
+
+    assert.equal(res.statusCode, 201);
+    assert.equal(written.sourceType, 'erpManual');
+    assert.equal(written.petitionNoSnapshot, 'SO-100');
+    assert.deepEqual(written.sampleSnapshots, [{ itemSeq: 1, sampleName: 'Trade A', commonName: 'PRODUCT 10% SL', batchNo: 'B-100' }]);
+    assert.deepEqual(written.resultSnapshots, []);
+  } finally {
+    CoaDocument.create = originals.create;
+    CoaAuditLog.create = originals.auditCreate;
+    restoreActor();
   }
 });
 
@@ -575,6 +603,7 @@ test('externalCoaRowsToDocuments maps only ERP rows that ask for COA', () => {
     sampleName: 'Carval',
     commonName: 'SPIRODICLOFEN 24 % W/V SC',
     batchNo: 'B-CUSTOMER-001',
+    batchSource: 'so',
     lotNo: 'L-CUSTOMER-001',
     productionDate: '2026-04-01',
     sampleId: 'FC-CAVAL-1X16',
@@ -582,6 +611,18 @@ test('externalCoaRowsToDocuments maps only ERP rows that ask for COA', () => {
   });
   assert.equal(docs[0].externalCoaRequest.pendingStatus, 'pending shipment');
   assert.equal(docs[0].externalCoaRequest.appearance, 'เม็ดยาสีแดง');
+});
+
+test('externalCoaRowsToDocuments includes GMP finished products without a COA remark', () => {
+  const docs = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-GMP-NO-MARK', Line: 10000, ItemNo: 'FPH-BT10-1X12',
+    TradeName: 'ไบตรอน - อ.ย.', CommonName: 'BIFENTHRIN 10% EC (PUBLIC HEALTH)',
+    OutstandingQty: 20, remark: 'ส่งได้เลย',
+  }]);
+
+  assert.equal(docs.length, 1);
+  assert.equal(docs[0].petitionNoSnapshot, 'SO-GMP-NO-MARK');
+  assert.equal(docs[0].sampleSnapshots[0].sampleId, 'FPH-BT10-1X12');
 });
 
 test('external COA Batch follows the SO Lot Description before inventory history', () => {
@@ -766,6 +807,18 @@ test('SO26120046 uses only the three latest confirmed batches', () => {
   }, request), true);
 });
 
+test('SO26120077 keeps its confirmed batches instead of reusing another SO batches', () => {
+  const [request] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO26120077', Line: 10000, ItemNo: 'F-FLACH-1X24',
+    TradeName: 'ฟลาเช่', CommonName: 'FIPRONIL 0.3% GR', OutstandingQty: 400, remark: 'COA',
+  }]);
+
+  assert.deepEqual(request.sampleSnapshots.map(({ batchNo, productionDate }) => ({ batchNo, productionDate })), [
+    { batchNo: '265-FPN0.3-228', productionDate: '2026-12-19' },
+    { batchNo: '265-FPN0.3-229', productionDate: '2026-12-19' },
+  ]);
+});
+
 test('externalCoaRowsToDocuments applies both confirmed Batches for SO26120137', () => {
   const [doc] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26120137', Line: 10000, ItemNo: 'FPH-CY25-1X12',
@@ -800,7 +853,7 @@ test('persisted ERP cache removes guessed Batches and keeps confirmed SO Batches
   assert.equal(doc.sampleSnapshots[2].productionDate, undefined);
 });
 
-test('ERP enrichment keeps each requested Batch production date', () => {
+test('ERP enrichment ignores requested Batches that exist only in LIS', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26100219', Line: 10000, ItemNo: 'FC-FFO50-200',
     TradeName: 'ฟีโฟร์ 50', CommonName: 'PROFENOFOS 50% W/V EC', remark: 'COA',
@@ -820,13 +873,11 @@ test('ERP enrichment keeps each requested Batch production date', () => {
     }, [petition],
   );
 
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), ['017', '018']);
-  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [
-    '2026-11-23', '2026-11-23',
-  ]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.batchNo), [undefined]);
+  assert.deepEqual(enriched.sampleSnapshots.map((sample) => sample.productionDate), [undefined]);
 });
 
-test('ERP enrichment keeps each production request Batch paired with its production date', () => {
+test('ERP enrichment ignores LIS production request Batches when ERP has no Lot Description', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     CompanySource: 'ICPL', SaleOrderNo: 'SO26040060', Line: 10000, ItemNo: 'FC-NATE-15',
     TradeName: 'นาเต้', CommonName: '2,4-D-BUTYL 3.76% + ANILOFOS 1.5% GR',
@@ -847,8 +898,7 @@ test('ERP enrichment keeps each production request Batch paired with its product
   }]);
 
   assert.deepEqual(enriched[0].sampleSnapshots.map((sample) => [sample.batchNo, sample.productionDate]), [
-    ['26S-ANF1.5+24D3.76-458', '2026-11-26'],
-    ['26S-ANF1.5+24D3.76-459', '2026-11-26'],
+    [undefined, undefined],
   ]);
 });
 
@@ -943,7 +993,7 @@ test('ERP enrichment keeps the exact MF formulation without taking another Item 
   assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
 });
 
-test('ERP enrichment keeps Batch and production date from LIS when Stock and MF are unavailable', () => {
+test('ERP enrichment leaves Batch and production date blank when they exist only in LIS', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO-LIS-PERSISTED', Line: 10000, ItemNo: 'ITEM-A', TradeName: 'Trade A',
     CommonName: 'PRODUCT A', ShipmentDate: '2026-11-30', remark: 'COA',
@@ -955,8 +1005,8 @@ test('ERP enrichment keeps Batch and production date from LIS when Stock and MF 
     items: [{ itemNo: 'ITEM-A', commonName: 'PRODUCT A', batchNo: 'BATCH-001', productionDate: '2026-11-29' }],
   }]);
 
-  assert.equal(enriched.sampleSnapshots[0].batchNo, 'BATCH-001');
-  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-29');
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
 });
 
 test('persisted ERP Batch rows stay stable when enrichment runs again', () => {
@@ -1035,7 +1085,20 @@ test('externalCoaRowsToDocuments does not inject a manual Batch or production da
   assert.equal(doc.sampleSnapshots[0].productionDate, '2026-11-17');
 });
 
-test('ERP enrichment uses the MF date when ERP has no Batch source', () => {
+test('ERP request metadata never takes Batch or production date from LIS petitions', () => {
+  const [source] = router.externalCoaRowsToDocuments([{
+    SaleOrderNo: 'SO-ERP-ONLY', Line: 10000, ItemNo: 'ITEM-A',
+    TradeName: 'Trade A', CommonName: 'PRODUCT 10% SL', remark: 'COA',
+  }]);
+  const [enriched] = router.enrichExternalCoaDocumentsWithErpLots([source], { stockRows: [], mfRows: [] }, [{
+    items: [{ itemNo: 'ITEM-A', commonName: 'PRODUCT 10% SL', batchNo: 'LIS-BATCH', productionDate: '2026-12-01' }],
+  }], [{ sampleSeq: 1, batchNo: 'LIS-BATCH' }]);
+
+  assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
+});
+
+test('ERP enrichment keeps an explicit production date from the ERP COA row', () => {
   const [source] = router.externalCoaRowsToDocuments([{
     SaleOrderNo: 'SO26110144', Line: 10000, ItemNo: 'FC-NATOK-100X10X12',
     ProductionDate: '2026-11-17', remark: 'COA',
@@ -1051,7 +1114,7 @@ test('ERP enrichment uses the MF date when ERP has no Batch source', () => {
   });
 
   assert.equal(enriched.sampleSnapshots[0].batchNo, undefined);
-  assert.equal(enriched.sampleSnapshots[0].productionDate, undefined);
+  assert.equal(enriched.sampleSnapshots[0].productionDate, '2026-11-17');
 });
 
 test('externalCoaRowsToDocuments keeps separate requests when the outstanding quantity changes', () => {
@@ -1063,10 +1126,10 @@ test('externalCoaRowsToDocuments keeps separate requests when the outstanding qu
   assert.deepEqual(removed, []);
 
   const [latest] = router.externalCoaRowsToDocuments([
-    { ...base, UpdateDate: '2026-10-01T08:00:00.000Z', TradeName: 'Old name', remark: 'COA' },
-    { ...base, UpdateDate: '2026-10-03T08:00:00.000Z', TradeName: 'Updated name', remark: 'COA' },
+    { ...base, UpdateDate: '2026-10-01T08:00:00.000Z', TradeName: 'Current name', remark: 'COA' },
+    { ...base, UpdateDate: '2026-10-03T08:00:00.000Z', TradeName: 'Current name', remark: 'COA' },
   ]);
-  assert.equal(latest.sampleSnapshots[0].sampleName, 'Updated name');
+  assert.equal(latest.sampleSnapshots[0].sampleName, 'Current name');
   assert.equal(latest.updatedAt, '2026-10-03T08:00:00.000Z');
 
   const repeated = router.externalCoaRowsToDocuments([
@@ -1101,6 +1164,18 @@ test('externalCoaRowsToDocuments separates trade names and groups only the same 
     docs.map((doc) => doc.sampleSnapshots.map((sample) => sample.itemSeq)),
     [[10000, 20000], [30000], [40000]],
   );
+});
+
+test('externalCoaRowsToDocuments keeps different trade names on the same SO line, date, and Batch', () => {
+  const docs = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-TRADE-DUP', Line: 10000, TradeName: 'Trade A', BatchNo: 'BATCH-1', ShipmentDate: '2026-12-15', OutstandingQty: 10, remark: 'COA' },
+    { SaleOrderNo: 'SO-TRADE-DUP', Line: 10000, TradeName: 'Trade B', BatchNo: 'BATCH-1', ShipmentDate: '2026-12-15', OutstandingQty: 10, remark: 'COA' },
+  ]);
+
+  assert.equal(docs.length, 2);
+  assert.deepEqual(docs.map((doc) => doc.sampleSnapshots[0].sampleName), ['Trade A', 'Trade B']);
+  assert.equal(new Set(docs.map((doc) => doc._id)).size, 2);
+  assert.equal(router.externalRequestMatchesDocument(docs[0], docs[1]), false);
 });
 
 test('ERP COA groups many Batches on one production date and splits one Batch across dates', () => {
@@ -2225,12 +2300,12 @@ test('ERP autofill leaves production date blank without Lot Description', async 
     const res = await invoke('/erp-autofill/:externalRequestId', 'get', { params: { externalRequestId: 'external-coa-request-SO-AUTO-1-10000' } });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.sample.batchNo, '095');
-    assert.equal(res.body.sample.lotNo, '26S-ACT50-095-171069');
+    assert.equal(res.body.sample.batchNo, '');
+    assert.equal(res.body.sample.lotNo, '');
     assert.equal(res.body.sample.productionDate, '');
     assert.equal(res.body.match, null);
     assert.equal(res.body.results.find((row) => row.testItem === '%AI content'), undefined);
-    assert.equal(res.body.results.find((row) => /Density/.test(row.testItem)).result, '1.158');
+    assert.equal(res.body.results.find((row) => /Density/.test(row.testItem)), undefined);
     assert.equal(res.body.results.find((row) => row.testItem === 'Appearance'), undefined);
   } finally {
     global.fetch = originals.fetch;
@@ -2437,8 +2512,8 @@ test('ERP autofill ignores LIS label date when Lot Description is absent', async
     });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.sample.batchNo, 'B-CUSTOMER');
-    assert.equal(res.body.sample.lotNo, 'FG260912-001');
+    assert.equal(res.body.sample.batchNo, '');
+    assert.equal(res.body.sample.lotNo, '');
     assert.equal(res.body.sample.productionDate, '');
   } finally {
     global.fetch = originals.fetch;
@@ -2557,8 +2632,8 @@ test('ERP autofill resolves the production batch but not a date without Lot Desc
     });
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.sample.batchNo, '526');
-    assert.equal(res.body.sample.lotNo, 'FG260917-001');
+    assert.equal(res.body.sample.batchNo, '');
+    assert.equal(res.body.sample.lotNo, '');
     assert.equal(res.body.sample.productionDate, '');
     assert.equal(res.body.legacyMatch, null);
     assert.match(res.body.warnings.join(' '), /Density/);
@@ -2724,7 +2799,7 @@ test('real-time Lab AI lookup averages duplicate results from the exact batch', 
   }
 });
 
-test('real-time Lab AI lookup uses the previous batch for liquid coverage', async () => {
+test('real-time Lab AI lookup uses the nearest previous batch for a non-GMP product', async () => {
   const originals = {
     petitionFind: Petition.find,
     legacyFind: LegacyLabResult.find,
@@ -2734,16 +2809,19 @@ test('real-time Lab AI lookup uses the previous batch for liquid coverage', asyn
     _id: 'petition-ai-lookup', petitionNo: 'P-AI-LOOKUP', updatedAt: '2026-10-08T00:00:00.000Z',
     approvedAt: '2026-10-08T00:00:00.000Z', submittedBy: { department: 'QC' },
     items: [
-      { seq: 1, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '080' },
-      { seq: 2, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '081' },
+      { seq: 1, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '26S-GLY48-080' },
+      { seq: 2, sampleName: 'ช้างมาร์กี้', commonName: 'GLYPHOSATE 48% W/V SL', batchNo: '26S-GLY48-081' },
     ],
   };
   try {
     Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [petition] }) }) });
     LegacyLabResult.find = () => ({ lean: async () => [] });
-    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [
-      { petitionId: 'petition-ai-lookup', itemSeq: 1, parameterName: '%AI', values: { '%AI::glyphosate': '48.15' }, updatedAt: '2026-10-08T00:00:00.000Z' },
-    ] }) });
+    QCTestResult.find = (query) => ({ sort: () => ({ lean: async () => {
+      const allowed = query.itemSeq?.$in || [query.itemSeq];
+      return allowed.includes(1) ? [
+        { petitionId: 'petition-ai-lookup', itemSeq: 1, parameterName: '%AI', values: { '%AI::glyphosate': '48.15' }, updatedAt: '2026-10-08T00:00:00.000Z' },
+      ] : [];
+    } }) });
 
     const found = await invoke('/lab-ai-lookup', 'get', {
       query: { batchNo: '080', commonName: 'GLYPHOSATE 48% W/V SL', sampleName: 'ช้างมาร์กี้' },
@@ -2751,7 +2829,7 @@ test('real-time Lab AI lookup uses the previous batch for liquid coverage', asyn
     assert.equal(found.statusCode, 200);
     assert.equal(found.body.ai.result, '48.15%');
     assert.equal(found.body.analysisDate, '2026-10-08');
-    assert.equal(found.body.match.batchNo, '080');
+    assert.equal(found.body.match.batchNo, '26S-GLY48-080');
 
     const fallback = await invoke('/lab-ai-lookup', 'get', {
       query: { batchNo: '081', commonName: 'GLYPHOSATE 48% W/V SL', sampleName: 'ช้างมาร์กี้' },
@@ -2759,8 +2837,130 @@ test('real-time Lab AI lookup uses the previous batch for liquid coverage', asyn
     assert.equal(fallback.statusCode, 200);
     assert.equal(fallback.body.ai.result, '48.15%');
     assert.equal(fallback.body.analysisDate, '2026-10-08');
-    assert.equal(fallback.body.match.batchNo, '080');
+    assert.equal(fallback.body.match.batchNo, '26S-GLY48-080');
     assert.equal(fallback.body.match.matchKind, 'previous');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
+test('real-time Lab AI lookup skips previous batches without results and accepts a mistyped prefix', async () => {
+  const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [{
+      _id: 'petition-fipronil-history', petitionNo: 'P-FIPRONIL-HISTORY', labApprovedAt: '2026-12-17T00:00:00.000Z',
+      items: [
+        { seq: 1, sampleName: 'FIPRONIL 0.3% GR', commonName: 'FIPRONIL 0.3% GR', batchNo: '26S-FPN0.3-226' },
+        { seq: 2, sampleName: 'FIPRONIL 0.3% GR', commonName: 'FIPRONIL 0.3% GR', batchNo: '26S-FPN0.3-227' },
+        { seq: 3, sampleName: 'FIPRONIL 0.3% GR', commonName: 'FIPRONIL 0.3% GR', batchNo: '26S-FPN0.3-228' },
+      ],
+    }] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [{
+      petitionId: 'petition-fipronil-history', itemSeq: 1, parameterName: '%AI',
+      values: { '%AI::fipronil': '0.31' }, updatedAt: '2026-12-17T00:00:00.000Z',
+    }] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '265-FPN0.3-228', commonName: 'FIPRONIL 0.3% GR', sampleName: 'ฟลาเซ่' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai.result, '0.31%');
+    assert.equal(res.body.match.batchNo, '26S-FPN0.3-226');
+    assert.equal(res.body.match.matchKind, 'previous');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
+test('real-time Lab AI lookup prefers the closest previous batch over a farther newer result', async () => {
+  const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
+  const commonName = 'CARTAP HYDROCHLORIDE 3% + FENOBUCARB 3% GR';
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [
+      {
+        _id: 'petition-166', petitionNo: 'P-166', labApprovedAt: '2026-12-22T06:57:32.966Z',
+        items: [{ seq: 1, sampleName: commonName, commonName, batchNo: '26S-CAH3+FNB3-166' }],
+      },
+      {
+        _id: 'petition-171', petitionNo: 'P-171', labApprovedAt: '2026-12-21T08:27:49.713Z',
+        items: [{ seq: 3, sampleName: commonName, commonName, batchNo: '26S-CAH3+FNB3-171' }],
+      },
+    ] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [
+      { petitionId: 'petition-166', itemSeq: 1, parameterName: '%AI', values: { '%AI::cartap': '3.20', '%AI::fenobucarb': '3.28' }, updatedAt: '2026-12-22T06:25:05.643Z' },
+      { petitionId: 'petition-171', itemSeq: 3, parameterName: '%AI', values: { '%AI::cartap': '3.04', '%AI::fenobucarb': '3.12' }, updatedAt: '2026-12-21T08:08:20.768Z' },
+    ] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '26S-CAH3+FNB3-172', commonName, sampleName: 'โลนแก๊ป 6 จี' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai.result, '3.04% + 3.12%');
+    assert.equal(res.body.match.batchNo, '26S-CAH3+FNB3-171');
+    assert.equal(res.body.match.matchKind, 'previous');
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
+test('real-time Lab AI lookup never covers a GMP batch with a previous batch', async () => {
+  const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [{
+      _id: 'petition-gmp-034', petitionNo: 'P-GMP-034', labApprovedAt: '2026-12-19T00:00:00.000Z',
+      items: [{ seq: 1, sampleName: 'Fipronil', commonName: 'FIPRONIL 5% W/V SC', batchNo: '26S-FPN5-GMP-034' }],
+    }] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [{
+      petitionId: 'petition-gmp-034', itemSeq: 1, parameterName: '%AI',
+      values: { '%AI::fipronil': '5.08' }, updatedAt: '2026-12-19T00:00:00.000Z',
+    }] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '035', commonName: 'FIPRONIL 5% W/V SC (PUBLIC HEALTH)', sampleName: 'คอมแพ็ค - อ.ย.' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai, null);
+    assert.equal(res.body.match, null);
+  } finally {
+    Petition.find = originals.petitionFind;
+    LegacyLabResult.find = originals.legacyFind;
+    QCTestResult.find = originals.qcFind;
+  }
+});
+
+test('real-time Lab AI lookup matches short batch suffix and ignores ERP name qualifier', async () => {
+  const originals = { petitionFind: Petition.find, legacyFind: LegacyLabResult.find, qcFind: QCTestResult.find };
+  try {
+    Petition.find = () => ({ sort: () => ({ limit: () => ({ lean: async () => [{
+      _id: 'petition-fipronil-035', petitionNo: 'P-FIPRONIL-035', labApprovedAt: '2026-12-20T00:00:00.000Z',
+      items: [{ seq: 1, sampleName: 'Fipronil', commonName: 'FIPRONIL 5% W/V SC', batchNo: '26S-FPN5-GMP-035' }],
+    }] }) }) });
+    LegacyLabResult.find = () => ({ lean: async () => [] });
+    QCTestResult.find = () => ({ sort: () => ({ lean: async () => [{
+      petitionId: 'petition-fipronil-035', itemSeq: 1, parameterName: '%AI',
+      values: { '%AI::fipronil': '5.08' }, updatedAt: '2026-12-20T00:00:00.000Z',
+    }] }) });
+
+    const res = await invoke('/lab-ai-lookup', 'get', {
+      query: { batchNo: '035', commonName: 'FIPRONIL 5% W/V SC (PUBLIC HEALTH)', sampleName: 'คอมแพ็ค - อ.ย.' },
+    });
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.ai.result, '5.08%');
+    assert.equal(res.body.match.batchNo, '26S-FPN5-GMP-035');
+    assert.equal(res.body.match.matchKind, 'exact');
   } finally {
     Petition.find = originals.petitionFind;
     LegacyLabResult.find = originals.legacyFind;

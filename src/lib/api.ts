@@ -1147,6 +1147,8 @@ export const api = {
   getEligibleCoaPetitions: () => request<{ items: EligibleCoaPetition[] }>("/coa-documents/eligible-petitions"),
   createErpManualCoaDocument: (body: ManualCoaInput) =>
     request<CoaDocument>("/coa-documents/erp-manual", { method: "POST", body: JSON.stringify(body) }),
+  createAdHocCoaRequest: (body: { saleOrderNo: string; sampleName: string; commonName: string; batchNo: string; _user?: unknown }) =>
+    request<CoaDocument>("/coa-documents/manual-request", { method: "POST", body: JSON.stringify(body) }),
   getErpCoaAutofill: (externalRequestId: string, itemSeq?: number, batchNo?: string, productionDate?: string) => {
     const query = new URLSearchParams();
     if (Number.isFinite(itemSeq)) query.set("itemSeq", String(itemSeq));

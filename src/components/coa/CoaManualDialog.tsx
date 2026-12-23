@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Plus } from "lucide-react";
 import { api } from "@/lib/api";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -88,10 +88,6 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     queryFn: () => api.getCoaLabAiByBatch({ batchNo: active?.batchNo || "", commonName: active?.commonName || "", sampleName: active?.sampleName }),
     enabled: open && Boolean(active?.batchNo && active?.commonName), retry: false,
   });
-  const valid = samples.length > 0 && samples.every((sample) => {
-    const result = forms[sample.itemSeq] || emptyResultForm();
-    return [sample.sampleName, sample.commonName, sample.batchNo, sample.productionDate].every((value) => value?.trim()) && fields(sample.commonName).every(([key]) => result[key].trim());
-  });
   const save = useMutation({
     mutationFn: () => {
       const results = samples.flatMap((sample) => rowsFromForm(sample.itemSeq, forms[sample.itemSeq], sample.commonName));
@@ -157,11 +153,22 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     return { ...next, ...(inferred ? { productionDate: inferred } : {}) };
   }));
   const updateForm = (key: keyof ResultForm, value: string) => active && setForms((current) => ({ ...current, [active.itemSeq]: { ...(current[active.itemSeq] || emptyResultForm()), [key]: value } }));
+  const addBatch = () => {
+    const source = active || samples[0] || {};
+    const itemSeq = Math.max(0, ...samples.map((sample) => Number(sample.itemSeq) || 0)) + 1;
+    const sample: CoaSampleSnapshot = {
+      ...source, itemSeq, batchNo: "", lotNo: "", productionDate: "", analysisBatchNo: undefined,
+    };
+    setSamples((current) => [...current, sample]);
+    setForms((current) => ({ ...current, [itemSeq]: formFromRows([], sample.commonName) }));
+    setStep(samples.length);
+  };
 
   return <Dialog open={open} onOpenChange={(value) => { if (!save.isPending) onOpenChange(value); }}><DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-3xl">
     <DialogHeader><DialogTitle>{editing ? "แก้ไข COA แบบกรอกเอง" : "สร้าง COA แบบกรอกเอง"}</DialogTitle><DialogDescription>ใบขาย {request.petitionNoSnapshot} · {request.customerSnapshot?.name} — แสดงข้อมูลครบทุก Batch ใน COA ใบเดียว</DialogDescription></DialogHeader>
     <div className="flex flex-wrap gap-2" aria-label="ขั้นตอนกรอกข้อมูล">
       {samples.map((sample, index) => <Button key={sample.itemSeq} type="button" size="sm" variant={step === index ? "default" : "outline"} onClick={() => setStep(index)}>{sample.batchNo || `Batch ${index + 1}`}</Button>)}
+      <Button type="button" size="sm" variant="outline" onClick={addBatch}><Plus className="h-4 w-4" />เพิ่ม Batch</Button>
       <Button type="button" size="sm" variant={review ? "default" : "outline"} onClick={() => setStep(samples.length)}>ตรวจสอบรวม</Button>
     </div>
     {!review && active && <div className="space-y-4">
@@ -183,6 +190,6 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     </div>}
     {review && <div className="space-y-4"><h2 className="text-base font-semibold text-foreground">ตรวจสอบข้อมูลทุก Batch</h2><div className="divide-y rounded-lg border bg-card">{samples.map((sample, index) => <button key={sample.itemSeq} type="button" className="flex w-full items-center justify-between gap-3 p-3 text-left hover:bg-accent" onClick={() => setStep(index)}><span><span className="block font-medium">{sample.batchNo || `Batch ${index + 1}`}</span><span className="text-sm text-muted-foreground">{displayDrugName(sample.sampleName)} · ผลิต {sample.productionDate || "-"}</span></span><span className="text-sm text-muted-foreground">แก้ไข</span></button>)}</div><div className="space-y-1"><Label htmlFor="manual-remark">หมายเหตุ</Label><Textarea id="manual-remark" maxLength={3000} value={remark} onChange={(event) => setRemark(event.target.value)} /></div></div>}
     {save.isError && <p role="alert" className="text-sm text-destructive">{save.error instanceof Error ? save.error.message : "บันทึก COA ไม่สำเร็จ"}</p>}
-    <div className="flex flex-wrap justify-between gap-2"><Button type="button" variant="outline" disabled={step === 0 || save.isPending} onClick={() => setStep((value) => value - 1)}><ChevronLeft className="h-4 w-4" />ก่อนหน้า</Button><div className="flex gap-2"><Button type="button" variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>ยกเลิก</Button>{!review && samples.length > 1 ? <Button type="button" onClick={() => setStep((value) => value + 1)}>ถัดไป<ChevronRight className="h-4 w-4" /></Button> : <Button type="button" disabled={!valid || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "กำลังบันทึก..." : "บันทึกร่าง COA"}</Button>}</div></div>
+    <div className="flex flex-wrap justify-between gap-2"><Button type="button" variant="outline" disabled={step === 0 || save.isPending} onClick={() => setStep((value) => value - 1)}><ChevronLeft className="h-4 w-4" />ก่อนหน้า</Button><div className="flex gap-2"><Button type="button" variant="outline" disabled={save.isPending} onClick={() => onOpenChange(false)}>ยกเลิก</Button>{!review && samples.length > 1 ? <Button type="button" onClick={() => setStep((value) => value + 1)}>ถัดไป<ChevronRight className="h-4 w-4" /></Button> : <Button type="button" disabled={!samples.length || save.isPending} onClick={() => save.mutate()}>{save.isPending ? "กำลังบันทึก..." : "บันทึกร่าง COA"}</Button>}</div></div>
   </DialogContent></Dialog>;
 }
