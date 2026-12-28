@@ -630,6 +630,7 @@ describe("CoaCenterPage", () => {
     fireEvent.click(retryCheck);
     fireEvent.click(dialog.getByRole("button", { name: "ลองสร้างรายการที่เหลืออีกครั้ง" }));
     await waitFor(() => expect(dialog.getAllByText("สร้างร่างแล้ว")).toHaveLength(2));
+    expect(screen.getByRole("button", { name: "สถานะ ดำเนินการแล้ว", hidden: true })).toHaveAttribute("aria-pressed", "true");
     expect(vi.mocked(api.createErpManualCoaDocument).mock.calls.map(([body]) => body.externalRequestId))
       .toEqual(["first", "later", "first"]);
     expect(api.getErpCoaAutofill).not.toHaveBeenCalledWith("unselected", expect.anything(), expect.anything(), expect.anything());

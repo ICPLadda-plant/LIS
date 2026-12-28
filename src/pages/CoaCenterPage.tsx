@@ -1077,7 +1077,7 @@ export default function CoaCenterPage() {
             onManual={(request) => { setBulkRequests([]); handleCreate(request); }}
             onSettled={() => { void invalidateCoaDocuments(); }}
             onCreated={(request, doc) => {
-              syncCoaDocument(doc);
+              handleCreated(doc);
               queryClient.setQueryData<{ items: CoaDocument[] }>(["coa", "documents"], (current) => current && ({
                 ...current, items: current.items.filter((item) => item._id !== request._id),
               }));
