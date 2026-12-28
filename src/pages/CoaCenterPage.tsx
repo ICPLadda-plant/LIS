@@ -846,12 +846,12 @@ export default function CoaCenterPage() {
   }
 
   function handleCreated(doc: CoaDocument) {
+    setCreateRequest(null);
     setCreateOpen(false);
     syncCoaDocument(doc);
     setActiveYear(documentYear(doc));
     setActiveWorkflowStage(workflowStageFor(doc) === "pendingApproval" ? "pendingApproval" : "inProgress");
     setSearch("");
-    setCreateRequest(null);
   }
 
   function handleManualRequestCreated(doc: CoaDocument) {
@@ -1706,9 +1706,9 @@ export default function CoaCenterPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-      {createRequest && (isExternalCoaRequestDocument(createRequest) || createRequest.sourceType === "erpManual")
+      {createOpen && createRequest && (isExternalCoaRequestDocument(createRequest) || createRequest.sourceType === "erpManual")
         ? <CoaManualDialog open={createOpen} onOpenChange={setCreateOpen} onSaved={handleCreated} request={createRequest} />
-        : <CoaCreateDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={handleCreated} request={createRequest} />}
+        : createOpen ? <CoaCreateDialog open={createOpen} onOpenChange={setCreateOpen} onCreated={handleCreated} request={createRequest} /> : null}
       <CoaManualRequestDialog open={manualRequestOpen} onOpenChange={setManualRequestOpen} onCreated={handleManualRequestCreated} />
     </AppLayout>
   );
