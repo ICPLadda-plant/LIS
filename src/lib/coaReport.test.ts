@@ -338,6 +338,15 @@ describe("buildCoaReportPages", () => {
     expect(page.samples[0].aiContentCriteria).toBe("-");
   });
 
+  it("uses the attached liquid COA form when the product name has no suffix but density data identifies water formulation", () => {
+    const [page] = buildCoaReportPages({
+      sampleSnapshots: [{ itemSeq: 1, commonName: "CYPERMETHRIN 25% W/V (LIVE STOCK)" }],
+      resultSnapshots: [],
+    } as CoaDocument);
+
+    expect(page.template).toBe("liquid");
+  });
+
   it.each([undefined, "", "Product SC extra", "Product ESC", "Product SC WP"])(
     "does not classify %s as a liquid formulation",
     (commonName) => {

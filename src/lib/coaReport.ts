@@ -1,6 +1,7 @@
 import type { CoaDocument, CoaResultSnapshot, CoaSampleSnapshot } from "@/types/coa.types";
 import { isAiContentTestItem, resolveAiToleranceCriteria } from "@/lib/aiToleranceCriteria";
 import { isGrWpSpCommonName } from "@/lib/coaFormulation";
+import { formulationCodeFromDensityNames } from "@/lib/productClassification";
 import { formatDate as formatDisplayDate } from "@/lib/dateTime";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
@@ -64,7 +65,9 @@ function addYears(value: string | undefined, years: number): string {
 }
 
 function isLiquidCommonName(commonName?: string): boolean {
-  return /\b(SL|EC|EW|SC|ME|ZC)$/i.test(commonName?.trim() ?? "");
+  const name = commonName?.trim() ?? "";
+  return /\b(SL|EC|EW|SC|ME|ZC)$/i.test(name)
+    || Boolean(formulationCodeFromDensityNames(name));
 }
 
 function normalizeCommonName(commonName?: string): string {
