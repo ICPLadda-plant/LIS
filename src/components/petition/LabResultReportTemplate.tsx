@@ -36,7 +36,7 @@ export const LAB_REPORT_CSS = `
 /* ระยะห่างระหว่างใบมีแค่บนจอ: ตอนพิมพ์ 6mm + สูงใบ 296mm เกิน A4 จนล้นเป็นหน้าว่างคั่นทุกใบ */
 .lr-page + .lr-page { page-break-before: always; break-before: page; }
 .lr-tbl { width: 100%; border-collapse: collapse; table-layout: fixed; }
-.lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 1.6mm 2.4mm; vertical-align: top; word-break: break-word; line-height: 1.25; }
+.lr-tbl td, .lr-tbl th { border: 0.8pt solid #000; padding: 1.2mm 1.8mm; vertical-align: top; word-break: break-word; line-height: 1.15; }
 .lr-nt { border-top: 0; }
 .lr-gap { margin-top: 1.5mm; }
 .lr-strong { font-weight: 700; }
@@ -64,12 +64,12 @@ export const LAB_REPORT_CSS = `
 .lr-foot { display: flex; justify-content: space-between; max-width: 100%; margin-top: 4mm; font-size: 9.5pt; color: #444; }
 @media screen { .lr-page { margin: 0 auto; box-shadow: 0 0 0 1px #ddd; } .lr-page + .lr-page { margin-top: 6mm; } }
 /* ponytail: ย่อตัวอักษรให้ใบปกติจบใน 1 หน้า A4 — ถ้าวิธีทดสอบยาวมากจนยังล้น ค่อยทำ auto-fit ตามความสูงจริง */
-.lr-root, .lr-root * { font-size: 13pt !important; }
-.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 11.5pt !important; }
-.lr-root .lr-header, .lr-root .lr-header * { font-size: 11pt !important; }
-.lr-root .lr-header td.lr-hd-mid { font-size: 12.5pt !important; }
+.lr-root, .lr-root * { font-size: 12pt !important; }
+.lr-root .lr-small, .lr-root .lr-small *, .lr-root .lr-note, .lr-root .lr-note * { font-size: 10pt !important; }
+.lr-root .lr-header, .lr-root .lr-header * { font-size: 10pt !important; }
+.lr-root .lr-header td.lr-hd-mid { font-size: 11.5pt !important; }
 .lr-root td.lr-title { font-size: 14pt !important; padding-top: 2.4mm; padding-bottom: 2.4mm; }
-.lr-tbl td.lr-hd-no { position: relative; vertical-align: bottom; padding-top: 8mm; }
+.lr-tbl td.lr-hd-no { position: relative; vertical-align: top; padding-top: 1.2mm; }
 .lr-hd-page { position: absolute; top: 2.4mm; right: 2.4mm; }
 /* ขนาดรูปตรงตามแม่แบบ Excel: 2004060 x 1234440 EMU = 55.67 x 34.29 mm, ตัดขอบบน 4.546% */
 .lr-accr { width: 55.67mm; height: 34.29mm; overflow: hidden; margin-left: auto; }
