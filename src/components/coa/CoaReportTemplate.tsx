@@ -119,8 +119,8 @@ function SelectedCoaRows({ sample, hideDensity = false }: { sample: CoaReportSam
       <tr key={`${row.testItem}-${index}`}><td colSpan={2}>{row.testItem}</td><td>{dayMonthYear(result)}</td></tr>
     ) : (
       <tr key={`${row.testItem}-${index}`}>
-        <td>{row.testItem}</td>
-        <td>{row.criteria === "-" ? "" : row.criteria}</td>
+        <td colSpan={/density/i.test(row.testItem || "") ? 2 : undefined}>{row.testItem}</td>
+        {!/density/i.test(row.testItem || "") && <td>{row.criteria === "-" ? "" : row.criteria}</td>}
         <td className={isAiContentTestItem(row.testItem) ? "coa-ai-result" : undefined}>{isAiContentTestItem(row.testItem) ? <AiResultValue><PrintMediaValue value={row.result}>{result}</PrintMediaValue></AiResultValue> : <PrintMediaValue value={row.result}>{result}</PrintMediaValue>}</td>
       </tr>
     );
