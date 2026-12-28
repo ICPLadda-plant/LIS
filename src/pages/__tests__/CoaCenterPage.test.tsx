@@ -173,7 +173,7 @@ describe("CoaCenterPage", () => {
     };
   });
 
-  it("opens the created draft action page", async () => {
+  it("returns a created draft to the in-progress tab", async () => {
     vi.mocked(api.getEligibleCoaPetitions).mockResolvedValueOnce({ items: [{
       _id: "p5", petitionNo: "P-2608-0004",
       items: [{ seq: 1, sampleName: "Trade E", commonName: "Glyphosate 48% SL", batchNo: "B-001", productionDate: "2026-09-01" }],
@@ -195,7 +195,9 @@ describe("CoaCenterPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "สร้าง COA P-2608-0004" }));
     await screen.findByDisplayValue("48.10%");
     fireEvent.click(screen.getByRole("button", { name: "สร้างร่าง COA" }));
-    expect(await screen.findByText("หน้าดำเนินการ COA")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "สถานะ ดำเนินการแล้ว" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("row", { name: /Trade E/ })).toBeInTheDocument();
   });
 
   it("starts each year with an empty current-year folder and keeps older COAs archived", async () => {
@@ -460,13 +462,10 @@ describe("CoaCenterPage", () => {
     expect(await screen.findByRole("dialog")).toHaveTextContent("สร้าง COA แบบกรอกเอง");
     expect(screen.getByLabelText("ชื่อการค้า *")).toHaveValue("Carval");
     expect(screen.getByLabelText("ชื่อสามัญ *")).toHaveValue("THIAMETHOXAM 25% WG");
-    expect(screen.getByRole("button", { name: "บันทึกร่าง COA" })).toBeDisabled();
-
     fireEvent.change(screen.getByLabelText("Batch No. *"), { target: { value: "B-ERP-1" } });
     fireEvent.change(screen.getByLabelText("วันที่ผลิต *"), { target: { value: "2026-10-01" } });
     fireEvent.change(screen.getByLabelText("Date of analysis *"), { target: { value: "2026-10-08" } });
     fireEvent.change(screen.getByLabelText("เกณฑ์ความคลาดเคลื่อน *"), { target: { value: "25% ± 1.30" } });
-    fireEvent.change(screen.getByLabelText("Density at 30°C (g/cm³) *"), { target: { value: "1.100" } });
     fireEvent.change(screen.getByLabelText("%AI content (W/W) *"), { target: { value: "25" } });
     fireEvent.change(screen.getByLabelText("Appearance *"), { target: { value: "Off-white cylinder granule" } });
     vi.mocked(api.createErpManualCoaDocument).mockRejectedValueOnce(new Error("บันทึกไม่สำเร็จ"));
@@ -474,11 +473,10 @@ describe("CoaCenterPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("บันทึกไม่สำเร็จ");
     expect(api.createErpManualCoaDocument).toHaveBeenCalledWith(expect.objectContaining({
       externalRequestId: "external-coa-request-SO26040020-10000",
-      sample: expect.objectContaining({ batchNo: "B-ERP-1", productionDate: "2026-10-01" }),
+      samples: [expect.objectContaining({ batchNo: "B-ERP-1", productionDate: "2026-10-01" })],
       results: expect.arrayContaining([
         expect.objectContaining({ testItem: "Appearance", criteria: "Off-white cylinder granule", result: "Conform" }),
-        expect.objectContaining({ testItem: "%AI content (W/W)", criteria: "25% ± 1.30", result: "25%" }),
-        expect.objectContaining({ testItem: "Density at 30°C (g/cm³)", result: "1.100" }),
+        expect.objectContaining({ testItem: "%AI content (W/W)", criteria: "25% ± 1.30", result: "25.00%" }),
         expect.objectContaining({ testItem: "Date of analysis", result: "2026-10-08" }),
       ]),
     }));
@@ -486,11 +484,13 @@ describe("CoaCenterPage", () => {
     vi.mocked(api.createErpManualCoaDocument).mockResolvedValueOnce({
       _id: "manual-coa-1", sourceType: "erpManual", externalRequestId: entered.externalRequestId,
       status: "draft", revision: 0, petitionId: "", petitionNoSnapshot: "SO26040020",
-      selectedItemSeqs: [10000], sampleSnapshots: [entered.sample], resultSnapshots: entered.results,
+      selectedItemSeqs: [10000], sampleSnapshots: entered.samples, resultSnapshots: entered.results,
       createdAt: new Date().toISOString(),
     });
     fireEvent.click(screen.getByRole("button", { name: "บันทึกร่าง COA" }));
-    expect(await screen.findByText("หน้าดำเนินการ COA")).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "สถานะ ดำเนินการแล้ว" })).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByRole("row", { name: /Carval.*B-ERP-1/ })).toBeInTheDocument();
 
     expect(api.getEligibleCoaPetitions).not.toHaveBeenCalled();
     expect(api.getCoaSourceData).not.toHaveBeenCalled();

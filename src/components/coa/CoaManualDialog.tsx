@@ -94,7 +94,7 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
       const body = { externalRequestId: request.externalRequestId || request._id, samples, results, remark, _user: { name: user?.name, email: user?.email, role: user?.role, activeRole: user?.role } };
       return editing ? api.updateCoaDocument(request._id, body) : api.createErpManualCoaDocument(body);
     },
-    onSuccess: (doc) => { onSaved(doc); onOpenChange(false); },
+    onSuccess: (doc) => { onOpenChange(false); onSaved(doc); },
   });
 
   useEffect(() => {

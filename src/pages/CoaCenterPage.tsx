@@ -847,14 +847,10 @@ export default function CoaCenterPage() {
 
   function handleCreated(doc: CoaDocument) {
     syncCoaDocument(doc);
-    if (workflowStageFor(doc) === "pendingApproval") {
-      setActiveYear(documentYear(doc));
-      setActiveWorkflowStage("pendingApproval");
-      setSearch("");
-      setCreateRequest(null);
-      return;
-    }
-    navigate(`/coa/${doc._id}`);
+    setActiveYear(documentYear(doc));
+    setActiveWorkflowStage(workflowStageFor(doc) === "pendingApproval" ? "pendingApproval" : "inProgress");
+    setSearch("");
+    setCreateRequest(null);
   }
 
   function handleManualRequestCreated(doc: CoaDocument) {
