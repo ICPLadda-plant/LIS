@@ -28,14 +28,14 @@ export const COA_REPORT_CSS = `
 .coa-sign { margin-top: 14mm; text-align: center; }
 .coa-line { display: inline-block; min-width: 62mm; border-bottom: 0.8pt dotted #000; }
 .coa-signature-image { display: block; max-width: 62mm; height: 18mm; margin: 0 auto -2mm; object-fit: contain; }
-.coa-special-page { padding: 42mm 22mm 40mm; }
+.coa-special-page { padding: 12mm 22mm 10mm; }
 .coa-special-title { margin-top: 0; text-align: center; font-size: 14pt; font-weight: 700; letter-spacing: 0; }
 .coa-special-meta { margin-top: 7mm; text-align: right; line-height: 1.7; }
-.coa-special-fields { margin-top: 7mm; line-height: 2.25; }
+.coa-special-fields { margin-top: 5mm; line-height: 1.55; }
 .coa-special-label { font-weight: 700; }
-.coa-special-table { margin-top: 8mm; }
+.coa-special-table { margin-top: 5mm; }
 .coa-special-table th, .coa-special-table td { text-align: center; vertical-align: middle; }
-.coa-special-sign { margin-top: 28mm; margin-left: auto; width: 78mm; text-align: center; line-height: 1.55; }
+.coa-special-sign { margin-top: 10mm; margin-left: auto; width: 78mm; text-align: center; line-height: 1.35; }
 .coa-liquid-page, .coa-liquid-page * { font-size: 18pt; }
 .coa-liquid-page .coa-special-title { font-size: 20pt; }
 .coa-liquid-page .coa-special-label { font-weight: 400; }
