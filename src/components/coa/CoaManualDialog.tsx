@@ -124,10 +124,17 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
       };
       return { ...merged, productionDate: productionDateForSample(merged) };
     }));
-    setForms((current) => Object.fromEntries([
-      ...Object.entries(current),
-      ...pending.map((data) => [data.sample.itemSeq, formFromRows(data.results, data.sample.commonName)]),
-    ]));
+    setForms((current) => {
+      const next = { ...current };
+      pending.forEach((data) => {
+        const incoming = formFromRows(data.results, data.sample.commonName);
+        const existing = current[data.sample.itemSeq] || emptyResultForm();
+        next[data.sample.itemSeq] = Object.fromEntries(
+          Object.entries(incoming).map(([key, value]) => [key, existing[key as keyof ResultForm] || value]),
+        ) as ResultForm;
+      });
+      return next;
+    });
   }, [autofills.data, editing]);
 
   useEffect(() => {

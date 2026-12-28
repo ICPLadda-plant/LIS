@@ -48,6 +48,42 @@ describe("CoaManualDialog", () => {
     vi.clearAllMocks();
   });
 
+  it("ค้นหาผลอัตโนมัติหลังมี Batch และไม่ให้ ERP ที่มาช้าล้างผล", async () => {
+    let resolveAutofill: ((value: Awaited<ReturnType<typeof api.getErpCoaAutofill>>) => void) | undefined;
+    vi.mocked(api.getErpCoaAutofill).mockReturnValue(new Promise((resolve) => { resolveAutofill = resolve; }));
+    vi.mocked(api.getCoaLabAiByBatch).mockResolvedValueOnce({
+      batchNo: "B-AUTO", commonName: "PRODUCT 10% GR",
+      ai: { itemSeq: 1, testItem: "%AI content (W/W)", result: "10.20%", criteria: "10% ± 0.50" },
+      results: [
+        { itemSeq: 1, testItem: "Appearance", result: "Conform", criteria: "White granule" },
+        { itemSeq: 1, testItem: "%AI content (W/W)", result: "10.20%", criteria: "10% ± 0.50" },
+        { itemSeq: 1, testItem: "Date of analysis", result: "2026-12-22", criteria: "-" },
+      ],
+      analysisDate: "2026-12-22", match: { petitionId: "p1", petitionNo: "P1", itemSeq: 1, batchNo: "B-AUTO", matchKind: "exact" },
+    });
+    const request = {
+      _id: "request-auto", externalRequestId: "request-auto", revision: 0, status: "requested",
+      petitionId: "", petitionNoSnapshot: "SO-AUTO", selectedItemSeqs: [1], resultSnapshots: [],
+      sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade", commonName: "PRODUCT 10% GR", batchNo: "B-AUTO" }],
+    } as CoaDocument;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
+    render(<QueryClientProvider client={client}><CoaManualDialog open onOpenChange={vi.fn()} request={request} onSaved={vi.fn()} /></QueryClientProvider>);
+
+    await waitFor(() => expect(api.getCoaLabAiByBatch).toHaveBeenCalledWith({ batchNo: "B-AUTO", commonName: "PRODUCT 10% GR", sampleName: "Trade" }));
+    expect(await screen.findByLabelText("%AI content (W/W) *")).toHaveValue("10.20%");
+    expect(screen.getByLabelText("Appearance *")).toHaveValue("White granule");
+
+    resolveAutofill?.({
+      externalRequestId: request._id, source: {}, sample: request.sampleSnapshots[0], results: [], match: null,
+      candidates: [], stockCandidates: [], mfCandidates: [], form: { template: "grWpSp", aiCriteria: "", needsDensity: false },
+      warnings: [], dataSources: { erp: true, stock: false, mf: false, lab: false, density: false },
+    });
+
+    await waitFor(() => expect(screen.getByLabelText("%AI content (W/W) *")).toHaveValue("10.20%"));
+    expect(screen.getByLabelText("Appearance *")).toHaveValue("White granule");
+  });
+
   it("เพิ่มช่อง Batch ได้เมื่อคำขอมีหลาย Batch แต่ ERP ส่งมาไม่ครบ", async () => {
     const request = {
       _id: "request-add-batch", sourceType: "erp", externalRequestId: "request-add-batch", revision: 0, status: "requested",
