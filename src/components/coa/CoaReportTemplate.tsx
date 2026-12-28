@@ -90,6 +90,19 @@ function ApprovalSignature({ page, fallbackUrl }: { page: CoaReportPage; fallbac
     : null;
 }
 
+function liquidBatchText(samples: CoaReportSample[]) {
+  return samples.map((sample) => sample.batchLabel || sample.batchNo).filter(Boolean).join("\n");
+}
+
+function liquidDensityText(samples: CoaReportSample[]) {
+  const entries = samples
+    .map((sample) => ({ batch: sample.batchNo || sample.batchLabel, density: sample.densityResult }))
+    .filter((entry) => entry.batch && entry.density && entry.density !== "-");
+  if (!entries.length) return "";
+  if (new Set(entries.map((entry) => entry.density)).size <= 1) return entries[0].density;
+  return entries.map((entry) => entry.batch + " = " + entry.density).join("\n");
+}
+
 function AiResultValue({ children }: { children: ReactNode }) {
   const patternId = useId().replace(/:/g, "");
   return <>
@@ -199,6 +212,8 @@ function SpecialCoaPage({ page, index }: { page: CoaReportPage; index: number })
 
 function LiquidCoaPage({ page, index }: { page: CoaReportPage; index: number }) {
   const sample = page.samples[0];
+  const batchText = liquidBatchText(page.samples);
+  const densityText = liquidDensityText(page.samples);
   const appearance = sample?.rows.find((row) => /^appearance$/i.test(row.testItem?.trim() ?? ""));
 
   return (
@@ -234,7 +249,7 @@ function LiquidCoaPage({ page, index }: { page: CoaReportPage; index: number }) 
           </tr>
           <tr>
             <td colSpan={2}>BATCH NO.</td>
-            <td style={{ whiteSpace: "pre-line" }}>{sample?.batchLabel === "-" ? "" : sample?.batchLabel}</td>
+            <td style={{ whiteSpace: "pre-line" }}>{batchText}</td>
           </tr>
           <tr>
             <td>%AI content (W/V)</td>
@@ -243,7 +258,7 @@ function LiquidCoaPage({ page, index }: { page: CoaReportPage; index: number }) 
           </tr>
           <tr>
             <td colSpan={2}>Density at 30°C (g/cm³)</td>
-            <td>{sample?.densityResult === "-" ? "" : sample?.densityResult}</td>
+            <td style={{ whiteSpace: "pre-line" }}>{densityText}</td>
           </tr>
           <tr>
             <td colSpan={2}>Date of analysis</td>
