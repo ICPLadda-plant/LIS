@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@/lib/api";
 import CoaCenterPage from "../CoaCenterPage";
@@ -152,7 +152,10 @@ function renderPage(initialEntry = "/coa") {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[initialEntry]}>
-        <CoaCenterPage />
+        <Routes>
+          <Route path="/coa" element={<CoaCenterPage />} />
+          <Route path="/coa/:id" element={<div>หน้าดำเนินการ COA</div>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -170,7 +173,7 @@ describe("CoaCenterPage", () => {
     };
   });
 
-  it("returns a created draft to the in-progress tab and clears the request search", async () => {
+  it("opens the created draft action page", async () => {
     vi.mocked(api.getEligibleCoaPetitions).mockResolvedValueOnce({ items: [{
       _id: "p5", petitionNo: "P-2608-0004",
       items: [{ seq: 1, sampleName: "Trade E", commonName: "Glyphosate 48% SL", batchNo: "B-001", productionDate: "2026-09-01" }],
@@ -192,10 +195,7 @@ describe("CoaCenterPage", () => {
     fireEvent.click(await screen.findByRole("button", { name: "สร้าง COA P-2608-0004" }));
     await screen.findByDisplayValue("48.10%");
     fireEvent.click(screen.getByRole("button", { name: "สร้างร่าง COA" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "สถานะ ดำเนินการแล้ว" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByPlaceholderText("ค้นหา COA / คำร้อง")).toHaveValue("");
-    expect(screen.getByRole("row", { name: /Trade E/ })).toBeInTheDocument();
+    expect(await screen.findByText("หน้าดำเนินการ COA")).toBeInTheDocument();
   });
 
   it.each(["coaNo", "petitionNoSnapshot", "lotNo", "batchNo"])("ranks %s before names within the selected date scope", async (field) => {
@@ -470,9 +470,7 @@ describe("CoaCenterPage", () => {
       createdAt: new Date().toISOString(),
     });
     fireEvent.click(screen.getByRole("button", { name: "บันทึกร่าง COA" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "สถานะ ดำเนินการแล้ว" })).toHaveAttribute("aria-pressed", "true");
-    expect(await screen.findByRole("row", { name: /Carval.*B-ERP-1/ })).toBeInTheDocument();
+    expect(await screen.findByText("หน้าดำเนินการ COA")).toBeInTheDocument();
 
     expect(api.getEligibleCoaPetitions).not.toHaveBeenCalled();
     expect(api.getCoaSourceData).not.toHaveBeenCalled();
