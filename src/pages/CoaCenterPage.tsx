@@ -962,7 +962,11 @@ export default function CoaCenterPage() {
 
   const items = useMemo(() => {
     const documents = data?.items ?? [];
-    return demoCoa ? [demoCoa, ...documents.filter((doc) => doc._id !== demoCoa._id)] : documents;
+    const linkedRequestIds = new Set(documents
+      .filter((doc) => doc.status !== "requested" && doc.externalRequestId)
+      .map((doc) => doc.externalRequestId));
+    const visibleDocuments = documents.filter((doc) => !isExternalCoaRequestDocument(doc) || !linkedRequestIds.has(doc._id));
+    return demoCoa ? [demoCoa, ...visibleDocuments.filter((doc) => doc._id !== demoCoa._id)] : visibleDocuments;
   }, [data, demoCoa]);
   const previewPages = useMemo(() => (previewDoc ? buildCoaReportPages(previewDoc) : []), [previewDoc]);
   const previewCanReview = Boolean(previewDoc && isCoaPendingApproval(previewDoc) && canReviewCoa(user, previewDoc));
