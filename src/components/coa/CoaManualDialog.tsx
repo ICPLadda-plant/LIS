@@ -185,6 +185,7 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
         <div role="alert" className="space-y-1 rounded-lg border border-yellow-500 bg-muted p-3 text-sm text-foreground">
           <p className="font-semibold">ข้อมูลที่ต้องตรวจสอบก่อนบันทึก</p>
           {autofillWarnings.map((warning) => <p key={warning}>• {warning}</p>)}
+          <p className="text-muted-foreground">คำเตือนนี้ไม่ขัดขวางการบันทึกร่าง</p>
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">{([[

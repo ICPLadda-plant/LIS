@@ -846,6 +846,7 @@ export default function CoaCenterPage() {
   }
 
   function handleCreated(doc: CoaDocument) {
+    setCreateOpen(false);
     syncCoaDocument(doc);
     setActiveYear(documentYear(doc));
     setActiveWorkflowStage(workflowStageFor(doc) === "pendingApproval" ? "pendingApproval" : "inProgress");
