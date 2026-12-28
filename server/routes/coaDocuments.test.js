@@ -1151,6 +1151,15 @@ test('externalCoaRowsToDocuments groups different Batch lines for the same custo
   assert.deepEqual(docs[0].sampleSnapshots.map((sample) => sample.batchNo), ['026', '029']);
 });
 
+test('externalCoaRowsToDocuments keeps every line of an SO when one line requests COA', () => {
+  const docs = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-COMPLETE', Line: 10000, ItemNo: 'FPH-A', TradeName: 'A', BatchNo: 'A-1', ShipmentDate: '2026-12-20', remark: 'COA' },
+    { SaleOrderNo: 'SO-COMPLETE', Line: 20000, ItemNo: 'FC-B', TradeName: 'B', BatchNo: 'B-1', ShipmentDate: '2026-12-20', remark: '' },
+  ]);
+
+  assert.deepEqual(docs.flatMap((doc) => doc.selectedItemSeqs), [10000, 20000]);
+});
+
 test('externalCoaRowsToDocuments separates trade names and groups only the same trade name and date', () => {
   const docs = router.externalCoaRowsToDocuments([
     { SaleOrderNo: 'SO-TRADE', Line: 10000, TradeName: 'อะเคสซี่', ShipmentDate: '2026-12-15', remark: 'COA' },

@@ -640,8 +640,28 @@ function externalCoaRowToDocument(row) {
 }
 
 function externalCoaRowsToDocuments(payload) {
+  const externalRows = normalizeExternalPayload(payload);
+  const requestedLinesBySaleOrder = new Map();
+  externalRows
+    .filter(isExternalCoaRequest)
+    .forEach((row) => {
+      const saleOrderNo = firstExternalValue(row, ['SaleOrderNo']).toUpperCase();
+      if (!saleOrderNo) return;
+      const lines = requestedLinesBySaleOrder.get(saleOrderNo) || new Set();
+      lines.add(firstExternalValue(row, ['Line']));
+      requestedLinesBySaleOrder.set(saleOrderNo, lines);
+    });
   const latestById = new Map();
-  normalizeExternalPayload(payload).forEach((row, index) => {
+  externalRows
+    // ERP may mark only one line of a repeated SO with "COA". Once that SO is
+    // a COA request, retain every line so the operator does not re-enter it.
+    .filter((row) => {
+      if (isExternalCoaRequest(row)) return true;
+      const saleOrderNo = firstExternalValue(row, ['SaleOrderNo']).toUpperCase();
+      const requestedLines = requestedLinesBySaleOrder.get(saleOrderNo);
+      return Boolean(requestedLines) && !requestedLines.has(firstExternalValue(row, ['Line']));
+    })
+    .forEach((row, index) => {
     const id = [
       externalCoaRequestId(row),
       firstExternalValue(row, ['TradeName']).toLowerCase(),
@@ -656,7 +676,6 @@ function externalCoaRowsToDocuments(payload) {
   });
   let documents = [...latestById.values()]
     .map(({ row }) => row)
-    .filter(isExternalCoaRequest)
     .map(externalCoaRowToDocument);
   const duplicateIds = new Set(documents
     .filter((doc, index, rows) => rows.findIndex((row) => row._id === doc._id) !== index)
