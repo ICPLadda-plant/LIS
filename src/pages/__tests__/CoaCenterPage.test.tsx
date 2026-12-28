@@ -198,6 +198,26 @@ describe("CoaCenterPage", () => {
     expect(await screen.findByText("หน้าดำเนินการ COA")).toBeInTheDocument();
   });
 
+  it("starts each year with an empty current-year folder and keeps older COAs archived", async () => {
+    const currentYear = new Date().getFullYear();
+    const previousYear = currentYear - 1;
+    vi.mocked(api.getCoaDocuments).mockResolvedValueOnce({ items: [{
+      _id: "old-coa", coaNo: "OLD-001", coaYear: previousYear, revision: 0, status: "approved",
+      petitionId: "old-petition", petitionNoSnapshot: "P-OLD", selectedItemSeqs: [1],
+      sampleSnapshots: [{ itemSeq: 1, sampleName: "สินค้าเก่า" }], resultSnapshots: [],
+      createdAt: `${previousYear}-12-31T10:00:00.000Z`,
+    }] });
+
+    renderPage();
+
+    expect(await screen.findByRole("button", { name: `แฟ้มปี ${currentYear}` })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("ยังไม่มีเอกสาร COA")).toBeInTheDocument();
+    expect(screen.queryByText("OLD-001")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: `แฟ้มปี ${previousYear}` }));
+    expect(await screen.findByText("OLD-001")).toBeInTheDocument();
+  });
+
   it.each(["coaNo", "petitionNoSnapshot", "lotNo", "batchNo"])("ranks %s before names within the selected date scope", async (field) => {
     const makeDocument = (id: string, code: string): CoaDocument => ({
       _id: id, coaNo: id, petitionId: id, petitionNoSnapshot: id,

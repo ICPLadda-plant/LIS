@@ -969,10 +969,11 @@ export default function CoaCenterPage() {
   }, [data, demoCoa]);
   const previewPages = useMemo(() => (previewDoc ? buildCoaReportPages(previewDoc) : []), [previewDoc]);
   const previewCanReview = Boolean(previewDoc && isCoaPendingApproval(previewDoc) && canReviewCoa(user, previewDoc));
+  const currentYear = new Date().getFullYear();
   const years = useMemo(() => {
-    return Array.from(new Set(items.map(documentYear))).sort((a, b) => b - a);
-  }, [items]);
-  const selectedYear = activeYear && years.includes(activeYear) ? activeYear : years[0] ?? new Date().getFullYear();
+    return Array.from(new Set([currentYear, ...items.map(documentYear)])).sort((a, b) => b - a);
+  }, [currentYear, items]);
+  const selectedYear = activeYear && years.includes(activeYear) ? activeYear : currentYear;
   const yearItems = useMemo(() => items
     .filter((doc) => documentYear(doc) === selectedYear)
     .sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()), [items, selectedYear]);
@@ -1161,7 +1162,7 @@ export default function CoaCenterPage() {
                   <button
                     key={year}
                     type="button"
-                    aria-label={`ปี ${year}`}
+                    aria-label={`แฟ้มปี ${year}`}
                     aria-pressed={selected}
                     className={`inline-flex min-h-9 items-center gap-2 rounded-md px-3 text-sm font-semibold transition-colors ${
                       selected
@@ -1170,7 +1171,7 @@ export default function CoaCenterPage() {
                     }`}
                     onClick={() => setActiveYear(year)}
                   >
-                    {year}
+                    แฟ้ม {year}
                     <span className={`rounded-full px-2 py-0.5 text-xs ${selected ? "bg-primary-600 text-white" : "bg-card text-primary-600"}`}>
                       {items.filter((doc) => documentYear(doc) === year).length}
                     </span>
