@@ -35,7 +35,7 @@ describe("CoaReportTemplate", () => {
   it("shows a selected Appearance result before the batch number", () => {
     const pages = buildCoaReportPages({
       coaNo: "00012026",
-      sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade A", commonName: "GLYPHOSATE 48% SL", batchNo: "20260430" }],
+      sampleSnapshots: [{ itemSeq: 1, sampleName: "Trade A", commonName: "GLYPHOSATE 48% SL GR", batchNo: "20260430" }],
       resultSnapshots: [{ itemSeq: 1, testItem: "Appearance", criteria: "Clear liquid", result: "Conform" }],
       formSelections: [{ itemSeq: 1, resultKeys: ["appearance"] }],
     } as Parameters<typeof buildCoaReportPages>[0]);

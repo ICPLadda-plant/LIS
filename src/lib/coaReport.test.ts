@@ -100,7 +100,7 @@ describe("buildCoaReportPages", () => {
       resultSnapshots: [{ itemSeq: 10000, testItem: "Appearance", criteria: "Amber liquid", result: "Conform" }],
     } as CoaDocument;
     const [page] = buildCoaReportPages(doc);
-    expect(page.template).toBe("liquid");
+    expect(page.template).toBe("labTestReport");
     expect(page.samples[0].selectedResultsOnly).toBe(true);
     expect(page.samples[0].rows).toEqual(doc.resultSnapshots);
   });
@@ -286,7 +286,7 @@ describe("buildCoaReportPages", () => {
     `Glyphosate 48%${formulation}`,
     `  Glyphosate 48%  ${formulation.toLowerCase()}  `,
   ]))(
-    "uses the liquid COA form data for %s",
+    "uses the lab result form for liquid formulations ending with %s",
     (commonName) => {
       const doc = {
         _id: "c-liquid",
@@ -315,8 +315,8 @@ describe("buildCoaReportPages", () => {
 
       const pages = buildCoaReportPages(doc);
 
-      expect(pages[0].template).toBe("liquid");
-      expect(pages[0].issueDate).toBe("August 20, 2026");
+      expect(pages[0].template).toBe("labTestReport");
+      expect(pages[0].issueDate).toBe("20/08/2026");
       expect(pages[0].samples[0].product).toBe(`Trade Liquid (${commonName.trim()})`);
       expect(pages[0].samples[0].aiContentResult).toBe("48.2%");
       expect(pages[0].samples[0].aiContentCriteria).toBe("48% ± 2.40");
@@ -333,7 +333,7 @@ describe("buildCoaReportPages", () => {
 
     const [page] = buildCoaReportPages(doc);
 
-    expect(page.template).toBe("liquid");
+    expect(page.template).toBe("labTestReport");
     expect(page.issueDate).toBe("-");
     expect(page.samples[0].aiContentCriteria).toBe("-");
   });
@@ -343,7 +343,7 @@ describe("buildCoaReportPages", () => {
     (commonName) => {
       const doc = { sampleSnapshots: [{ itemSeq: 1, commonName }] } as CoaDocument;
 
-      expect(buildCoaReportPages(doc)[0].template).not.toBe("liquid");
+      expect(buildCoaReportPages(doc)[0].template).not.toBe("labTestReport");
     },
   );
 
@@ -365,7 +365,7 @@ describe("buildCoaReportPages", () => {
 
     const pages = buildCoaReportPages(doc);
 
-    expect(pages.map((page) => page.template)).toEqual(["standard", "liquid", "liquid", "grWpSp"]);
+    expect(pages.map((page) => page.template)).toEqual(["standard", "labTestReport", "labTestReport", "grWpSp"]);
     expect(pages.map((page) => page.samples.map((sample) => sample.itemSeq))).toEqual([[1], [2], [3], [4]]);
     expect(pages.map((page) => page.samples[0].rows[0].result)).toEqual(["7", "48.2%", "10.1%", "2.1%"]);
     expect(pages[1].samples[0].batchLabel).toBe("B-SC");
@@ -456,7 +456,7 @@ describe("buildCoaReportPages", () => {
     },
   );
 
-  it.each(["CYPERMETHRIN TECH", "Cypermethrin 92% Technical", "FIPRONIL 50% SC", "FIPRONIL 0.3% GR", "FIPRONIL 5% EC", "Permethrin TECH"])(
+  it.each(["CYPERMETHRIN TECH", "Cypermethrin 92% Technical", "FIPRONIL 50%", "FIPRONIL 0.3% GR", "Permethrin TECH"])(
     "keeps %s off the lab test report form",
     (commonName) => {
       expect(isLabTestReportCommonName(commonName)).toBe(false);
