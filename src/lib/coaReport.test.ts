@@ -347,6 +347,15 @@ describe("buildCoaReportPages", () => {
     expect(page.template).toBe("liquid");
   });
 
+  it("uses the attached liquid COA form for names ending with W/V", () => {
+    const [page] = buildCoaReportPages({
+      sampleSnapshots: [{ itemSeq: 1, commonName: "CYPERMETHRIN 25% W/V" }],
+      resultSnapshots: [],
+    } as CoaDocument);
+
+    expect(page.template).toBe("liquid");
+  });
+
   it.each([undefined, "", "Product SC extra", "Product ESC", "Product SC WP"])(
     "does not classify %s as a liquid formulation",
     (commonName) => {

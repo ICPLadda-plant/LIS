@@ -66,7 +66,7 @@ function addYears(value: string | undefined, years: number): string {
 
 function isLiquidCommonName(commonName?: string): boolean {
   const name = commonName?.trim() ?? "";
-  return /\b(SL|EC|EW|SC|ME|ZC)$/i.test(name)
+  return /\b(SL|EC|EW|ME|SC|ZC|W\/V)$/i.test(name)
     || Boolean(formulationCodeFromDensityNames(name));
 }
 
