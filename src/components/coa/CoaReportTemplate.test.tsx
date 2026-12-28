@@ -242,7 +242,7 @@ describe("CoaReportTemplate", () => {
     expect(screen.getByText("%AI content (W/V)")).toBeInTheDocument();
     expect(screen.getByText("48% ± 2.40")).toBeInTheDocument();
     expect(screen.getByText("Density at 30°C (g/cm³)")).toBeInTheDocument();
-    expect(screen.getByText("LOT-888 / B-888")).toBeInTheDocument();
+    expect(screen.getByText("888")).toBeInTheDocument();
     expect(screen.getByText("1.120")).toBeInTheDocument();
     expect(screen.getByText("Date of analysis")).toHaveAttribute("colspan", "2");
     expect(screen.getByText("Date of analysis").nextElementSibling).toHaveTextContent("20/08/2026");

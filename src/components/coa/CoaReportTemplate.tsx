@@ -90,13 +90,18 @@ function ApprovalSignature({ page, fallbackUrl }: { page: CoaReportPage; fallbac
     : null;
 }
 
+function liquidBatchNumber(sample: CoaReportSample) {
+  const value = sample.batchNo || sample.batchLabel || "";
+  return value.match(/(\d+)\s*$/)?.[1] || value;
+}
+
 function liquidBatchText(samples: CoaReportSample[]) {
-  return samples.map((sample) => sample.batchLabel || sample.batchNo).filter(Boolean).join("\n");
+  return samples.map(liquidBatchNumber).filter(Boolean).join("\n");
 }
 
 function liquidDensityText(samples: CoaReportSample[]) {
   const entries = samples
-    .map((sample) => ({ batch: sample.batchNo || sample.batchLabel, density: sample.densityResult }))
+    .map((sample) => ({ batch: liquidBatchNumber(sample), density: sample.densityResult }))
     .filter((entry) => entry.batch && entry.density && entry.density !== "-");
   if (!entries.length) return "";
   if (new Set(entries.map((entry) => entry.density)).size <= 1) return entries[0].density;
