@@ -75,10 +75,10 @@ function isBromadiolone0005CommonName(commonName?: string): boolean {
   return /^BROMADIOLONE\s+0\.005%(?:\s|$)/.test(normalizeCommonName(commonName));
 }
 
-/** ใช้แบบฟอร์มผลแล็บกับยาน้ำที่ลงท้าย SL/EC/EW/ME/SC/ZC รวมถึง Cyper… และ FIPRONIL 5% SC */
+/** แบบฟอร์มผลแล็บเก่าสำหรับรายการที่ไม่มีรหัสสูตรยาน้ำ */
 export function isLabTestReportCommonName(commonName?: string): boolean {
   const name = normalizeCommonName(commonName);
-  if (isLiquidCommonName(name)) return true;
+  if (isLiquidCommonName(name)) return false;
   if (/CYPER/.test(name) && !/\bTECH/.test(name)) return true;
   return /^FIPRONIL\s*5\s*%.*\bSC$/.test(name);
 }
