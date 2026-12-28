@@ -188,7 +188,7 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
         </div>
       )}
       <div className="grid gap-3 sm:grid-cols-2">{([[
-        "sampleName", "ชื่อการค้า *", "text"], ["commonName", "ชื่อสามัญ *", "text"], ["batchNo", "Batch No. *", "text"], ["productionDate", "วันที่ผลิต *", "date"], ["lotNo", "Lot No.", "text"], ["manufacturer", "ผู้ผลิต", "text"],
+        "sampleName", "ชื่อการค้า *", "text"], ["commonName", "ชื่อสามัญ *", "text"], ["batchNo", "Batch No. *", "text"], ["productionDate", "วันที่ผลิต *", "date"],
       ] as Array<[keyof CoaSampleSnapshot, string, string]>).map(([key, label, type]) => <div key={key} className="space-y-1"><Label htmlFor={`manual-${active.itemSeq}-${key}`}>{label}</Label><Input id={`manual-${active.itemSeq}-${key}`} type={type} value={String(active[key] || "")} onChange={(event) => updateSample(key, event.target.value)} /></div>)}</div>
       <div className="space-y-3"><h2 className="text-base font-semibold text-foreground">ผลทดสอบ</h2><p className="text-sm text-muted-foreground">ระบบค้นหา Batch ตรงก่อน แล้วใช้ Batch ก่อนหน้าหรือใกล้ที่สุดเมื่อไม่พบผล</p>
         <div className="grid gap-3 sm:grid-cols-2">{fields(active.commonName).map(([key, label, type]) => <div key={key} className="space-y-1"><Label htmlFor={`manual-result-${active.itemSeq}-${key}`}>{label} *</Label><Input id={`manual-result-${active.itemSeq}-${key}`} type={type} value={form[key]} onChange={(event) => updateForm(key, event.target.value)} onBlur={() => key === "aiResult" && updateForm(key, formatCoaAiResult(form[key]))} /></div>)}</div>

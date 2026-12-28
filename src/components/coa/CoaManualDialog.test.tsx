@@ -39,6 +39,8 @@ describe("CoaManualDialog", () => {
     render(<QueryClientProvider client={client}><CoaManualDialog open onOpenChange={vi.fn()} request={linkedRequest} onSaved={vi.fn()} /></QueryClientProvider>);
 
     expect(await screen.findByDisplayValue("Trade ERP")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Lot No.")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("ผู้ผลิต")).not.toBeInTheDocument();
     expect(screen.getByDisplayValue("B-SO")).toBeInTheDocument();
     expect(screen.getByDisplayValue("2026-12-14")).toBeInTheDocument();
     expect(screen.queryByDisplayValue("B-GUESSED")).not.toBeInTheDocument();
