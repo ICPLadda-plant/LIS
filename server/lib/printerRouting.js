@@ -112,6 +112,7 @@ function normalizePrinterAssignmentsInput(input, kind) {
     }
 
     normalized.push({
+      userEmail: String(assignment?.userEmail || '').trim().toLowerCase(),
       department: normalizeDepartment(assignment?.department),
       docTypes,
       paperSize,
@@ -121,33 +122,39 @@ function normalizePrinterAssignmentsInput(input, kind) {
   return { assignments: normalized };
 }
 
-function pickPrinterAssignmentRoute(configs, docType, department) {
+function pickPrinterAssignmentRoute(configs, docType, department, userEmail) {
   const kind = kindForDocType(docType);
   if (!kind) return null;
 
   const normalizedDepartment = normalizeDepartment(department);
+  const normalizedUserEmail = String(userEmail || '').trim().toLowerCase();
   const candidates = [];
   for (const printerConfig of configs || []) {
     if (!printerConfig || printerConfig.kind !== kind) continue;
     for (const assignment of printerConfig.assignments || []) {
       const assignmentDepartment = normalizeDepartment(assignment?.department);
+      const assignmentUserEmail = String(assignment?.userEmail || '').trim().toLowerCase();
       const docTypes = Array.isArray(assignment?.docTypes) ? assignment.docTypes : [];
       if (!docTypes.includes(docType)) continue;
-      if (assignmentDepartment !== normalizedDepartment && assignmentDepartment !== '') continue;
+      if (assignmentUserEmail && assignmentUserEmail !== normalizedUserEmail) continue;
+      if (!assignmentUserEmail && assignmentDepartment !== normalizedDepartment && assignmentDepartment !== '') continue;
       candidates.push({
         printerConfig,
         assignment: {
+          userEmail: assignmentUserEmail,
           department: assignmentDepartment,
           docTypes,
           paperSize: PAPER_SIZES.includes(assignment?.paperSize) ? assignment.paperSize : paperSizeForSlug(docType),
         },
         exact: assignmentDepartment === normalizedDepartment,
+        userExact: Boolean(assignmentUserEmail && assignmentUserEmail === normalizedUserEmail),
       });
     }
   }
 
-  const exactCandidates = candidates.filter((candidate) => candidate.exact);
-  const usable = exactCandidates.length ? exactCandidates : candidates.filter((candidate) => !candidate.assignment.department);
+  const userCandidates = candidates.filter((candidate) => candidate.userExact);
+  const exactCandidates = candidates.filter((candidate) => !candidate.assignment.userEmail && candidate.exact);
+  const usable = userCandidates.length ? userCandidates : exactCandidates.length ? exactCandidates : candidates.filter((candidate) => !candidate.assignment.userEmail && !candidate.assignment.department);
   if (!usable.length) return null;
   const picked = usable[0];
   return {

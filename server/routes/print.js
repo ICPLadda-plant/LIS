@@ -437,11 +437,11 @@ async function resolveRequestDepartment(req) {
   return normalizeDepartment(user?.department);
 }
 
-async function choosePrinterRouteForDocType(docType, department, printerConfigId) {
-  const assignmentRoute = await choosePrinterAssignmentForDocType(docType, department);
+async function choosePrinterRouteForDocType(docType, department, printerConfigId, userEmail) {
+  const assignmentRoute = await choosePrinterAssignmentForDocType(docType, department, userEmail);
   if (printerConfigId) {
     const printerConfig = await choosePrinterForDocType(docType, printerConfigId);
-    const selectedAssignment = pickPrinterAssignmentRoute([pickConfig(printerConfig)], docType, department);
+    const selectedAssignment = pickPrinterAssignmentRoute([pickConfig(printerConfig)], docType, department, userEmail);
     return {
       route: { docType, department: normalizeDepartment(department), printerConfigId, paperSize: selectedAssignment?.paperSize || paperSizeForSlug(docType) },
       printerConfig,
@@ -467,10 +467,10 @@ async function choosePrinterRouteForDocType(docType, department, printerConfigId
   };
 }
 
-async function choosePrinterAssignmentForDocType(docType, department) {
+async function choosePrinterAssignmentForDocType(docType, department, userEmail) {
   const kind = kindForDocType(docType);
   const printers = await PrinterConfig.find({ kind }).sort({ createdAt: 1 }).lean();
-  return pickPrinterAssignmentRoute(printers.map(pickConfig), docType, department);
+  return pickPrinterAssignmentRoute(printers.map(pickConfig), docType, department, userEmail);
 }
 
 async function choosePaperSizeForDocType(docType, department) {
@@ -668,7 +668,8 @@ router.post('/', async (req, res) => {
 
   try {
     const department = await resolveRequestDepartment(req);
-    const { route, printerConfig } = await choosePrinterRouteForDocType(docType, department, printerConfigId);
+    const userEmail = String(req.get('x-lis-user') || '').trim().toLowerCase();
+    const { route, printerConfig } = await choosePrinterRouteForDocType(docType, department, printerConfigId, userEmail);
     const paperSize = PAPER_SIZES.includes(requestedPaperSize) ? requestedPaperSize : route?.paperSize;
     const result = await printHtmlJob({ docType, html, copiesOverride, printerConfig, paperSize });
     res.json({ ok: true, printer: result.printer, copies: result.copies });

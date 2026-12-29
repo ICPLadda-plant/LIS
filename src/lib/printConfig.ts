@@ -20,6 +20,7 @@ export interface PrinterConfig {
 }
 
 export interface PrinterAssignment {
+  userEmail?: string;
   department: string;
   docTypes: PrintDocType[];
   paperSize: PaperSize;
@@ -157,14 +158,17 @@ export function pickPrinterAssignment(
   configs: PrinterConfig[] | undefined | null,
   docType: PrintDocType,
   department?: string,
+  userEmail?: string,
 ): { printer: PrinterConfig; assignment: PrinterAssignment; paperSize: PaperSize } | undefined {
   const kind = docTypeToKind(docType);
   const normalizedDepartment = normalizeDepartment(department);
+  const normalizedUserEmail = String(userEmail ?? '').trim().toLowerCase();
   const candidates = (configs ?? [])
     .filter((printer) => printer.kind === kind)
     .flatMap((printer) =>
       (printer.assignments ?? [])
         .filter((assignment) => assignment.docTypes.includes(docType))
+        .filter((assignment) => !assignment.userEmail || assignment.userEmail.toLowerCase() === normalizedUserEmail)
         .map((assignment) => ({
           printer,
           assignment: {
@@ -176,8 +180,9 @@ export function pickPrinterAssignment(
     )
     .filter(({ assignment }) => assignment.department === normalizedDepartment || assignment.department === "");
 
-  const exact = candidates.filter(({ assignment }) => assignment.department === normalizedDepartment);
-  const usable = exact.length > 0 ? exact : candidates.filter(({ assignment }) => assignment.department === "");
+  const userExact = candidates.filter(({ assignment }) => assignment.userEmail && assignment.userEmail.toLowerCase() === normalizedUserEmail);
+  const exact = candidates.filter(({ assignment }) => !assignment.userEmail && assignment.department === normalizedDepartment);
+  const usable = userExact.length > 0 ? userExact : exact.length > 0 ? exact : candidates.filter(({ assignment }) => !assignment.userEmail && assignment.department === "");
   const picked = usable[0];
   if (!picked) return undefined;
   return { ...picked, paperSize: picked.assignment.paperSize };
