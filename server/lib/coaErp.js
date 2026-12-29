@@ -552,6 +552,15 @@ function aiFromQcResults(qcResults, commonName) {
   };
 }
 
+// %AI ตรวจหลายวัน: ใช้เฉพาะวันวิเคราะห์ล่าสุด (วันเดียวกันค่อยเฉลี่ย) ผลอื่นที่ไม่ใช่ %AI ไม่ถูกตัด
+function latestAnalysisDayResults(results, commonName) {
+  const day = (result) => normalizeIsoDate(result?.updatedAt || result?.enteredAt);
+  const aiDays = results.filter((result) => aiFromQcResults([result], commonName)).map(day).filter(Boolean);
+  if (aiDays.length < 2) return results;
+  const latest = aiDays.sort().at(-1);
+  return results.filter((result) => !aiFromQcResults([result], commonName) || day(result) === latest);
+}
+
 function densityReadingsFromQc(result) {
   const rows = Array.isArray(result?.entries) && result.entries.length ? result.entries : [result?.values || {}];
   const readings = [];
@@ -1064,9 +1073,13 @@ function averagedLegacyResult(entries) {
 }
 
 function resultRowsFromLegacyLabs(rows, commonName) {
-  const eligibleRows = (rows || []).filter((row) => (
+  const allEligible = (rows || []).filter((row) => (
     !isExcludedResultSubmitter(row?.customer_name) && !isAfterDryingLegacyResult(row)
   ));
+  // ตรวจหลายวัน: ใช้วันวิเคราะห์ล่าสุด วันเดียวกันค่อยเฉลี่ย
+  const legacyDay = (row) => normalizeIsoDate(row?.test_date || row?.report_date);
+  const latestDay = allEligible.map(legacyDay).filter(Boolean).sort().at(-1);
+  const eligibleRows = latestDay ? allEligible.filter((row) => legacyDay(row) === latestDay) : allEligible;
   const testGroups = new Map();
   const densityReadings = [];
   for (const row of eligibleRows) {
@@ -1308,7 +1321,7 @@ function sampleFromSources(source, stockRows, mfRows, petitionItem = null) {
 }
 
 function resultRowsFromQc(qcResults, commonName, options = {}) {
-  const eligibleResults = (qcResults || []).filter((result) => !isExcludedQcResult(result));
+  const eligibleResults = latestAnalysisDayResults((qcResults || []).filter((result) => !isExcludedQcResult(result)), commonName);
   const physical = eligibleResults.map(physicalFromQc).find((entry) => entry.raw);
   const ai = options.includeAi === false ? null : aiFromQcResults(eligibleResults, commonName);
   const density = averagedDensity(eligibleResults.flatMap(densityReadingsFromQc));

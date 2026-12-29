@@ -340,7 +340,7 @@ test('legacy Lab results fill every required COA result field and clean repeat s
 test('legacy Lab excludes the named submitter and averages duplicate AI and density results', () => {
   const result = resultRowsFromLegacyLabs([
     {
-      customer_name: 'Production A', test_date: '16/09/2569',
+      customer_name: 'Production A', test_date: '17/09/2569',
       tests: [
         { test_name: 'Omethoate', result: '51.20 %W/V', criteria: '47.50-52.50', method: 'CIPAC E' },
         { test_name: 'Density', result: '0.949 g/cm³' },
@@ -352,6 +352,10 @@ test('legacy Lab excludes the named submitter and averages duplicate AI and dens
         { test_name: 'Omethoate', result: '51.40 %W/V', criteria: '47.50-52.50', method: 'CIPAC E' },
         { test_name: 'Density', result: '0.953 g/cm³' },
       ],
+    },
+    {
+      customer_name: 'Production C', test_date: '10/09/2569',
+      tests: [{ test_name: 'Omethoate', result: '48.00 %W/V', criteria: '47.50-52.50', method: 'CIPAC E' }],
     },
     {
       customer_name: '\u0e27\u0e18\u0e32\u0e18\u0e23 \u0e2a\u0e2d\u0e19\u0e0b\u0e35', test_date: '18/09/2569',
@@ -1182,6 +1186,13 @@ test('AI results average duplicate entries and ignore after-drying phase values'
 
   assert.equal(rows.ai.result, '24.305%');
   assert.equal(rows.ai.valueCount, 2);
+
+  const latestDay = resultRowsFromQc([
+    { parameterName: '%AI', values: { '%AI::glyphosate': '23.00' }, updatedAt: '2026-12-01T03:00:00.000Z' },
+    { parameterName: '%AI', values: { '%AI::glyphosate': '24.28' }, updatedAt: '2026-12-05T03:00:00.000Z' },
+    { parameterName: '%AI', values: { '%AI::glyphosate': '24.33' }, updatedAt: '2026-12-05T08:00:00.000Z' },
+  ], 'GLYPHOSATE 48% W/V SL');
+  assert.equal(latestDay.ai.result, '24.305%');
 });
 
 test('AI results average matching values from multiple Lab result documents', () => {

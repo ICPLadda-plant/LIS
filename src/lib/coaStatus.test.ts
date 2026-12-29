@@ -30,5 +30,6 @@ describe("coaStatus", () => {
     expect(canReviewCoa({ email: "creator@example.com", role: "lab-staff" }, doc)).toBe(true);
     expect(canReviewCoa({ email: "head@example.com", role: "qc-head" }, doc)).toBe(true);
     expect(canReviewCoa({ email: "other@example.com", role: "lab-staff" }, doc)).toBe(false);
+    expect(canReviewCoa({ email: "it@example.com", role: "admin" }, doc)).toBe(true);
   });
 });

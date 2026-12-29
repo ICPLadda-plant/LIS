@@ -623,6 +623,13 @@ test('externalCoaRowsToDocuments includes GMP finished products without a COA re
   assert.equal(docs.length, 1);
   assert.equal(docs[0].petitionNoSnapshot, 'SO-GMP-NO-MARK');
   assert.equal(docs[0].sampleSnapshots[0].sampleId, 'FPH-BT10-1X12');
+
+  const more = router.externalCoaRowsToDocuments([
+    { SaleOrderNo: 'SO-LS', Line: 10000, ItemNo: 'FLS-CY25-1X12', CommonName: 'CYPERMETHRIN 25% W/V EC (LIVE STOCK)', remark: '' },
+    { SaleOrderNo: 'SO-DRUM', Line: 10000, ItemNo: 'F-GLY48-200', CommonName: 'GLYPHOSATE 48% SL', PackingSize: '1*200 L', remark: '' },
+    { SaleOrderNo: 'SO-PLAIN', Line: 10000, ItemNo: 'F-GLY48-20', CommonName: 'GLYPHOSATE 48% SL', PackingSize: '1*20 L', remark: '' },
+  ]);
+  assert.deepEqual(more.map((doc) => doc.petitionNoSnapshot).sort(), ['SO-DRUM', 'SO-LS']);
 });
 
 test('external COA Batch follows the SO Lot Description before inventory history', () => {

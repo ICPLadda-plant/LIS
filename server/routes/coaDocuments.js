@@ -521,8 +521,11 @@ function externalAppearance(remark) {
 }
 
 function isExternalCoaRequest(row) {
+  // Public Health / Live Stock / ขนาด 200 ลิตร ต้องมี COA เสมอ แม้ฝ่ายขายไม่ได้มาร์ค
   return /\bcoa\b/i.test(externalCoaRemark(row))
-    || /^FPH-/i.test(firstExternalValue(row, ['ItemNo']));
+    || /^F(?:C?PH|LS)-/i.test(firstExternalValue(row, ['ItemNo']))
+    || /\((?:PUBLIC\s+HEALTH|LIVE\s+STOCK)\)/i.test(firstExternalValue(row, ['CommonName']))
+    || /(?:^|[^\d.])200\s*(?:L|LT|LTR|ลิตร)(?![A-Za-z])/i.test(firstExternalValue(row, ['PackingSize', 'ItemNo', 'TradeName']));
 }
 
 function externalCoaRequestId(row) {
@@ -2168,7 +2171,7 @@ router.post('/:id/approve', async (req, res) => {
     const actor = await actorFromRequest(req.body);
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
-    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะผู้สร้างเอกสารหรือ QC Head' });
+    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'อนุมัติ COA ได้เฉพาะ QC Head, Admin หรือผู้สร้างเอกสาร' });
     if (doc.sourceType === 'erpManual') {
       const submittedEmail = String(doc.approval?.submittedBy?.email || '').trim().toLowerCase();
       if (!doc.approval?.submittedAt || !submittedEmail) {
@@ -2232,7 +2235,7 @@ router.post('/:id/reject', async (req, res) => {
     if (!reason) return res.status(400).json({ error: 'ต้องระบุเหตุผลการปฏิเสธ' });
     const doc = await CoaDocument.findById(objectId(req.params.id));
     if (!doc) return res.status(404).json({ error: 'ไม่พบ COA' });
-    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'ปฏิเสธ COA ได้เฉพาะ QC Head หรือผู้สร้างเอกสาร' });
+    if (!canReviewCoa(actor, doc)) return res.status(403).json({ error: 'ปฏิเสธ COA ได้เฉพาะ QC Head, Admin หรือผู้สร้างเอกสาร' });
     const { doc: updated } = await withCoaTransaction((session) => applyCoaLifecycleAction({
       doc,
       action: 'reject',

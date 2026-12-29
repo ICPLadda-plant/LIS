@@ -74,6 +74,7 @@ test('COA review access allows the document creator and QC Head', () => {
   assert.equal(canReviewCoa({ email: 'creator@example.com', role: 'lab-staff' }, doc), true);
   assert.equal(canReviewCoa({ email: 'head@example.com', role: 'qc-head' }, doc), true);
   assert.equal(canReviewCoa({ email: 'other@example.com', role: 'lab-staff' }, doc), false);
+  assert.equal(canReviewCoa({ email: 'it@example.com', role: 'admin' }, doc), true);
 });
 
 test('lifecycle allows submit, approve, revise, cancel, and print only from valid statuses', () => {

@@ -25,7 +25,8 @@ export function isCoaCreator(user: CoaAccessUser | null | undefined, doc: Pick<C
 }
 
 export function canReviewCoa(user: CoaAccessUser | null | undefined, doc: Pick<CoaDocument, "createdBy">): boolean {
-  return isCoaQcHead(user) || isCoaCreator(user, doc);
+  const isAdmin = [user?.role, user?.activeRole, ...(user?.roles ?? [])].some((value) => normalizeRole(value) === "admin");
+  return isCoaQcHead(user) || isAdmin || isCoaCreator(user, doc);
 }
 
 export const COA_STATUS_LABELS: Record<CoaStatus, string> = {

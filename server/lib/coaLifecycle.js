@@ -93,7 +93,8 @@ function isCoaCreator(user = {}, doc = {}) {
 }
 
 function canReviewCoa(user = {}, doc = {}) {
-  return isQcHead(user) || isCoaCreator(user, doc);
+  const roles = [user.role, user.activeRole, ...(Array.isArray(user.roles) ? user.roles : [])].map(normalizeRole);
+  return isQcHead(user) || roles.includes('admin') || isCoaCreator(user, doc);
 }
 
 function valueText(value) {
