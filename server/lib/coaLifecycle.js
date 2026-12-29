@@ -94,7 +94,8 @@ function isCoaCreator(user = {}, doc = {}) {
 
 function canReviewCoa(user = {}, doc = {}) {
   const roles = [user.role, user.activeRole, ...(Array.isArray(user.roles) ? user.roles : [])].map(normalizeRole);
-  return isQcHead(user) || roles.includes('admin') || isCoaCreator(user, doc);
+  // อนุมัติ/ปฏิเสธได้เฉพาะ QC Head และ Admin (ผู้สร้างเอกสารอนุมัติงานตัวเองไม่ได้)
+  return isQcHead(user) || roles.includes('admin');
 }
 
 function valueText(value) {

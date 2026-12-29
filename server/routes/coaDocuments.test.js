@@ -1735,7 +1735,7 @@ test('approve route rejects actors who are not QC Head', async () => {
   }
 });
 
-test('approve route allows the document creator to approve a pending COA', async () => {
+test('approve route rejects the document creator who is not QC Head or admin', async () => {
   const originalFindById = CoaDocument.findById;
   const originalAuditCreate = CoaAuditLog.create;
   const restore = stubActorLookup({
@@ -1771,8 +1771,8 @@ test('approve route allows the document creator to approve a pending COA', async
       body: { _user: { name: 'COA Creator', email: 'creator@example.com', role: 'lab_staff' } },
     });
 
-    assert.equal(res.statusCode, 200);
-    assert.equal(doc.status, 'approved');
+    assert.equal(res.statusCode, 403);
+    assert.equal(doc.status, 'pendingApproval');
   } finally {
     CoaDocument.findById = originalFindById;
     CoaAuditLog.create = originalAuditCreate;

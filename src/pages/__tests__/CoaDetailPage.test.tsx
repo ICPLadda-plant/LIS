@@ -164,7 +164,7 @@ describe("CoaDetailPage", () => {
     expect(screen.getAllByRole("button", { name: "ไม่อนุมัติ" }).length).toBeGreaterThan(0);
   });
 
-  it("shows approval actions to the COA creator", async () => {
+  it("hides approval actions from a COA creator who is not QC Head or admin", async () => {
     mocks.user = { name: "COA Creator", email: "creator@example.com", role: "lab-staff", roles: ["lab-staff"], permissions: [], position: "Lab Staff" };
     mocks.getCoaDocument.mockResolvedValue({
       ...documentWith("pendingApproval"),
@@ -172,9 +172,8 @@ describe("CoaDetailPage", () => {
     });
     renderPage();
 
-    expect(await screen.findByRole("button", { name: /^อนุมัติ$/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /เปิดดูไฟล์/ }));
-    expect(screen.getAllByRole("button", { name: /^อนุมัติ$/ })).toHaveLength(2);
+    await screen.findByRole("button", { name: /เปิดดูไฟล์/ });
+    expect(screen.queryByRole("button", { name: /^อนุมัติ$/ })).not.toBeInTheDocument();
   });
 
   it("sends the authenticated actor when submitting", async () => {
