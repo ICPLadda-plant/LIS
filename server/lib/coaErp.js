@@ -1401,6 +1401,7 @@ module.exports = {
   latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
+  normalizeBatch,
   normalizeIsoDate,
   normalizeText,
   physicalFromQc,

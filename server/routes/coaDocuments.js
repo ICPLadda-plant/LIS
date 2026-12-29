@@ -35,6 +35,7 @@ const {
   latestDensityProductionDate,
   lotSnapshot,
   mergeResultRows,
+  normalizeBatch,
   normalizeIsoDate,
   productionDateForDensityBatch,
   resultRowsFromLegacyLab,
@@ -1888,7 +1889,14 @@ router.get('/lab-ai-lookup', async (req, res) => {
     const useLegacy = Boolean(legacyResultData.ai && legacyMatchRank > labMatchRank);
     const resultData = useLegacy ? legacyResultData : lab.resultData;
     const ai = resultData.rows.find((row) => isAiContentTestItem(row.testItem)) || null;
-    const results = mergeResultRows(fullResultData.rows, resultData.rows);
+    const resultBatchNo = useLegacy ? legacyMatch?.batchNo : (lab.best?.item?.batchNo || lab.best?.item?.lotNo);
+    const fullBatchNo = fullLab.best?.item?.batchNo || fullLab.best?.item?.lotNo;
+    const sameBatchSource = Boolean(resultBatchNo) && Boolean(fullBatchNo)
+      && normalizeBatch(resultBatchNo) === normalizeBatch(fullBatchNo);
+    // ไม่ผสมผลจากคนละ Batch: ถ้า fullLab กับ resultData จับคนละ Batch ให้ใช้ resultData (Batch ที่ตรงกับ match/ai) เพียงแหล่งเดียว
+    const results = sameBatchSource
+      ? mergeResultRows(fullResultData.rows, resultData.rows)
+      : (resultData.rows.length ? resultData.rows : fullResultData.rows);
     const match = useLegacy ? {
       petitionId: `legacy:${legacyMatch?.row?._id || ''}`,
       petitionNo: 'ผล Lab เดิม',
