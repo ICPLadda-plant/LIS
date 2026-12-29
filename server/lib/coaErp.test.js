@@ -328,6 +328,7 @@ test('legacy Lab results fill every required COA result field and clean repeat s
 
   assert.equal(match.batchNo, '20260430');
   assert.equal(result.rows[0].testItem, 'Appearance');
+  assert.equal(result.rows[0].criteria, 'Yellow clear liquid');
   assert.equal(result.rows[1].testItem, '%AI content');
   assert.equal(result.rows[1].criteria, '2% ± 0.30');
   assert.match(result.rows[2].testItem, /Density at 30/);

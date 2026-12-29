@@ -68,6 +68,8 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
   const [step, setStep] = useState(0);
   const [remark, setRemark] = useState("");
   const appliedAutofills = useRef(new WeakSet<object>());
+  // ใส่ผล Lab ครั้งเดียวต่อผลค้นหา เพื่อให้ผู้ใช้แก้ค่าเองได้โดยไม่ถูกเขียนทับ
+  const appliedLabResults = useRef(new Map<number, object>());
   const active = samples[step];
   const review = step === samples.length;
   const form = active ? forms[active.itemSeq] || emptyResultForm() : emptyResultForm();
@@ -103,6 +105,7 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
     setSamples(initial);
     setForms(Object.fromEntries(initial.map((sample) => [sample.itemSeq, formFromRows(request.resultSnapshots.filter((row) => row.itemSeq === sample.itemSeq), sample.commonName)])));
     appliedAutofills.current = new WeakSet<object>();
+    appliedLabResults.current = new Map<number, object>();
     setStep(0); setRemark(request.remark || ""); save.reset();
   }, [open, request]);
 
@@ -140,6 +143,8 @@ export default function CoaManualDialog({ open, onOpenChange, request, onSaved }
   useEffect(() => {
     if (!active || !labAi.data) return;
     if (!labAi.data.results?.length && !labAi.data.ai) return;
+    if (appliedLabResults.current.get(active.itemSeq) === labAi.data) return;
+    appliedLabResults.current.set(active.itemSeq, labAi.data);
     setSamples((current) => current.map((sample) => sample.itemSeq === active.itemSeq
       ? { ...sample, analysisBatchNo: labAi.data.match?.matchKind !== "exact" ? labAi.data.match?.batchNo : undefined }
       : sample));

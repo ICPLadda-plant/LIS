@@ -471,7 +471,14 @@ function previousBatchDistance(requested, candidate) {
 
 function translatePhysicalValue(value) {
   const source = text(value).replace(/^สี/, '');
-  return PHYSICAL_ENGLISH[source] || (/^[\x20-\x7E]+$/.test(source) ? source : '');
+  if (PHYSICAL_ENGLISH[source]) return PHYSICAL_ENGLISH[source];
+  if (/^[\x20-\x7E]+$/.test(source)) return source;
+  // ข้อความรวม "<ลักษณะ>สี<สี>" เช่น ของเหลวใสสีฟ้า -> Light blue clear liquid
+  const [form, color] = source.split('สี');
+  const formEn = PHYSICAL_ENGLISH[text(form)];
+  const colorEn = PHYSICAL_ENGLISH[text(color)];
+  if (formEn && colorEn) return `${colorEn} ${formEn.charAt(0).toLowerCase()}${formEn.slice(1)}`;
+  return '';
 }
 
 function physicalFromQc(result) {

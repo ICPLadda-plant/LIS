@@ -378,5 +378,9 @@ describe("CoaManualDialog", () => {
     fireEvent.change(screen.getByLabelText("Batch No. *"), { target: { value: "B-101" } });
     await waitFor(() => expect(screen.getByLabelText("%AI content (W/V) *")).toHaveValue("5.01%"));
     expect(screen.getByLabelText("Date of analysis *")).toHaveValue("2026-12-01");
+
+    fireEvent.change(screen.getByLabelText("%AI content (W/V) *"), { target: { value: "30.94" } });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByLabelText("%AI content (W/V) *")).toHaveValue("30.94");
   });
 });
