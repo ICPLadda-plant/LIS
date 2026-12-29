@@ -2185,7 +2185,8 @@ router.post('/:id/approve', async (req, res) => {
       ...snapshots,
       approval: { ...doc.approval, approvedBy: actor, approvedAt: new Date() },
     };
-    if (!doc.coaNo) Object.assign(update, await nextCoaNumber());
+    // เลข/แฟ้มยึดปีที่สร้างเอกสาร: งานค้างปี 2569 ที่อนุมัติในปี 2570 ยังอยู่แฟ้ม 2569 ไม่ปนกับเลข 0001 ของปีใหม่
+    if (!doc.coaNo) Object.assign(update, await nextCoaNumber(doc.createdAt ? new Date(doc.createdAt) : new Date()));
     doc.$locals.allowIssuedSnapshotMutation = true;
     const action = {
       doc,
