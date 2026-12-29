@@ -5,7 +5,7 @@ import type { CoaReportPage, CoaReportSample } from "@/lib/coaReport";
 import { isAiContentTestItem } from "@/lib/aiToleranceCriteria";
 import { PrintMediaValue } from "@/components/lis/PrintMediaValue";
 import { A4_PRINT_FONT_FAMILY, A4_PRINT_FONT_SIZE, A4_PRINT_HEADING_FONT_WEIGHT } from "@/lib/printConfig";
-import { useId, type ReactNode } from "react";
+import { Fragment, useId, type ReactNode } from "react";
 
 import { displayDrugName } from '@/lib/drugDisplayName';
 export const COA_REPORT_CSS = `
@@ -123,7 +123,7 @@ function CoaLetterhead() {
   return <img className="coa-letterhead" src={COA_FINAL_PAGE_TEMPLATE_URL} alt="" aria-hidden="true" />;
 }
 
-function SelectedCoaRows({ sample, hideDensity = false }: { sample: CoaReportSample; hideDensity?: boolean }) {
+function SelectedCoaRows({ sample, hideDensity = false, hideAppearance = false }: { sample: CoaReportSample; hideDensity?: boolean; hideAppearance?: boolean }) {
   const rows = hideDensity
     ? sample.rows.filter((row) => !/\bdensity\b/i.test(row.testItem || ""))
     : sample.rows;
@@ -146,7 +146,7 @@ function SelectedCoaRows({ sample, hideDensity = false }: { sample: CoaReportSam
 
   return (
     <>
-      {renderRows(appearanceRows)}
+      {!hideAppearance && renderRows(appearanceRows)}
       <tr><td colSpan={2}>BATCH NO.</td><td style={{ whiteSpace: "pre-line" }}>{sample.batchLabel === "-" ? "" : sample.batchLabel}</td></tr>
       {renderRows(remainingRows)}
     </>
@@ -182,26 +182,26 @@ function SpecialCoaPage({ page, index }: { page: CoaReportPage; index: number })
           </tr>
         </thead>
         <tbody>
-          {sample?.selectedResultsOnly ? <SelectedCoaRows sample={sample} hideDensity /> : <>
-          <tr>
+          {!sample?.selectedResultsOnly && <tr>
             <td>Appearance</td>
             <td>{appearance?.criteria === "-" ? "" : appearance?.criteria}</td>
             <td>{appearance?.result || "Conform"}</td>
-          </tr>
+          </tr>}
+          {page.samples.map((item, itemIndex) => item.selectedResultsOnly ? <SelectedCoaRows key={item.itemSeq} sample={item} hideDensity hideAppearance={itemIndex > 0} /> : <Fragment key={item.itemSeq}>
           <tr>
             <td colSpan={2}>BATCH NO.</td>
-            <td style={{ whiteSpace: "pre-line" }}>{sample?.batchLabel === "-" ? "" : sample?.batchLabel}</td>
+            <td style={{ whiteSpace: "pre-line" }}>{item.batchLabel === "-" ? "" : item.batchLabel}</td>
           </tr>
           <tr>
             <td>%AI content (W/W)</td>
-            <td>{sample?.aiContentCriteria === "-" ? "" : sample?.aiContentCriteria}</td>
-            <td className="coa-ai-result"><AiResultValue>{sample?.aiContentResult === "-" ? "" : sample?.aiContentResult}</AiResultValue></td>
+            <td>{item.aiContentCriteria === "-" ? "" : item.aiContentCriteria}</td>
+            <td className="coa-ai-result"><AiResultValue>{item.aiContentResult === "-" ? "" : item.aiContentResult}</AiResultValue></td>
           </tr>
           <tr>
             <td colSpan={2}>Date of analysis</td>
-            <td>{sample?.dateOfAnalysis === "-" ? "" : sample?.dateOfAnalysis}</td>
+            <td>{item.dateOfAnalysis === "-" ? "" : item.dateOfAnalysis}</td>
           </tr>
-          </>}
+          </Fragment>)}
         </tbody>
       </table>
 

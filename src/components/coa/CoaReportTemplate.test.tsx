@@ -64,6 +64,27 @@ describe("CoaReportTemplate", () => {
     expect(COA_REPORT_CSS).toContain("text-shadow:");
   });
 
+  it("merges GR coverage batches of the same product into one page and one table", () => {
+    const pages = buildCoaReportPages({
+      sourceType: "erpManual",
+      sampleSnapshots: [166, 168, 169, 170, 171, 172, 173].map((batch, index) => ({
+        itemSeq: index + 1, sampleName: "Product", commonName: "PRODUCT 3% GR", batchNo: String(batch),
+        analysisBatchNo: batch < 171 ? "166" : "171", productionDate: "2026-12-21",
+      })),
+      resultSnapshots: [
+        { itemSeq: 1, testItem: "Appearance", criteria: "Sand granules", result: "Conform" },
+        { itemSeq: 1, testItem: "%AI content (W/W)", criteria: "3% ± 0.30", result: "3.20%" },
+        { itemSeq: 5, testItem: "Appearance", criteria: "Sand granules", result: "Conform" },
+        { itemSeq: 5, testItem: "%AI content (W/W)", criteria: "3% ± 0.30", result: "3.10%" },
+      ],
+    } as Parameters<typeof buildCoaReportPages>[0]);
+    expect(pages).toHaveLength(1);
+    render(<CoaReportTemplate pages={pages} />);
+    expect(document.querySelectorAll("table.coa-special-table")).toHaveLength(1);
+    expect(screen.getAllByText("Appearance")).toHaveLength(1);
+    expect(screen.getAllByText("BATCH NO.")).toHaveLength(2);
+  });
+
   it("renders the special GR/WP/SP COA form", () => {
     const page: CoaReportPage = {
       template: "grWpSp",

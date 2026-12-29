@@ -229,11 +229,21 @@ export function buildCoaReportPages(doc: CoaDocument): CoaReportPage[] {
   });
   const allBromadiolone = reportSamples.length > 0 && reportSamples.every((sample) => isBromadiolone0005CommonName(sample.commonName));
   const sameProductionDate = new Set(reportSamples.map((sample) => sample.productionDate?.slice(0, 10) || "")).size <= 1;
-  const sampleGroups = allBromadiolone && sameProductionDate
+  const singleGroups = allBromadiolone && sameProductionDate
     ? [reportSamples]
     : reportSamples.some((sample) => templateKindFor([sample]) !== "standard")
       ? reportSamples.map((sample) => [sample])
       : [reportSamples];
+  // GR/WP/SP: product + manufacturing date เดียวกัน รวมเป็นหน้าเดียวตารางเดียว
+  const grGroups = new Map<string, CoaReportSample[]>();
+  const sampleGroups = singleGroups.filter((group) => {
+    if (group.length !== 1 || templateKindFor(group) !== "grWpSp") return true;
+    const key = group[0].product + "|" + group[0].manufacturingDate;
+    const existing = grGroups.get(key);
+    if (existing) { existing.push(group[0]); return false; }
+    grGroups.set(key, group);
+    return true;
+  });
   return sampleGroups.map((group) => {
     const template = templateKindFor(group);
     const issueDate = doc.approval?.approvedAt || doc.createdAt;
