@@ -1363,6 +1363,7 @@ test('Lab lookup finds legacy product names that omit the salt suffix', () => {
   const regex = router.legacyProductSearchRegex('BISPYRIBAC-SODIUM 20% WP');
   assert.match('Bispyribac 20% WP', regex);
   assert.doesNotMatch('Glyphosate 48% SL', regex);
+  assert.match('Anilophos 30 % EC', router.legacyProductSearchRegex('ANILOFOS 30% W/V EC'));
 });
 
 test('ERP corrections keep active sale orders and fix only their exact line', () => {

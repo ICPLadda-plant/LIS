@@ -318,7 +318,10 @@ function commonNameRegexes(value) {
 
 function legacyProductSearchRegex(value) {
   const activeIngredient = String(value || '').match(/[A-Za-z]{4,}/)?.[0] || String(value || '');
-  return new RegExp(escapeRegex(activeIngredient), 'i');
+  // Lab เดิมสะกดสลับ PH/F และ TH/T เช่น Anilophos/ANILOFOS, Fosethyl/FOSETYL
+  const pattern = escapeRegex(activeIngredient.toUpperCase().replace(/PH/g, 'F').replace(/TH/g, 'T'))
+    .replace(/F/g, '(?:PH|F)').replace(/T/g, 'TH?');
+  return new RegExp(pattern, 'i');
 }
 
 function aiResultUpdatedTime(results, commonName) {
@@ -1897,6 +1900,15 @@ router.get('/lab-ai-lookup', async (req, res) => {
     const results = sameBatchSource
       ? mergeResultRows(fullResultData.rows, resultData.rows)
       : (resultData.rows.length ? resultData.rows : fullResultData.rows);
+    // Density วัดจาก DMA 501 ตาม Batch ที่กรอกตรงตัว ใช้แทนค่าจาก Batch อื่นเสมอ
+    const densityRows = await ResultDensity.find({ 'Sample name': new RegExp(escapeRegex(batchNo), 'i') })
+      .sort({ _id: -1 }).limit(100).lean();
+    const exactDensity = densityForBatch(densityRows, batchNo);
+    if (exactDensity && formKindForCommonName(commonName) !== 'grWpSp') {
+      const densityRow = results.find((row) => /density/i.test(row.testItem || ''));
+      if (densityRow) densityRow.result = exactDensity;
+      else results.push({ testItem: 'Density at 30°C (g/cm³)', criteria: '-', result: exactDensity, unit: 'g/cm³', method: 'DMA 501' });
+    }
     const match = useLegacy ? {
       petitionId: `legacy:${legacyMatch?.row?._id || ''}`,
       petitionNo: 'ผล Lab เดิม',
