@@ -43,6 +43,11 @@ test('the first allocated 2026 COA number starts at 13482026', async () => {
     });
     assert.deepEqual(received.filter, { year: 2026 });
     assert.equal(received.update[0].$set.sequence.$add[0].$max[1], 1347);
+
+    // 1 ม.ค. 2570 เวลา 00:30 ไทย (ยังเป็นปี 2026 ใน UTC) ต้องเริ่มตัวนับปี 2027 จาก 0
+    await nextCoaNumber(new Date('2026-12-31T17:30:00.000Z'));
+    assert.deepEqual(received.filter, { year: 2027 });
+    assert.equal(received.update[0].$set.sequence.$add[0].$max[1], 0);
   } finally {
     CoaCounter.findOneAndUpdate = original;
   }

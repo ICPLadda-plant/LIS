@@ -10,7 +10,8 @@ function formatCoaNo(sequence, year) {
 
 async function nextCoaNumber(now = new Date()) {
   const CoaCounter = require('../models/CoaCounter');
-  const year = now.getFullYear();
+  // ขึ้นปีใหม่ตามเวลาไทย ไม่ใช่เวลาเครื่อง server (UTC จะช้าไป 7 ชม.)
+  const year = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Bangkok', year: 'numeric' }).format(now));
   const sequenceFloor = year === 2026 ? 1347 : 0;
   const counter = await CoaCounter.findOneAndUpdate(
     { year },
