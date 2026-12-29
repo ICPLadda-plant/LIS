@@ -22,6 +22,7 @@ const PHYSICAL_ENGLISH = {
   'ของเหลวใส': 'Clear liquid', 'ของเหลวขุ่น': 'Cloudy liquid', 'ของเหลวหนืด': 'Viscous liquid',
   'เม็ดทรงกระบอก': 'Cylindrical granules', 'เกล็ด': 'Flakes', 'ผงละเอียด': 'Fine powder',
   'ผงละเอียดสีเหลือง': 'Fine yellow powder',
+  'ผงละเอียดสีขาว': 'Fine white powder',
   'ผงละเลียด': 'Fine powder', 'เม็ดทราย': 'Sand granules', 'เม็ดหยาบ': 'Coarse granules',
   'เม็ด': 'Granules', 'ก้อนเล็ก': 'Small blocks', 'ก้อนใหญ่': 'Large blocks',
   'ใส': 'Clear', 'ไม่มีสี': 'Colorless', 'ใสไม่มีสี': 'Colorless', 'ขาว': 'White',
@@ -1019,7 +1020,7 @@ function resultRowsFromLegacyLab(row, commonName) {
   const analysisDate = normalizeIsoDate(row.test_date || row.report_date);
   const rows = [
     {
-      testItem: 'Appearance', criteria: text(row.sample_condition) || '-', result: 'Conform', method: 'Visual', unit: '',
+      testItem: 'Appearance', criteria: translatePhysicalValue(row.sample_condition) || text(row.sample_condition) || '-', result: 'Conform', method: 'Visual', unit: '',
     },
     {
       testItem: '%AI content',
