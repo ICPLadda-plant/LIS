@@ -131,7 +131,7 @@ function batchLabel(sample: CoaSampleSnapshot, samples: CoaSampleSnapshot[]): st
     return coverageBatchCode(analysisBatchNo) + " ครอบคลุม\nแบช "
       + thaiList(covered.map(coverageBatchCode));
   }
-  return [...new Set([displayBatchCode(sample.lotNo), displayBatchCode(sample.batchNo)].filter(Boolean))].join(" / ") || "-";
+  return coverageBatchCode(displayBatchCode(sample.batchNo) || displayBatchCode(sample.lotNo)) || "-";
 }
 
 function aiContentResult(rows: CoaResultSnapshot[]): string {

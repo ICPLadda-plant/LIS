@@ -134,7 +134,14 @@ describe("buildCoaReportPages", () => {
       }],
     } as CoaDocument);
 
-    expect(page.samples[0].batchLabel).toBe("FPN0.3-206");
+    expect(page.samples[0].batchLabel).toBe("206");
+  });
+
+  it("shows only the trailing batch number", () => {
+    const [page] = buildCoaReportPages({
+      sampleSnapshots: [{ itemSeq: 1, commonName: "PRODUCT 5% EC", batchNo: "CY25-LS-005" }],
+    } as CoaDocument);
+    expect(page.samples[0].batchLabel).toBe("005");
   });
   it.each(["%AI", "% AI", "AI content", "active ingredient"])("reads the configured %s result", (testItem) => {
     const doc = {
