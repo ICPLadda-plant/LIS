@@ -1071,6 +1071,11 @@ test('Lab result selection falls back to the nearest previous Batch and never a 
 
   assert.equal(selection.best.item.batchNo, '080');
   assert.equal(selection.best.matchKind, 'previous');
+
+  const crossYear = findBestLabItem([{
+    _id: 'years', items: [{ seq: 1, commonName, batchNo: '25S-GLY48-026' }, { seq: 2, commonName, batchNo: '26S-GLY48-024' }],
+  }], { commonName, batchNo: '26S-GLY48-028' });
+  assert.equal(crossYear.best.item.batchNo, '26S-GLY48-024');
 });
 
 test('common names with multiple AI percentages receive every plus-minus criterion', () => {

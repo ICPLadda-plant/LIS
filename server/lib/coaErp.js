@@ -464,7 +464,8 @@ function previousBatchDistance(requested, candidate) {
   };
   const left = parse(requested);
   const right = parse(candidate);
-  if (!left || !right || right.number >= left.number) return null;
+  // Batch ก่อนหน้าต้องเป็นตระกูลเดียวกัน (prefix ตรง) เช่น 26S-ANF30-024 ก่อน 26S-ANF30-028 ไม่ใช่ 25S-ANF30-026
+  if (!left || !right || left.prefix !== right.prefix || right.number >= left.number) return null;
   return left.number - right.number;
 }
 
