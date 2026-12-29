@@ -464,9 +464,18 @@ function previousBatchDistance(requested, candidate) {
   };
   const left = parse(requested);
   const right = parse(candidate);
-  // Batch ก่อนหน้าต้องเป็นตระกูลเดียวกัน (prefix ตรง) เช่น 26S-ANF30-024 ก่อน 26S-ANF30-028 ไม่ใช่ 25S-ANF30-026
-  if (!left || !right || left.prefix !== right.prefix || right.number >= left.number) return null;
+  // Batch ก่อนหน้าต้องเป็นตระกูลเดียวกัน เช่น 26S-ANF30-024 ก่อน 26S-ANF30-028 ไม่ใช่ 25S-ANF30-026
+  // ยอมให้กรอกแค่เลขท้าย (081) หรือพิมพ์ prefix ผิด 1 ตัว (265- แทน 26S-)
+  if (!left || !right || !compatibleBatchPrefix(left.prefix, right.prefix) || right.number >= left.number) return null;
   return left.number - right.number;
+}
+
+function compatibleBatchPrefix(left, right) {
+  if (!left || !right || left === right) return true;
+  if (left.length !== right.length) return left.endsWith(right) || right.endsWith(left);
+  let diff = 0;
+  for (let index = 0; index < left.length; index += 1) if (left[index] !== right[index]) diff += 1;
+  return diff <= 1 && left[0] === right[0] && left[1] === right[1];
 }
 
 function translatePhysicalValue(value) {

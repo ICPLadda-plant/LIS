@@ -400,14 +400,15 @@ async function applySupersession({
   actor,
   note = 'Superseded by approved COA revision',
   session,
+  allowWithoutTransaction = false,
 } = {}) {
   const DocumentModel = CoaDocumentModel || require('../models/CoaDocument');
   if (!sourceCoaId || !revisionCoaId) {
     throw new Error('COA supersession requires source and revision IDs');
   }
-  const ownedSession = session ? null : await startSupersessionSession(DocumentModel);
+  const ownedSession = session || allowWithoutTransaction ? null : await startSupersessionSession(DocumentModel);
   const activeSession = session || ownedSession;
-  if (!activeSession) {
+  if (!activeSession && !allowWithoutTransaction) {
     throw new Error('COA supersession requires a transaction session');
   }
 
@@ -452,7 +453,7 @@ async function applySupersession({
     return { source, revision, audit };
   };
 
-  if (session) {
+  if (session || allowWithoutTransaction) {
     return runUpdates();
   }
 

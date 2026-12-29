@@ -1904,8 +1904,9 @@ router.get('/lab-ai-lookup', async (req, res) => {
       ? mergeResultRows(fullResultData.rows, resultData.rows)
       : (resultData.rows.length ? resultData.rows : fullResultData.rows);
     // Density วัดจาก DMA 501 ตาม Batch ที่กรอกตรงตัว ใช้แทนค่าจาก Batch อื่นเสมอ
-    const densityRows = await ResultDensity.find({ 'Sample name': new RegExp(escapeRegex(batchNo), 'i') })
-      .sort({ _id: -1 }).limit(100).lean();
+    const densityRows = mongoose.connection.readyState === 1
+      ? await ResultDensity.find({ 'Sample name': new RegExp(escapeRegex(batchNo), 'i') }).sort({ _id: -1 }).limit(100).lean()
+      : [];
     const exactDensity = densityForBatch(densityRows, batchNo);
     if (exactDensity && formKindForCommonName(commonName) !== 'grWpSp') {
       const densityRow = results.find((row) => /density/i.test(row.testItem || ''));
@@ -2200,7 +2201,7 @@ router.post('/:id/approve', async (req, res) => {
       update,
     };
     let updated;
-    if (doc.sourceCoaId) {
+    if (doc.sourceCoaId && supportsCoaTransactions()) {
       const session = await CoaDocument.startSession();
       try {
         await session.withTransaction(async () => {
@@ -2219,6 +2220,18 @@ router.post('/:id/approve', async (req, res) => {
       } finally {
         await session.endSession();
       }
+    } else if (doc.sourceCoaId) {
+      // ponytail: MongoDB เครื่องเดี่ยวไม่มี transaction อัปเดตทีละขั้น; เปลี่ยนเป็น replica set เพื่อให้ atomic
+      ({ doc: updated } = await applyCoaLifecycleAction(action));
+      await applySupersession({
+        sourceCoaId: updated.sourceCoaId,
+        revisionCoaId: updated._id,
+        CoaDocumentModel: CoaDocument,
+        CoaAuditLogModel: CoaAuditLog,
+        actor,
+        note: 'แทนที่ด้วย COA ฉบับแก้ไข',
+        allowWithoutTransaction: true,
+      });
     } else {
       ({ doc: updated } = await withCoaTransaction((session) => applyCoaLifecycleAction({ ...action, session })));
     }
