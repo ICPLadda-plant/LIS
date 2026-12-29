@@ -24,7 +24,7 @@ import { normalizeRoles } from "@/lib/roles";
 
 type AccessMatrix = {
   roles?: { id: string; name: string }[];
-  users?: { department?: string }[];
+  users?: { department?: string; email?: string; name?: string }[];
 };
 
 const SettingsPage = () => {
@@ -128,6 +128,7 @@ const SettingsPage = () => {
     [accessMatrix?.users],
   );
   const departmentOptions = employeeDepartments.length > 0 ? employeeDepartments : accessControlDepartmentOptions;
+  const userOptions = useMemo(() => (accessMatrix?.users ?? []).filter((u): u is { email: string; name?: string; department?: string } => Boolean(u.email)).map((u) => ({ email: u.email, name: u.name || u.email, department: u.department })), [accessMatrix?.users]);
 
   const { tabs, isVisible, defaultKey } = useAccessibleTabs("/settings");
   const [activeTab, setActiveTab] = useState<string | undefined>(defaultKey);
@@ -188,6 +189,7 @@ const SettingsPage = () => {
           <PrinterRegistryCard
             configs={printerConfigs}
             departmentOptions={departmentOptions}
+            userOptions={userOptions}
             saving={printerSaving}
             onCreate={createPrinterMutation.mutateAsync}
             onUpdate={(id, input) => updatePrinterMutation.mutateAsync({ id, input })}

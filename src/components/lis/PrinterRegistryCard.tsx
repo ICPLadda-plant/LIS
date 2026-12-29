@@ -27,6 +27,7 @@ type Draft = {
   label: string;
   cupsPrinterUrl: string;
   departments: string[];
+  userEmails: string[];
   paperSize: PaperSize;
   docTypes: PrintDocType[];
 };
@@ -34,6 +35,7 @@ type Draft = {
 interface Props {
   configs: PrinterConfig[];
   departmentOptions?: string[];
+  userOptions?: { email: string; name: string; department?: string }[];
   saving?: boolean;
   onCreate: (input: PrinterConfigInput) => Promise<unknown>;
   onUpdate: (id: string, input: Partial<PrinterConfigInput>) => Promise<unknown>;
@@ -47,7 +49,7 @@ function docOptionsForKind(kind: PrinterKind) {
 
 function emptyDraft(kind: PrinterKind): Draft {
   const firstDoc = docOptionsForKind(kind)[0];
-  return { label: "", cupsPrinterUrl: "", departments: [""], paperSize: firstDoc?.defaultPaper ?? "A4", docTypes: [] };
+  return { label: "", cupsPrinterUrl: "", departments: [""], userEmails: [], paperSize: firstDoc?.defaultPaper ?? "A4", docTypes: [] };
 }
 
 function draftFromConfig(config: PrinterConfig): Draft {
@@ -58,6 +60,7 @@ function draftFromConfig(config: PrinterConfig): Draft {
     departments: config.assignments?.length
       ? Array.from(new Set(config.assignments.map((item) => normalizeDepartment(item.department))))
       : [""],
+    userEmails: Array.from(new Set((config.assignments ?? []).map((item) => item.userEmail || "").filter(Boolean))),
     paperSize: assignment?.paperSize ?? docOptionsForKind(config.kind)[0]?.defaultPaper ?? "A4",
     docTypes: assignment?.docTypes ?? [],
   };
@@ -65,9 +68,10 @@ function draftFromConfig(config: PrinterConfig): Draft {
 
 function assignmentFromDraft(draft: Draft): PrinterAssignment[] {
   if (draft.docTypes.length === 0) return [];
-  return draft.departments.map((department) => ({
-    department, paperSize: draft.paperSize, docTypes: draft.docTypes,
-  }));
+  return [
+    ...draft.departments.filter((department) => department || draft.userEmails.length === 0).map((department) => ({ department, paperSize: draft.paperSize, docTypes: draft.docTypes })),
+    ...draft.userEmails.map((userEmail) => ({ userEmail, department: "", paperSize: draft.paperSize, docTypes: draft.docTypes })),
+  ];
 }
 
 function printerName(config: PrinterConfig): string {
@@ -108,6 +112,7 @@ function AssignmentFields({
   scope,
   draft,
   departmentOptions,
+  userOptions,
   disabled,
   onChange,
 }: {
@@ -115,6 +120,7 @@ function AssignmentFields({
   scope: string;
   draft: Draft;
   departmentOptions: string[];
+  userOptions: { email: string; name: string; department?: string }[];
   disabled?: boolean;
   onChange: (patch: Partial<Draft>) => void;
 }) {
@@ -151,6 +157,18 @@ function AssignmentFields({
           ))}
         </div>
         <p id={`${departmentId}-hint`} className="text-xs text-muted-foreground">เลือกได้มากกว่า 1 แผนก หรือเลือกทุกแผนกเพื่อใช้เมื่อไม่มีเครื่องพิมพ์เฉพาะแผนก</p>
+      </fieldset>
+
+      <fieldset className="space-y-2">
+        <legend className="text-xs font-medium">กำหนดเฉพาะผู้ใช้งาน</legend>
+        <div className="grid max-h-40 gap-2 overflow-y-auto p-1 sm:grid-cols-2">
+          {userOptions.map((user) => (
+            <label key={user.email} className="flex items-start gap-2 rounded-md border bg-background/60 p-2 text-sm">
+              <Checkbox aria-label={user.email} checked={draft.userEmails.includes(user.email)} onCheckedChange={(checked) => onChange({ userEmails: checked === true ? [...draft.userEmails, user.email] : draft.userEmails.filter((email) => email !== user.email) })} disabled={disabled} />
+              <span className="leading-tight">{user.name}<span className="block text-xs text-muted-foreground">{user.email}</span></span>
+            </label>
+          ))}
+        </div>
       </fieldset>
 
       <div className="space-y-1">
@@ -193,6 +211,7 @@ function AssignmentFields({
 export default function PrinterRegistryCard({
   configs,
   departmentOptions = [],
+  userOptions = [],
   saving,
   onCreate,
   onUpdate,
@@ -342,6 +361,7 @@ export default function PrinterRegistryCard({
                             scope={config.id}
                             draft={editDraft}
                             departmentOptions={departmentOptions}
+                            userOptions={userOptions}
                             disabled={saving}
                             onChange={(patch) => setEditDraft((prev) => ({ ...prev, ...patch }))}
                           />
@@ -442,6 +462,7 @@ export default function PrinterRegistryCard({
                   scope={`new-${addingMeta.kind}`}
                   draft={addDraft}
                   departmentOptions={departmentOptions}
+                  userOptions={userOptions}
                   disabled={saving}
                   onChange={(patch) => setAddDraft((prev) => ({ ...prev, ...patch }))}
                 />

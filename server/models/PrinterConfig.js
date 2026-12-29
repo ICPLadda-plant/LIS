@@ -9,6 +9,7 @@ const PrinterConfigSchema = new mongoose.Schema({
   cupsPrinterUrl: { type: String, default: '' },   // e.g. https://192.168.0.237:631/printers/HP-A4
   isDefault: { type: Boolean, default: false },    // legacy flag; new printers are not auto-defaulted
   assignments: [{
+    userEmail: { type: String, default: '', lowercase: true, trim: true },
     department: { type: String, default: '' },
     docTypes: [{ type: String, enum: ['sample-label', 'stock-label', 'coa', 'service-request', 'daily-check-report', 'goods-receipt'] }],
     paperSize: { type: String, enum: ['A4', 'label-100x50', 'label-65x25'], default: 'A4' },
